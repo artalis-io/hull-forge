@@ -11,12 +11,15 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Project context and snapshot tools | `lib/project/`, `qualification/project.ts.in`, `tests/test_project.ts` |
 | Checkpoint contracts, recovery and SQLite | `lib/project/checkpoints.ts`, `lib/project/history.ts`, `lib/project/store.ts` |
 | Saved session navigation | `lib/project/navigation.ts`, `qualification/hs-project-session.ts.in` |
+| Hull capture and bounded evidence | `scripts/capture-hull.py`, `lib/supervision/` |
+| MCP transport and tools | `lib/mcp/`, `qualification/mcp.ts.in`, `qualification/mcp.sh` |
 | Operator import | `scripts/import-project.py` |
 | Offline entry and capability grants | `app.ts` |
 | Outbound entry and CLI | `qualification/herding.ts.in`, `lib/live.ts` |
 | Review, diff and export | `lib/project/changes.ts`, `lines.ts`, `review.ts` and `export.ts` in the same directory |
 | Project tool selection and delegated review | `lib/project/registry.ts`, `lib/tools/dispatcher.ts`, `lib/project/reviewer.ts` |
 | Turn commands, progress projection and replay | `lib/project/client.ts`, `lib/project/events.ts`, `tests/test_events.ts` |
+| Optional live terminal | `lib/project/terminal.ts`, `qualification/terminal.sh`, `qualification/terminal.py` |
 | Interactive snapshot editing | `lib/project/interactive.ts`, `lib/project/cli.ts`, `qualification/hs-project.sh` |
 | Interactive commands and display | `lib/interactive.ts` |
 | Compaction and regression tests | `lib/context/compact.ts`, `tests/test_compaction.ts` |
@@ -48,6 +51,7 @@ sh qualification/hs-session.sh
 sh qualification/project.sh
 sh qualification/hs-project.sh
 sh qualification/import.sh
+sh qualification/mcp.sh
 python3 qualification/architecture.py
 git diff --check
 ```

@@ -42,5 +42,7 @@ jobs:
         run: sh qualification/hs-project.sh
       - name: Explicit Git workspace import
         run: sh qualification/import.sh
+      - name: Hull capture and read-only Forge MCP server
+        run: sh qualification/mcp.sh
       - name: Module dependency boundaries
         run: python3 qualification/architecture.py

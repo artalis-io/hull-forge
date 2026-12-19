@@ -9,6 +9,12 @@ The default `app` is a small offline demonstration with one approved fixture rea
 | `forge-project` | `sh qualification/project.sh` | Preview context and tool calls offline, check approvals and export Git patches |
 | `forge-hs-project` | `sh qualification/hs-project.sh` | Run a one-shot or interactive project session |
 | `forge-hs-project-session` | Same command | Search, resume, branch and compact saved project sessions |
+| `forge-hs-project-tui` | `sh qualification/terminal.sh` | [Steer a running turn](docs/project-pilot.md#terminal-steering) in a saved session with Hull's optional TUI feature |
+| `forge-mcp` | `sh qualification/mcp.sh` | Answer read-only MCP queries about selected Hull facts, symbols and proposed changes |
+
+## Supervise a project
+
+Follow the [Forge MCP setup](docs/supervision.md) to prepare a private capture and connect a client over stdio. The server answers locally with bounded summaries. The [supervision roadmap](docs/roadmap.md#development-supervision-workstream) covers delegation, model routing and isolated verification.
 
 ## Try it offline
 
@@ -93,6 +99,7 @@ sh qualification/hs-session.sh
 sh qualification/project.sh
 sh qualification/hs-project.sh
 sh qualification/import.sh
+sh qualification/mcp.sh
 python3 qualification/architecture.py
 ```
 

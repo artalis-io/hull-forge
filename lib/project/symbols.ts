@@ -45,12 +45,16 @@ function scan(file: Source, definitions: Definition[], calls: Map<string, Sites>
     }
 }
 
+export function symbolNames(prompt: string) {
+    return new Set(prompt.toLowerCase().match(/[a-z_$][\w$]*/g) ?? []);
+}
+
 export function rankSymbols(files: readonly Source[], prompt: string, focus: string) {
     const definitions: Definition[] = [], calls = new Map<string, Sites>();
     for (const file of files) {
         if (/\.[cm]?[jt]sx?$/i.test(file.path)) scan(file, definitions, calls);
     }
-    const names = new Set(prompt.toLowerCase().match(/[a-z_$][\w$]*/g) ?? []);
+    const names = symbolNames(prompt);
     const paths = new Set(prompt.split(/[\s"'(),:]+/));
     const named = (path: string) => paths.has(path) || paths.has(path.split("/").pop()!);
     const inFocus = (path: string) => path.startsWith(focus + "/");

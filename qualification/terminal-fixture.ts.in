@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { db } from "hull:db";
+import type { HttpStream } from "hull:http-client";
+import { projectCli } from "./lib/project/cli.ts";
+import { liveTurn } from "./lib/project/terminal.ts";
+
+app.manifest({
+    tui: true,
+    modules: ["hull/tui@1", "hull/db@1", "hull/encoding@1", "hull/crypto@1", "hull/time@1", "hull/http-client@1", "hull/sse-client@1"],
+    env: ["HSCLI_API_HOST"]
+});
+
+app.main(ctx => projectCli(ctx, async (_, url, opts) => {
+    let body: string, preview = "";
+    if (url.endsWith("/models")) body = '{"data":[{"id":"local","context_length":8192}]}';
+    else if (url.endsWith("/hs/key")) body = '{"limits":{"max_tokens":512}}';
+    else {
+        const prompt = JSON.parse(String(opts.body)).messages.at(-1).content;
+        if (prompt === "initial") {
+            preview = 'data: {"choices":[{"index":0,"delta":{"content":"Working "},"finish_reason":null}]}\n\n';
+        }
+        const delta = { content: "received " + prompt };
+        body = "data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] }) +
+            '\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+    }
+    return { status: 200, headers: { "content-type": "text/event-stream" },
+        async readText() {
+            if (preview) { const first = preview; preview = ""; return first; }
+            if (body.includes("received initial")) await hull.sleep(1200);
+            const text = body;
+            body = "";
+            return text || null;
+        },
+        close() {}
+    } as unknown as HttpStream;
+}, db.default(), liveTurn));

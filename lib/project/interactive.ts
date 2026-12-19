@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { progress } from "./events.ts";
+import type { Progress } from "./events.ts";
+import type { State } from "../protocol/types.ts";
 import { Fault } from "../protocol/types.ts";
 import type { Stop } from "../protocol/cancel.ts";
 import type { SessionStore, StartSession } from "./ports.ts";
@@ -9,7 +12,11 @@ import { navigate } from "./navigation.ts";
 import { toolNames } from "./input.ts";
 import { expandPrompt } from "../resources/prompts.ts";
 
+export type LiveTurn = (run: (observe: (event: Progress) => void) => Promise<State>,
+    enqueue: (kind: "steering" | "follow", text: string) => void, stop: Stop) => Promise<State>;
+
 type Console = {
+    live?: LiveTurn
     read(): string | null
     show(label: string, value: unknown): void
 }
@@ -34,12 +41,22 @@ async function session(start: StartSession, model: string, input: Record<string,
     const prior = resume ? store?.read() : undefined;
     if (prior) input = prior.input;
     else store?.ensureNew();
-    const { prepared, agent, journal, target, select } = start(input, writable, e => {
+    let observe: ((event: Progress) => void) | undefined;
+    const pendingDisplay: [string, unknown][] = [];
+    function show(label: string, value: unknown) {
+        if (observe) pendingDisplay.push([label, value]);
+        else ui.show(label, value);
+    }
+    const { prepared, agent, journal, target, select, enqueue } = start(input, writable, e => {
+        if (observe) {
+            const item = progress(e);
+            if (item) observe(item);
+        }
         if (e.type === "operation" && ["completed", "denied", "failed"].includes(e.phase))
-            ui.show("Tool", { name: e.name, phase: e.phase, reason: e.reason });
+            show("Tool", { name: e.name, phase: e.phase, reason: e.reason });
         if (e.type === "message" && e.message.role === "assistant" && e.message.content)
-            ui.show("Assistant", e.message.content);
-        if (e.type === "state" && e.state === "failed") ui.show("Turn failed", e.code);
+            show("Assistant", e.message.content);
+        if (e.type === "state" && e.state === "failed") show("Turn failed", e.code);
     }, prior, switched);
     const { original, snapshot, context, catalog } = prepared;
     const changes = new Changes(original, snapshot, prior);
@@ -59,7 +76,13 @@ async function session(start: StartSession, model: string, input: Record<string,
         let active = true;
         void hull.sleep(180000).then(() => { if (active) stop.cancel(); });
         try {
-            const state = await agent.run(notice + prompt, model, stop);
+            const run = () => agent.run(notice + prompt, model, stop);
+            const state = ui.live ? await ui.live(listener => {
+                observe = listener;
+                return run();
+            }, enqueue, stop) : await run();
+            observe = undefined;
+            for (const [label, value] of pendingDisplay.splice(0)) ui.show(label, value);
             notice = "";
             if (state !== "completed") { rc = stop.cancelled ? 130 : 1; return; }
             if (enabled !== defaults) { select(); enabled = defaults; }

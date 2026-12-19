@@ -17,21 +17,28 @@ export function review(original: Snapshot, working: Snapshot) {
     return { patch, digest: digest(patch) };
 }
 
-// Rebuild a private copy. Publish only after every path and original value checks out.
-export function approve(files: unknown, input: unknown, expected: string, writable: string[]) {
-    const copy = new Snapshot(files);
-    check(Array.isArray(input) && input.length && input.length <= 256, "invalid_patch");
+// Inspect integrity independently of the operator's write grants.
+export function inspectPatch(copy: Snapshot, input: unknown, expected: string) {
+    check(Array.isArray(input) && input.length <= 256, "invalid_patch");
     const seen = new Set<string>();
     const patch = input.map((item): Change => {
         check(record(item) && Object.keys(item).length === 3, "invalid_patch");
         const { path, before, after } = item;
-        check(typeof path === "string" && validPath(path) && !seen.has(path) && writable.includes(path), "unapproved_path");
+        check(typeof path === "string" && validPath(path) && !seen.has(path), "unapproved_path");
         seen.add(path);
         check((before === null || typeof before === "string") && typeof after === "string" && before !== after, "invalid_patch");
         check((copy.get(path)?.content ?? null) === before, "stale_patch");
         return { path, before, after };
     });
     check(digest(patch) === expected, "patch_mismatch");
+    return patch;
+}
+
+export function approve(files: unknown, input: unknown, expected: string, writable: string[]) {
+    const copy = new Snapshot(files);
+    const patch = inspectPatch(copy, input, expected);
+    check(patch.length, "invalid_patch");
+    check(patch.every(c => writable.includes(c.path)), "unapproved_path");
     // Shrink existing files before growing others at the snapshot size ceiling.
     for (const { path, before, after } of patch.sort((a, b) => delta(a) - delta(b)))
         copy.put(path, after, before === null ? 0 : 1);
