@@ -2,6 +2,7 @@
 import type { HttpStream } from "hull:http-client";
 import { HerdingSparks, catalogFrom } from "../lib/providers/herding.ts";
 import type { Open } from "../lib/providers/herding.ts";
+import { projectTurn } from "../lib/project/gateway.ts";
 import { Agent } from "../lib/agent/engine.ts";
 import { MockBackend } from "../lib/execution/backend.ts";
 import { Policy } from "../lib/policy/read.ts";
@@ -230,4 +231,121 @@ test("HS fail closed on wrong MIME, redirect and unapproved route", async () => 
         test.eq(h.bodies.length, 1);
         test.eq(h.approvals(), 0);
     }
+});
+
+test("HS terminal choices without a delta preserve usage and handle MIME whitespace", async () => {
+    const body = delta({ content: "ok" }) + event({ choices: [{ index: 0, finish_reason: "stop" }] }) +
+        event({ choices: [], usage: { prompt_tokens: 15, completion_tokens: 1 } }) + done;
+    const h = harness([() => response(body, 200, 1, "Text/Event-Stream ; charset=utf-8")]);
+    test.eq(await h.run(), "completed");
+    test.ok(h.journal.history().some(e => e.type === "usage" && e.usage.completion_tokens === 1));
+});
+
+test("HS rejects mixed completion formats and unsupported media before dispatch", async () => {
+    for (const extra of [delta({ audio: {} }), delta({ images: [] }),
+        event({ choices: [{ message: { content: "unexpected" }, delta: {} }] }),
+        event({ choices: [{ text: "legacy", finish_reason: "tool_calls" }] })]) {
+        const h = harness([() => response(probe), () => response(begin + rest + extra + finish("tool_calls"))], true);
+        test.eq(await h.run(), "failed");
+        test.eq(h.backend.starts.length, 0);
+    }
+});
+
+
+test("HS project sends scoped context after probe and stages only permitted edits", async () => {
+    for (const allow of [false, true]) {
+        const bodies: string[] = [];
+        const edit = delta({ tool_calls: [{ index: 0, id: "edit1", type: "function",
+            function: { name: "edit", arguments: JSON.stringify({ path: "a.ts", revision: 1,
+                oldText: "old", newText: "new" }) } }] }) + finish("tool_calls");
+        const streams = [probe, edit, answer];
+        const open: Open = async (_, url, opts) => {
+            if (url.endsWith("/models")) return response(JSON.stringify(models));
+            if (url.endsWith("/hs/key")) return response(JSON.stringify(key));
+            bodies.push(String(opts.body));
+            return response(streams.shift()!);
+        };
+        const result = await projectTurn("example.invalid", "test-only", "local", {
+            files: [{ path: "AGENTS.md", content: "guidance-marker" }, { path: "a.ts", content: "old" }],
+            prompt: "Update a.ts", context: { auto: 1 }
+        }, allow ? ["a.ts"] : [], new Stop(), open);
+        test.ok(!bodies[0].includes("guidance-marker"));
+        test.ok(bodies[1].includes("guidance-marker"));
+        test.eq(JSON.parse(bodies[1]).tools.length, allow ? 6 : 4);
+        test.ok(JSON.parse(bodies[1]).messages[0].content.includes(allow ? "Editable paths" : "read-only"));
+        test.eq(JSON.parse(bodies[2]).messages.at(-1).tool_call_id, "edit1");
+        test.eq(result.answer, "ok");
+        test.eq(result.snapshot.get("a.ts")?.content, allow ? "new" : "old");
+        test.eq(result.operations[0].phase, allow ? "completed" : "denied");
+    }
+});
+
+test("HS project failed probe sends no project content", async () => {
+    const bodies: string[] = [];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response(JSON.stringify(models));
+        if (url.endsWith("/hs/key")) return response(JSON.stringify(key));
+        bodies.push(String(opts.body));
+        return response(answer);
+    };
+    let rejected = false;
+    try {
+        await projectTurn("example.invalid", "test-only", "local", { files: [], prompt: "private-marker" },
+            [], new Stop(), open);
+    } catch { rejected = true; }
+    test.ok(rejected);
+    test.eq(bodies.length, 1);
+    test.ok(!bodies[0].includes("private-marker"));
+});
+
+test("HS delegation uses the current file only and returns findings as correlated tool data", async () => {
+    const bodies: string[] = [];
+    const call = (index: number, name: string, args: object) => ({ index, id: "c" + index, type: "function",
+        function: { name, arguments: JSON.stringify(args) } });
+    const batch = delta({ tool_calls: [
+        call(0, "write", { path: "a", revision: 1, content: "updated" }),
+        call(1, "delegate_review", { path: "b" }),
+        call(2, "delegate_review", { path: "a" }),
+        call(3, "delegate_review", { path: "a" })
+    ] }) + finish("tool_calls");
+    const streams = [probe, batch, delta({ content: "review-marker" }) + finish("stop"), answer];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response(JSON.stringify(models));
+        if (url.endsWith("/hs/key")) return response(JSON.stringify(key));
+        bodies.push(String(opts.body));
+        return response(streams.shift()!);
+    };
+    const result = await projectTurn("example.invalid", "test-only", "local", {
+        prompt: "parent-only", files: [{ path: "a", content: "initial" }, { path: "b", content: "other-file" },
+            { path: "AGENTS.md", content: "private-guidance" }], context: { selected: ["b"] }
+    }, ["a"], new Stop(), open, { tools: ["write", "delegate_review"], reviewFiles: ["a"] });
+    test.eq(bodies.length, 4);
+    const child = JSON.parse(bodies[2]);
+    test.eq(child.messages.length, 2);
+    test.ok(!child.tools);
+    test.eq(JSON.parse(child.messages[1].content).content, "updated");
+    test.eq(JSON.parse(child.messages[1].content).revision, 2);
+    for (const hidden of ["parent-only", "other-file", "private-guidance", "initial"]) test.ok(!bodies[2].includes(hidden));
+    const tail = JSON.parse(bodies[3]).messages.slice(-4);
+    test.eq(JSON.parse(tail[1].content).error, "deny");
+    test.eq(tail[2].tool_call_id, "c2");
+    test.eq(JSON.parse(tail[2].content).findings, "review-marker");
+    test.eq(JSON.parse(tail[3].content).error, "review_limit");
+    test.eq(result.answer, "ok");
+    test.eq(result.snapshot.changes().length, 1);
+});
+
+test("no tools skips qualification and suppresses skill advertisements", async () => {
+    const bodies: string[] = [];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response(JSON.stringify(models));
+        if (url.endsWith("/hs/key")) return response(JSON.stringify(key));
+        bodies.push(String(opts.body));
+        return response(answer);
+    };
+    await projectTurn("example.invalid", "test-only", "local", { prompt: "test", context: { skills: true },
+        files: [{ path: ".pi/skills/demo/SKILL.md", content: "---\ndescription: hidden-marker\n---\nBody" }]
+    }, [], new Stop(), open, { tools: [] });
+    test.eq(bodies.length, 1);
+    test.ok(!JSON.parse(bodies[0]).tools && !bodies[0].includes("hidden-marker"));
 });

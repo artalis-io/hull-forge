@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Fault } from "./types.ts";
+import { Fault } from "./fault.ts";
 
 export interface Cancellation {
     readonly cancelled: boolean

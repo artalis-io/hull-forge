@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { Stop } from "./lib/protocol/cancel.ts";
+import { check, Fault, record } from "./lib/protocol/types.ts";
+import { prepare } from "./lib/project/prepare.ts";
+import { readInput, writePaths, projectOptions } from "./lib/project/input.ts";
+import { codingTools } from "./lib/project/tools.ts";
+import { gitPatch } from "./lib/project/export.ts";
+import { review, approve } from "./lib/project/review.ts";
+
+app.manifest({ modules: ["hull/encoding@1", "hull/crypto@1"] });
+
+app.main(async ctx => {
+    try {
+        if (ctx.args[0] === "--export-patch") {
+            const input = readInput(ctx, 6291456);
+            ctx.stdout.write(gitPatch(input.files, input.patch, ctx.args[1], writePaths(ctx.args.slice(2))));
+            return 0;
+        }
+        if (ctx.args[0] === "--approve-patch") {
+            const input = readInput(ctx, 6291456);
+            const approved = approve(input.files, input.patch, ctx.args[1], writePaths(ctx.args.slice(2)));
+            ctx.stdout.write(JSON.stringify({ approved }) + "\n");
+            return 0;
+        }
+        const { writable, tools } = projectOptions(ctx.args);
+        const input = readInput(ctx);
+        check(Array.isArray(input.calls) && input.calls.length <= 32, "invalid_input");
+        const { original, snapshot, context, prompt, catalog } = prepare(input, writable, tools);
+        const available = codingTools(snapshot, writable);
+        const dispatch = tools ? available.select(tools) : available;
+        const calls = input.calls.map((c, i) => {
+            check(record(c) && typeof c.name === "string" && record(c.arguments), "invalid_call");
+            return { id: String(i), name: c.name, arguments: JSON.stringify(c.arguments) };
+        });
+        const batch = await dispatch.dispatch({
+            sessionId: "offline", stop: new Stop(), emit() {}
+        }, calls, "batch");
+        const results = batch.map(({ result }) => result.error ? { error: result.content } : JSON.parse(result.content));
+        ctx.stdout.write(JSON.stringify({ context, catalog, prompt, results, tools: dispatch.schemas().map(s => s.name), changes: snapshot.changes(), ...review(original, snapshot) }) + "\n");
+        return batch.some(o => o.result.error) ? 1 : 0;
+    } catch (e) {
+        ctx.stdout.write(JSON.stringify({ error: e instanceof Fault ? e.message : "invalid_input" }) + "\n");
+        return 2;
+    }
+});

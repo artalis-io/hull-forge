@@ -32,3 +32,15 @@ jobs:
         run: |
           sh qualification/smoke.sh
           ./qualification/herding.sh
+      - name: SQLite recovery and replay
+        run: sh qualification/sessions.sh
+      - name: Persistent gateway with simulated streams
+        run: sh qualification/hs-session.sh
+      - name: Offline project snapshot
+        run: sh qualification/project.sh
+      - name: Packaged project gateway
+        run: sh qualification/hs-project.sh
+      - name: Explicit Git workspace import
+        run: sh qualification/import.sh
+      - name: Module dependency boundaries
+        run: python3 qualification/architecture.py

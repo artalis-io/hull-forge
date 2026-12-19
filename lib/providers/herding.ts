@@ -11,7 +11,7 @@ import { budget } from "../context/budget.ts";
 import { admission, chatBody, decode } from "./gateway.ts";
 
 export type Open = (method: string, url: string, options: HttpStreamOptions) => Promise<HttpStream>;
-type ProbeLimits = { maxOutput?: number, maxContext?: number }
+type GatewayOptions = { maxOutput?: number, maxContext?: number, confirmTarget?: (served: string) => void }
 type Inspect = (event: string, fields: Record<string, unknown>) => void;
 export class GatewayError extends Fault {
     readonly failure: Failure;
@@ -76,11 +76,11 @@ export class HerdingSparks implements Provider {
     private open: Open;
     private inspect: Inspect;
     private probeTools: boolean;
-    private probeLimits: ProbeLimits;
+    private gatewayOptions: GatewayOptions;
     private expected = new Map<string, string>();
     constructor(host: string, key: string, probeTools = false, inspect: Inspect = () => {},
         open: Open = (method, url, opts) => httpClient.async.stream(method, url, opts),
-        probeLimits: ProbeLimits = {}) {
+        gatewayOptions: GatewayOptions = {}) {
         check(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host), "invalid_host");
         check(/^[!-~]{1,512}$/.test(key), "missing_key");
         this.host = host;
@@ -88,7 +88,7 @@ export class HerdingSparks implements Provider {
         this.open = open;
         this.inspect = inspect;
         this.probeTools = probeTools;
-        this.probeLimits = probeLimits;
+        this.gatewayOptions = gatewayOptions;
     }
 
     private async connect(path: string, stop: Cancellation, body?: string) {
@@ -134,8 +134,8 @@ export class HerdingSparks implements Provider {
             const messages: Request["messages"] = [{ role: "user", content:
                 'Call echo exactly once with value "violet". No other output.' }];
             const { maxTokens, estimatedInput } = budget(model, catalog.limits, messages, tools,
-                Math.min(512, this.probeLimits.maxOutput ?? 512));
-            check(estimatedInput + maxTokens <= (this.probeLimits.maxContext ?? Infinity), "context_exhausted");
+                Math.min(512, this.gatewayOptions.maxOutput ?? 512));
+            check(estimatedInput + maxTokens <= (this.gatewayOptions.maxContext ?? Infinity), "context_exhausted");
             this.inspect("probe_start", { model: model.id });
             const answer = await collect(this.stream({ model: model.id, tools, messages, maxTokens }, stop),
                 stop, e => { if (e.type !== "text") this.inspect("probe_frame", { data: e }); }, 1, maxTokens);
@@ -157,8 +157,10 @@ export class HerdingSparks implements Provider {
             this.inspect("discovery", { catalog });
             const model = catalog.models.find(m => m.id === selected);
             if (model) {
-                this.expected.set(model.id, model.hs_serves ?? model.id);
                 check(!model.hs_route, "route_not_authorized");
+                const served = model.hs_serves ?? model.id;
+                this.gatewayOptions.confirmTarget?.(served);
+                this.expected.set(model.id, served);
                 if (this.probeTools) await this.qualify(model, catalog, stop);
             }
             return catalog;
@@ -192,7 +194,7 @@ export class HerdingSparks implements Provider {
                     if (closed) { response.close(); return null; }
                     if (response.status !== 200) return await rejection(response, stop);
                     const h = response.headers;
-                    check(/^text\/event-stream(?:;|$)/i.test(h["content-type"] ?? ""), "invalid_content_type");
+                    check(/^text\/event-stream[ \t]*(?:;|$)/i.test(h["content-type"] ?? ""), "invalid_content_type");
                     check(!h["x-hs-route"] || h["x-hs-route"] === "local", "route_mismatch");
                     events = sseClient.events(response, { maxEventBytes: 65536 });
                     return { kind: "metadata", route: h["x-hs-route"], node: h["x-hs-node"],

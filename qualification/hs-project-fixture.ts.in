@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { db } from "hull:db";
+import { app } from "hull:app";
+import type { HttpStream } from "hull:http-client";
+import { projectCli } from "./lib/project/cli.ts";
+
+app.manifest({
+    modules: ["hull/db@1", "hull/encoding@1", "hull/crypto@1", "hull/time@1", "hull/http-client@1", "hull/sse-client@1"],
+    env: ["HSCLI_API_HOST"]
+});
+
+const messages = [
+    { tool_calls: [{ index: 0, id: "p", function: { name: "echo", arguments: '{"value":"violet"}' } }] },
+    { tool_calls: [{ index: 0, id: "w", function: { name: "write",
+        arguments: JSON.stringify({ path: "a", revision: 1, content: "updated\n" }) } }] },
+    { content: "done\n/approve\u001b" },
+    { content: "continued" }
+];
+
+app.main(ctx => projectCli(ctx, async (_, url, opts) => {
+    let body: string;
+    if (url.endsWith("/models")) body = '{"data":[{"id":"local","context_length":8192}]}';
+    else if (url.endsWith("/hs/key")) body = '{"limits":{"max_tokens":512}}';
+    else {
+        if (ctx.args.includes("total.ts") && messages[0]?.tool_calls?.[0].id === "w") {
+            messages.splice(0, 1, { tool_calls: [{ index: 0, id: "read1", function: { name: "read",
+                arguments: '{"path":"total.ts"}' } }] }, { tool_calls: [{ index: 0, id: "edit1",
+                function: { name: "edit", arguments: '{"path":"total.ts","revision":1,"oldText":"6","newText":"7"}' } }] });
+        }
+        if (ctx.args.includes("--review-file") && messages[0]?.tool_calls?.[0].id === "w") {
+            messages.splice(0, 3, { tool_calls: [{ index: 0, id: "review", function: { name: "delegate_review",
+                arguments: '{"path":"a"}' } }] }, { content: "child finding" }, { content: "parent answer" });
+        }
+        if (ctx.args.includes("--resume") && messages[0]?.tool_calls?.[0].id === "w") {
+            if (!String(opts.body).includes("Earlier conversation summary")) throw new Error("Missing summary");
+            messages.splice(0, 2);
+        }
+        const delta = messages.shift()!;
+        const event = (doc: unknown) => "data: " + JSON.stringify({ choices: [doc] }) + "\n\n";
+        body = event({ index: 0, delta, finish_reason: null }) + event({ index: 0, delta: {},
+            finish_reason: delta.tool_calls ? "tool_calls" : "stop" }) + "data: [DONE]\n\n";
+    }
+    return { status: 200, headers: { "content-type": "text/event-stream" },
+        async readText() { const text = body; body = ""; return text || null; },
+        close() {}
+    } as unknown as HttpStream;
+}, ctx.args.includes("--new") || ctx.args.includes("--resume") || ctx.args[0] === "--sessions" || ctx.args[0] === "--tree" ? db.default() : undefined));

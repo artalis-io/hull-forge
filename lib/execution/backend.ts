@@ -2,7 +2,8 @@
 import type { Read } from "../policy/read.ts";
 import type { Cancellation } from "../protocol/cancel.ts";
 
-export type Outcome = { ok: true, text: string, bytes: number } | { ok: false, code: string }
+import type { Outcome } from "../tools/contracts.ts";
+export type { Outcome } from "../tools/contracts.ts";
 export interface Backend {
     readonly id: string
     run(plan: Read, operationId: string, stop: Cancellation): Promise<Outcome>

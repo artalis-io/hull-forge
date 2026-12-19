@@ -2,6 +2,14 @@
 
 P0 approved. This document describes the target architecture. The implemented P1 subset and tested limitations are in [P1 qualification](p1-qualification.md). [Source pins](p0-report.md#source-baseline) apply throughout. Hull runs the TypeScript application outside every guest. Hull's build pipeline erases types and selects the JS runtime. Use erasable syntax, explicit type imports and runtime validation at every I/O boundary. No Lua application, Node compatibility APIs, external JS runtime or direct Keel bindings. Use standard promises, async iteration, JSON and typed arrays where supported.
 
+## Implemented project boundaries
+
+The [harness review](harness-review.md#architecture-review) describes the current implementation and remaining couplings. `lib/resources/` parses inert snapshot resources. `project/prepare.ts` combines the catalog, prompt and selected context. `project/ports.ts` defines the session factory and storage interfaces. The project CLI selects the gateway and storage adapters. Tools and interactive review share line comparison. Approval and undo live in `project/changes.ts`. Git export goes through offline approval.
+
+Project tool schemas and planners live in `project/registry.ts`. Operator grants determine the initial registry. A turn gets a subset whose dispatcher shares the underlying authorization ledger. The agent updates the project prompt and dispatch view together between turns. `project/reviewer.ts` accepts a file value and a provider interface. It runs one tool-free child agent with a private journal and follows parent cancellation. The parent records the findings as a tool result.
+
+Run `python3 qualification/architecture.py` to check static module cycles and selected dependency boundaries. The checker includes type-only imports. The layers below describe the broader target.
+
 ## Dependency and authority boundaries
 
 | Module | Responsibility and allowed dependencies |
@@ -65,6 +73,8 @@ ApprovedWorkspace identifies owner, isolation profile, image, import digest and 
 3. Streaming → planning. Commit assistant and intent. Resolve each proposed call into a canonical plan. Deny invalid calls, record each decision and return correlated failures. A pending approval suspends only that operation and expires on cancellation.
 4. Approved → executing → observed. Consume grant and record start atomically before effects. Bound parallel reads, serialize mutations and sequential barriers. Emit observations on completion, append model-facing results in call order. Continue unless all results terminate or there were no calls. Drain steering before follow-ups at a stop boundary.
 5. Any live state → cancelling → cancelled or reconciliation required. Close handles, cancel leases/jobs as appropriate and suppress late frames by attempt ID. Timeout is distinct from user cancellation. Complete, failed and cancelled turns cannot dispatch again.
+
+The saved coding profile has its own checkpoint store. [Checkpoint types](../lib/project/checkpoints.ts) define the storage contract. [Navigation](../lib/project/navigation.ts) parses local requests without constructing a provider or database. [History](../lib/project/history.ts) validates completed journals and derives searchable text. The [SQLite adapter](../lib/project/store.ts) atomically seals the previous turn, advances the versioned head and updates lineage and search metadata. A child owns its starting workspace. Only earlier sealed turns can be resolved through ancestors. Any future pruning must preserve these references.
 
 Proposed SQLite tables are sessions, branch heads, immutable entries with parent ID, events with per-session sequence, operations, grants and workspace leases. Each event includes schema version, session, branch, turn, attempt, optional operation ID, sequence, timestamp and typed payload. A synchronous `db.default().batch` appends related facts and checks expected head and writer generation together. Never wait for I/O inside a transaction. Store large approved artifacts separately by digest. Bound and redact payloads before writing.
 

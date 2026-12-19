@@ -30,10 +30,12 @@ export function decode(data: string): Frame[] {
     check(Array.isArray(doc.choices) && doc.choices.length <= 1);
     if (doc.choices.length) {
         const c = doc.choices[0];
-        check(record(c) && (c.index === undefined || c.index === 0) && record(c.delta));
-        const d = c.delta;
+        check(record(c) && (c.index === undefined || c.index === 0));
+        // Some compatible servers omit the empty delta on a terminal choice.
+        const d = c.delta == null && typeof c.finish_reason === "string" ? {} : c.delta;
+        check(record(d) && c.message == null && c.text == null, "unsupported_choice");
         check(d.role === undefined || d.role === "assistant");
-        check(d.function_call == null && d.refusal == null, "unsupported_delta");
+        check(d.function_call == null && d.refusal == null && d.audio == null && d.images == null, "unsupported_delta");
         check(d.tool_calls == null || Array.isArray(d.tool_calls));
         const calls = d.tool_calls?.map((t: unknown) => {
             check(record(t) && typeof t.index === "number" && (t.type === undefined || t.type === "function"));
