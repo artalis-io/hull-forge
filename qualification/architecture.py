@@ -61,8 +61,9 @@ for dep in closures["project/reviewer.ts"]:
         raise SystemExit(f"Reviewer reaches concrete adapter {dep}")
 restrict("project/navigation.ts", *pure, "project/checkpoints.ts", "project/input.ts", "project/snapshot.ts",
          "project/changes.ts", "project/review.ts", "hull:crypto")
-for dep in closures["project/interactive.ts"]:
+restrict("project/events.ts", *pure)
+for dep in closures["project/interactive.ts"] | closures["project/client.ts"]:
     if dep in {"project/gateway.ts", "project/store.ts", "project/tools.ts", "project/export.ts",
                "providers/herding.ts", "hull:db", "hull:http-client", "hull:fs"}:
-        raise SystemExit(f"Interactive workflow reaches concrete adapter {dep}")
+        raise SystemExit(f"Project workflow reaches concrete adapter {dep}")
 print(f"PASS static dependency boundaries and cycle check across {len(edges)} modules")

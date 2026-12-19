@@ -27,6 +27,8 @@ Compare the two standalone runs. The first records a denied read and continues t
 
 The [project guide](docs/project-pilot.md) shows how to select relevant files, explore and edit a snapshot locally or through a dedicated Herding Sparks profile, and review and approve a patch offline. Use [interactive sessions](docs/project-pilot.md#interactive-project-sessions) for multi-turn editing with `/diff`, `/approve`, `/reject` and `/undo`. The project gateway can disclose any file in the supplied snapshot. Only use approved data and destinations.
 
+Use [streaming project turns](docs/project-pilot.md#streaming-a-project-turn) with `--events` for JSON Lines progress and a final proposal. Embedded clients can steer, queue follow-ups, cancel and reconnect observers.
+
 For TypeScript and JavaScript, add `--map-tokens 192` during import to include a [symbol map](docs/project-pilot.md#symbol-map) with definition lines and possible callers. It shares the project context budget and defaults to off.
 
 Project tools default to `read`, `ls`, `find` and `grep`. Add `--allow-write PATH` for scoped `edit` and `write`. Use `--tools read,grep` to narrow the session or `/tools read` for one turn. With a gateway profile, `--review-file PATH` enables [delegated review](docs/project-pilot.md#delegated-review) for that file. A reviewer can add inference charges.
