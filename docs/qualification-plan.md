@@ -17,7 +17,7 @@ Probe B input as JSON
 [": ping\r","\ndata: a\r\nda","ta: b\r\n\r","\ndata: [DONE]\n\n"]
 ```
 
-These observations establish type erasure for a small CLI, asynchronous entry, local transaction behavior, text framing and standalone linkage on this machine. No type checker, live HTTP, terminal session, crash durability, VM boot, psi comparison, production security or cross-platform build was qualified. The [source baseline](../README.md#source-baseline) identifies inspected versions. The installed binary was identified by version string only.
+These observations establish type erasure for a small CLI, asynchronous entry, local transaction behavior, text framing and standalone linkage on this machine. No type checker, live HTTP, terminal session, crash durability, VM boot, psi comparison, production security or cross-platform build was qualified. The [source baseline](p0-report.md#source-baseline) identifies inspected versions. The installed binary was identified by version string only.
 
 ## Planned suites
 

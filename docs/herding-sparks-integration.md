@@ -1,6 +1,6 @@
 # Herding Sparks provider review
 
-Herding Sparks is the preferred adapter. The engine can run entirely against a scripted provider. No live model or gateway was called for P0. Protocol statements below come from [pinned sources](../README.md#source-baseline).
+Herding Sparks is the preferred adapter. The engine can run entirely against a scripted provider. No live model or gateway was called for P0. Protocol statements below come from [pinned sources](p0-report.md#source-baseline).
 
 ## Wire contract and scope
 

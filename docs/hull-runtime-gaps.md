@@ -1,6 +1,6 @@
 # Hull runtime gap register
 
-Target Hull v0.30.3. See [pins](../README.md#source-baseline) and [probe results](qualification-plan.md). Evidence paths are under types/hull, especially core.d.ts, app.d.ts and modules/*.d.ts. Check implementation in src/hull/runtime/js/mod_*.c, stdlib/js/hull/sse-client.js, stdlib/cli/js/hull/source/ts_erase.js and include/hull/vfs.h. Keel's include/keel/http_client.h exposes body pause and resume at the C layer. Forge only uses what Hull binds.
+Target Hull v0.30.3. See [pins](p0-report.md#source-baseline) and [probe results](qualification-plan.md). Evidence paths are under types/hull, especially core.d.ts, app.d.ts and modules/*.d.ts. Check implementation in src/hull/runtime/js/mod_*.c, stdlib/js/hull/sse-client.js, stdlib/cli/js/hull/source/ts_erase.js and include/hull/vfs.h. Keel's include/keel/http_client.h exposes body pause and resume at the C layer. Forge only uses what Hull binds.
 
 The following proposals belong in separate upstream reviews. A qualification gap means the current API might suffice. Do not expand runtime authority until a failing case shows why.
 

@@ -29,7 +29,7 @@ sh qualification/smoke.sh
 sh qualification/psi.sh /path/to/built/psi
 ```
 
-For development type checking, run a native TypeScript compiler on tsconfig.json after hull types. The local check used the installed native Darwin ARM64 tsc from the adjacent Hull-VM development tools. No compiler or JS compatibility runtime is part of the application. The psi comparison requires only a separate test checkout at the [pinned revision](../README.md#source-baseline). It never executes inside Forge.
+For development type checking, run a native TypeScript compiler on tsconfig.json after hull types. The local check used the installed native Darwin ARM64 tsc from the adjacent Hull-VM development tools. No compiler or JS compatibility runtime is part of the application. The psi comparison requires only a separate test checkout at the [pinned revision](p0-report.md#source-baseline). It never executes inside Forge.
 
 | Observation | Result |
 |---|---|
