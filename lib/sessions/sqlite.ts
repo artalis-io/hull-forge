@@ -102,18 +102,22 @@ export class SqliteJournal implements Journal {
             check(event, "incomplete_turn");
             return event.sequence;
         };
-        const base = boundary(throughTurn);
+        let base = boundary(throughTurn);
+        // Interactive compaction commits between turns without starting a new turn.
+        while (events[base]?.type === "compaction" && events[base].turn === throughTurn) base++;
         const prefix = events.slice(0, base);
         check(recover(prefix).completed, "incomplete_turn");
         const covered = compact ? boundary(compact.throughTurn) : this.cursor.covered;
         check(covered <= base && covered >= this.cursor.covered &&
             (!compact || (compact.text.trim() && compact.text.length <= 4096)), "invalid_summary");
+        const summary = compact?.text ?? this.cursor.summary;
+        if (summary) recover(prefix, { covered, text: summary });
         const size = prefix.reduce((n, e) => n + JSON.stringify(e).length, 0);
         initialize(this.sql);
         this.sql.batch(() => {
             this.sql.exec(`INSERT INTO forge_heads_v1(id,parent,base,seq,size,covered,summary,origin,served)
                 VALUES(?,?,?,?,?,?,?,?,?)`, [id, this.sessionId, base, base, size, covered,
-                compact?.text ?? this.cursor.summary, this.origin, this.cursor.served ?? null]);
+                summary, this.origin, this.cursor.served ?? null]);
             load(this.sql, head(this.sql, id));
         });
         return new SqliteJournal(this.sql, id, this.now);

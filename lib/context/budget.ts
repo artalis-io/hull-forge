@@ -18,15 +18,25 @@ export function anchor(model: string, count: number, schemas: Schema[], usage?: 
     return { model, count, tokens, schemas: JSON.stringify(schemas) };
 }
 
+export function capacity(model: Model, key: KeyLimits, requested: number, ceiling = Infinity) {
+    const window = Math.min(least(least(model.max_model_len, model.context_length), model.model_context), ceiling);
+    const maxTokens = least(requested, least(model.max_completion_tokens, key.max_tokens));
+    return { window, maxTokens, input: Math.min(window - maxTokens,
+        least(window, model.max_prompt_tokens, key.max_prompt_tokens)) };
+}
+
 // psi uses the last measured response plus a heuristic tail. Only the gateway can count the templated prompt.
-export function budget(model: Model, key: KeyLimits, messages: Message[], tools: Schema[], requested: number, last?: Anchor) {
-    const window = least(least(model.max_model_len, model.context_length), model.model_context);
-    const input = least(window, model.max_prompt_tokens, key.max_prompt_tokens);
-    const maxTokens = least(requested, least(model.max_completion_tokens, key.max_tokens), window);
+export function estimate(model: Model, messages: Message[], tools: Schema[], last?: Anchor) {
     const valid = last && last.model === model.id && last.schemas === JSON.stringify(tools);
-    const estimatedInput = valid
+    return valid
         ? last.tokens + Math.ceil(JSON.stringify(messages.slice(last.count)).length / 4) + 32
         : Math.ceil(JSON.stringify({ messages, tools }).length / 4) + 32;
-    check(estimatedInput <= input && estimatedInput + maxTokens <= window, "context_exhausted");
+}
+
+export function budget(model: Model, key: KeyLimits, messages: Message[], tools: Schema[], requested: number,
+    last?: Anchor, ceiling?: number) {
+    const { input, maxTokens } = capacity(model, key, requested, ceiling);
+    const estimatedInput = estimate(model, messages, tools, last);
+    check(estimatedInput <= input, "context_exhausted");
     return { estimatedInput, maxTokens };
 }

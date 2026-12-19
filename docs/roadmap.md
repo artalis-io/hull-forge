@@ -23,8 +23,8 @@
 | P1 | Headless TypeScript loop, scripted adapter, mock execution, central authorization and one-shot test driver. Add an explicitly granted native fixture read | Q1–Q4 scripted cases pass with bounded retries, interruption and exactly one approved read. Denial runs nothing |
 | P2 | Herding Sparks discovery, capability checks, budgets and streams. Replace the scripted provider in the same fixture trial | Q2 and Q5 real model response and structured tool round trip, refusal and cancellation evidence. Unverified routes stay disabled |
 | P3 | [Disposable jobs](jobs-v1.md), controlled transfer and structured output | Q6 passes on real hardware for each claimed profile. Requires a qualified runner |
-| P4 | [SQLite pilots](session-pilot.md) for scripted and gateway turns, branching, manual compaction and replay | Q7 crash matrix passes, no repeated effect, differential evidence published with deviations |
-| P5 | Interactive CLI, terminal, authenticated web UI and versioned API | Q8 demonstrates shared decisions, bounded streaming, resume, cancellation and safe rendering |
+| P4 | [SQLite pilots](session-pilot.md) for scripted and gateway turns, branching, manual and automatic compaction, overflow recovery and replay | Q7 crash matrix passes, no repeated effect, differential evidence published with deviations |
+| P5 | [Line-oriented CLI pilot](session-pilot.md#interactive-sessions), full terminal, authenticated web UI and versioned API | Q8 demonstrates shared decisions, bounded streaming, resume, cancellation and safe rendering |
 | P6 | Pinned builds, installation and operations guides, developer guide, distribution and security review | Q4, Q6, Q8 and Q9 pass per supported platform, notices and reproducibility evidence complete |
 | P7 | Use Herding Sparks and a real isolated workspace for a scoped Forge or Hull engineering issue | Q10 live trace, independently applied patch and passing clean verification. Human review before integration |
 

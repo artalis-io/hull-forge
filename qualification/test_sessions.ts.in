@@ -132,3 +132,22 @@ test("journal notifications follow commit and cannot alter the saved event", () 
     test.eq(j.history()[0].turn, 1);
     rejects(() => j.confirmTarget("served"), "unbound_gateway");
 });
+
+test("psi compaction survives SQLite reopen and preserves sibling branches", async () => {
+    const j = create("compact-live");
+    const siblingSource = harness(j, [call, reply("before")]);
+    test.eq(await siblingSource.run(), "completed");
+    const sibling = j.fork("uncompacted", 1);
+    const provider = new Scripted([reply("summary")]);
+    const agent = new Agent({ provider, dispatch: new Dispatcher(new MockBackend(), new Policy(now)),
+        journal: open("compact-live"), sleep: async () => {} });
+    test.ok(await agent.compact("scripted"));
+    const reopened = open("compact-live");
+    const child = reopened.fork("after-summary", 1);
+    test.eq(recover(sibling.history()).messages.length, 4);
+    test.eq(recover(child.history()).messages.length, 1);
+    const resumed = harness(reopened, [call]);
+    test.eq(await resumed.run(), "failed");
+    test.eq(resumed.backend.starts.length, 0);
+    test.ok(resumed.provider.requests[0].messages[0].content.endsWith("summary"));
+});

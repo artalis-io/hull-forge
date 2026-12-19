@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Fault, check } from "../protocol/types.ts";
-import type { Fact, Message, Provider, Request, State } from "../protocol/types.ts";
+import type { Compaction, Fact, KeyLimits, Message, Model, Provider, Request, Schema, State } from "../protocol/types.ts";
 import { Stop, waiting } from "../protocol/cancel.ts";
 import type { Anchor } from "../context/budget.ts";
-import { anchor, budget } from "../context/budget.ts";
+import { cutPoint, summarize, summaryMessage } from "../context/compact.ts";
+import { anchor, budget, capacity, estimate } from "../context/budget.ts";
 import { collect } from "../providers/response.ts";
 import { recover } from "../sessions/recovery.ts";
 import type { Journal } from "../sessions/journal.ts";
@@ -29,7 +30,7 @@ export class Queues {
 }
 
 type Ports = {
-    maxOutput?: number, maxContext?: number,
+    maxOutput?: number, maxContext?: number, autoCompact?: boolean,
     provider: Provider, dispatch: Dispatcher, journal: Journal, sleep: (ms: number) => Promise<void>
 }
 
@@ -39,6 +40,8 @@ export class Agent {
     private messages: Message[] = [];
     private state: State = "idle";
     private turn = 0;
+    private messageCount = 0;
+    private summarized = false;
     private attempt = 0;
     private active = false;
     private measured?: Anchor;
@@ -50,6 +53,8 @@ export class Agent {
         check(!prior.uncertain.length, "reconciliation_required");
         check(prior.completed, "incomplete_session");
         this.turn = prior.turn;
+        this.messageCount = prior.count;
+        this.summarized = prior.through > 0;
         this.seen = prior.seen;
         this.messages = prior.messages;
     }
@@ -65,6 +70,53 @@ export class Agent {
     private append(message: Message) {
         this.emit({ type: "message", message });
         this.messages.push(message);
+        this.messageCount++;
+    }
+
+    private async reduce(model: Model, limits: KeyLimits, tools: Schema[], stop: Stop, reason: Compaction["reason"]) {
+        const { maxContext, maxOutput = 512, provider } = this.ports;
+        const { input, window } = capacity(model, limits, maxOutput, maxContext);
+        check(input > 0, "context_exhausted");
+        const reserve = Math.min(16384, Math.floor(window / 5));
+        const before = estimate(model, this.messages, tools, this.measured);
+        if (reason === "threshold" && before <= Math.min(input, window - reserve)) return false;
+        const target = reason === "overflow" ? 1 : Math.min(20000, Math.floor(input / 3));
+        let cut = cutPoint(this.messages, target, reason === "manual");
+        const minimum = this.summarized ? 2 : 1;
+        if (reason === "threshold" && (cut < minimum ||
+            estimate(model, this.messages.slice(cut), tools) >= input)) {
+            cut = cutPoint(this.messages, 1, false);
+        }
+        if (cut < minimum && reason === "manual") cut = this.messages.length;
+        if (cut < minimum) return false;
+        const tail = this.messages.slice(cut);
+        const output = Math.min(1024, maxOutput, Math.max(1, Math.floor(reserve * 0.8)));
+        const fact = await summarize(provider, model, limits, this.messages.slice(0, cut), reason,
+            this.messageCount - tail.length, output, maxContext, stop);
+        stop.check();
+        const next = [summaryMessage(fact.summary), ...tail];
+        if (reason !== "manual") {
+            const after = estimate(model, next, tools);
+            check(after <= input && after < before, "compaction_insufficient");
+        }
+        this.emit(fact);
+        this.messages = next;
+        this.summarized = true;
+        this.measured = undefined;
+        return true;
+    }
+
+    async compact(modelId: string, stop = new Stop()) {
+        check(!this.active && (this.state === "idle" || this.state === "completed"), "session_closed");
+        if (this.messages.length <= (this.summarized ? 1 : 0)) return false;
+        this.active = true;
+        try {
+            stop.check();
+            const catalog = await waiting(stop, this.ports.provider.discover(stop, modelId));
+            const model = catalog.models.find(m => m.id === modelId);
+            check(model, "model_unavailable");
+            return await this.reduce(model, catalog.limits, [], stop, "manual");
+        } finally { this.active = false; }
     }
 
     private async response(request: Request, estimatedInput: number, stop: Stop, remaining: number) {
@@ -84,6 +136,8 @@ export class Agent {
             }
             const { failure, partial } = response;
             this.emit({ type: "provider", failure });
+            if (!partial && failure.category === "admission" && failure.code === "prompt_too_long" &&
+                (failure.status === 400 || failure.status === 413) && this.ports.autoCompact) return undefined;
             const delay = Math.max(1000 * 2 ** retry, failure.retryAfterMs ?? 0);
             const safe = failure.category === "transport" || failure.category === "admission";
             if (!safe || partial || !failure.retryable || retry >= 2 || delay > 60000)
@@ -109,15 +163,25 @@ export class Agent {
             const model = catalog.models.find(m => m.id === modelId);
             check(model, "model_unavailable");
             const tools = model.tools === "yes" ? dispatch.schemas() : [];
-            let remaining = 8;
+            let remaining = 8, recovered = false;
             for (let round = 0; ; round++) {
                 stop.check();
                 check(round < 12, "round_limit");
                 for (const text of this.queue.drain("steering")) this.append({ role: "user", content: text });
-                const b = budget(model, catalog.limits, this.messages, tools, this.ports.maxOutput ?? 512, this.measured);
-                check(b.estimatedInput + b.maxTokens <= (this.ports.maxContext ?? Infinity), "context_exhausted");
-                const reply = await this.response({ model: model.id, tools, messages: this.messages,
-                    maxTokens: b.maxTokens }, b.estimatedInput, stop, remaining);
+                if (this.ports.autoCompact) await this.reduce(model, catalog.limits, tools, stop, "threshold");
+                const request = () => {
+                    const b = budget(model, catalog.limits, this.messages, tools, this.ports.maxOutput ?? 512,
+                        this.measured, this.ports.maxContext);
+                    return this.response({ model: model.id, tools, messages: this.messages, maxTokens: b.maxTokens },
+                        b.estimatedInput, stop, remaining);
+                };
+                let reply = await request();
+                if (!reply && !recovered) {
+                    recovered = true;
+                    this.move("preparing");
+                    if (await this.reduce(model, catalog.limits, tools, stop, "overflow")) reply = await request();
+                }
+                check(reply, "prompt_too_long");
                 check(!reply.calls.length || tools.length, "tools_disabled");
                 for (const call of reply.calls) {
                     check(!this.seen.has(call.id), "repeated_call");

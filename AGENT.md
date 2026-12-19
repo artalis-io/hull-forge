@@ -8,6 +8,8 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 |---|---|
 | Offline entry and capability grants | `app.ts` |
 | Outbound entry and CLI | `qualification/herding.ts.in`, `lib/live.ts` |
+| Interactive commands and display | `lib/interactive.ts` |
+| Compaction and regression tests | `lib/context/compact.ts`, `tests/test_compaction.ts` |
 | Turn state, cancellation and token budgets | `lib/agent/engine.ts`, `lib/protocol/`, `lib/context/budget.ts` |
 | HTTP, wire decoding and stream validation | `lib/providers/herding.ts`, `gateway.ts` and `response.ts` in the same directory |
 | Approvals, dispatch and native reads | `lib/policy/read.ts`, `lib/tools/dispatch.ts`, `lib/execution/native.ts` |

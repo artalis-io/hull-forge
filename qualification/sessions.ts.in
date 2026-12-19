@@ -30,8 +30,10 @@ app.main(async ctx => {
             const events = journal.history();
             const projection = recover(events, journal.summary);
             for (const e of events) out({ sequence: e.sequence, sessionId: e.sessionId, turn: e.turn, type: e.type,
+                through: e.type === "compaction" ? e.through : undefined,
                 state: e.type === "state" ? e.state : undefined, phase: e.type === "operation" ? e.phase : undefined });
-            out({ compactedThrough: journal.summary?.covered, resumable: projection.completed && projection.turn < 16, uncertain: projection.uncertain });
+            out({ compactedThrough: journal.summary?.covered, summarizedMessages: projection.through,
+                resumable: projection.completed && projection.turn < 16, uncertain: projection.uncertain });
             return 0;
         }
         if (cmd === "fork") {

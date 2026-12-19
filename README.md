@@ -1,6 +1,6 @@
 # Hull Forge
 
-Hull Forge is a headless TypeScript agent harness built on [Hull](https://github.com/artalis-io/hull/tree/v0.30.3). It streams model responses, checks tool calls against an approval policy, and returns each result to the model. A JSON event log shows what the model requested, what the operator allowed, and what ran.
+Hull Forge is a TypeScript agent harness with batch and interactive modes built on [Hull](https://github.com/artalis-io/hull/tree/v0.30.3). It streams model responses, checks tool calls against an approval policy, and returns each result to the model. In batch mode, a JSON event log shows what the model requested, what the operator allowed, and what ran.
 
 The pilot has one tool. It can read up to 4,096 bytes from `fixtures/read.txt`. The default executables keep sessions in memory. Repository editing, shell commands and isolated jobs are outside the current pilot.
 
@@ -42,6 +42,18 @@ Set `MODEL_ID` to a discovered model before the second command. Repeat `--turn M
 | `--approve-session-read` | With tools enabled, authorize repeated fixture reads for this session. |
 | `--max-output`, `--max-context` | Bound output tokens and estimated context within discovered limits. |
 | `--timeout-ms` | Set the session deadline, default 180,000 ms. Expiry exits 124. |
+
+### Talk to the model
+
+For a line-oriented session, run the following command in a terminal after setting the gateway host and model. Enter the key at the hidden prompt. Leave stdin connected to the terminal so you can type messages.
+
+```sh
+./forge-hs --hs --interactive "$MODEL_ID" --auto-compact
+```
+
+Try `/help`, `/model`, `/session`, `/compact` and `/quit`. With `--tools`, type `/approve-read` before a message to allow one fixture read during that turn. Interactive mode rejects the batch approval flags.
+
+Both gateway executables accept `--auto-compact` in interactive and batch modes. It can incur extra model calls to summarize older messages. See [context management](docs/session-pilot.md#model-compaction-and-overflow) for the limits and retry policy.
 
 ### Save gateway conversations
 

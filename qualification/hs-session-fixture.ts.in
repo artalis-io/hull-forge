@@ -12,10 +12,10 @@ app.manifest({
     fs: { read: ["fixtures/read.txt"] }
 });
 
-function response(body: string): HttpStream {
+function response(body: string, status = 200): HttpStream {
     let remaining: string | null = body;
     return {
-        headers: { "content-type": "text/event-stream" }, status: 200,
+        headers: { "content-type": "text/event-stream" }, status,
         async readText() { const chunk = remaining; remaining = null; return chunk; },
         close() {}
     } as unknown as HttpStream;
@@ -36,6 +36,10 @@ app.main(ctx => {
         const tool = (id: string, name: string, args: string) => response(event({
             tool_calls: [{ id, index: 0, type: "function", function: { name, arguments: args } }]
         }, "tool_calls") + done);
+        if (messages[0].role === "system") return response(event({ content: "brief" }, "stop") + done);
+        if (latest.content === "overflow" && !messages[0].content.startsWith("Earlier conversation"))
+            return response('{"error":{"code":"prompt_too_long"}}', 400);
+        if (latest.content === "escape") return response(event({ content: "\x1b[2Jtext" }, "stop") + done);
         if (latest.role === "tool") return response(event({ content: "tool result received" }, "stop") + done);
         if (latest.content.includes("Call echo")) return tool("probe", "echo", '{"value":"violet"}');
         if (latest.content === "truncate") return response(event({ content: "partial" }, null));

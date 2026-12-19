@@ -46,7 +46,12 @@ export type State = "idle" | "preparing" | "streaming" | "backoff" | "dispatchin
     | "cancelling" | "cancelled" | "failed" | "completed"
 export type Phase = "proposed" | "approval_requested" | "authorized" | "denied"
     | "started" | "completed" | "failed" | "interrupted"
+export type Compaction = {
+    type: "compaction", reason: "threshold" | "overflow" | "manual", through: number,
+    model: string, revision: 1, summary: string, estimatedInput: number, usage?: Usage
+}
 export type Fact =
+    | Compaction
     | { type: "state", state: State, code?: string }
     | { type: "message", message: Message }
     | { type: "request", model: string, estimatedInput: number, maxTokens: number }

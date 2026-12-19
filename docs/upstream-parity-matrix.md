@@ -68,3 +68,17 @@ The P1 psi pin and scripted oracle still apply. The [provider suite](../qualific
 | transform_messages and session_manager | Sequential and batched reads, denial and missing source result in correlated messages | Read-only authority. A batch does not imply concurrent filesystem execution |
 | context.record_usage and estimation | Two-turn alias switch preserves messages, invalidates the measured anchor and rediscovers limits | Gateway templating remains authoritative. Probe usage is recorded separately |
 | abort_check and retry handling | SIGINT, deadline, injected tool interruption, bounded queue retry and uncertain transport stop | No replay after partial generation or unknown tool outcome. Fresh session recovery only |
+
+## Compaction and interactive commands
+
+The reference is [psi at 6ff49a0](https://github.com/siraben/psi/tree/6ff49a026dac702227338a3983e4b0e8b4971fd6). Run `sh qualification/psi.sh /path/to/built/psi` against that checkout. The six added cases use the upstream expected outputs. Forge exercises corresponding behaviors in `tests/test_compaction.ts`, `qualification/test_sessions.ts.in` and `qualification/hs-session.sh`.
+
+| psi reference | Forge behavior and differences |
+|---|---|
+| `context.lua`, `runtime_preflight`, `model_thresholds_and_overflow` | Opt-in checks before each request. Discovery and local limits replace the model table. Smaller windows scale the reserve and recent tail. No background post-turn request. |
+| `agent_session_runtime.lua`, `runtime_overflow_retry` | One continuation after a confirmed pre-output prompt rejection. No free-text error matching. |
+| `session_manager.lua`, `prompt.lua`, `plan_preserves_tool_results`, `snaps_past_orphan_tool_result` | Preserve tool groups and include earlier tool results in the summary request. One bounded prompt combines history and split-turn prefix. No hidden reasoning or separate file index. |
+| `session/compaction_preserves_sibling_branches` | SQLite events retain old messages and sibling projections. Manual and automatic summaries use absolute message counts. |
+| `slash_commands.lua` | Help, session status, model display, compaction and quit aliases. Forge adds explicit one-turn read approval. Model switching and full-screen editing are outside the interactive pilot. |
+
+The upstream [MIT notice](upstream-psi-inventory.md#upstream-license) applies to derived material.
