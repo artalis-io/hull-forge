@@ -1,0 +1,73 @@
+// Pure Chat Completions wire decoder. Hull's SSE client owns line and UTF-8 framing.
+import { check, record } from "../protocol/types.ts";
+import type { Frame, Failure, Request } from "../protocol/types.ts";
+
+export function admission(status: number, code: string, retryAfterMs?: number): Failure {
+    const temporary = (status === 429 && ["queue_full", "queue_timeout", "too_many_pending"].includes(code))
+        || (status === 503 && ["draining", "service_unavailable"].includes(code));
+    return { kind: "failure", category: "admission", status, code, retryAfterMs, retryable: temporary };
+}
+
+function optional(x: unknown) {
+    check(x == null || typeof x === "string");
+    return x ?? undefined;
+}
+
+export function decode(data: string): Frame[] {
+    if (data === "[DONE]") return [{ kind: "done" }];
+    let doc: unknown;
+    try { doc = JSON.parse(data); } catch { check(false); }
+    check(record(doc));
+    if (doc.error) {
+        const code = record(doc.error) && typeof doc.error.code === "string" ? doc.error.code : "upstream_error";
+        return [{ kind: "failure", category: "stream", code, retryable: false }];
+    }
+    const frames: Frame[] = [];
+    if (doc.model || doc.id) frames.push({ kind: "metadata", model: optional(doc.model), id: optional(doc.id) });
+    check(Array.isArray(doc.choices) && doc.choices.length <= 1);
+    if (doc.choices.length) {
+        const c = doc.choices[0];
+        check(record(c) && (c.index === undefined || c.index === 0) && record(c.delta));
+        const d = c.delta;
+        check(d.role === undefined || d.role === "assistant");
+        check(d.tool_calls == null || Array.isArray(d.tool_calls));
+        const calls = d.tool_calls?.map((t: unknown) => {
+            check(record(t) && typeof t.index === "number" && (t.type === undefined || t.type === "function"));
+            const fn = t.function ?? {};
+            check(record(fn));
+            return { index: t.index, id: optional(t.id), name: optional(fn.name), args: optional(fn.arguments) };
+        });
+        frames.push({ kind: "delta", text: optional(d.content), reasoning: optional(d.reasoning_content), calls });
+        if (c.finish_reason != null) {
+            check(typeof c.finish_reason === "string");
+            frames.push({ kind: "finish", reason: c.finish_reason });
+        }
+    }
+    if (doc.usage != null) {
+        check(record(doc.usage));
+        const { prompt_tokens, completion_tokens, total_tokens } = doc.usage;
+        for (const n of [prompt_tokens, completion_tokens, total_tokens])
+            check(n === undefined || (typeof n === "number" && Number.isSafeInteger(n) && n >= 0));
+        frames.push({ kind: "usage", usage: { prompt_tokens, completion_tokens, total_tokens } as
+            Extract<Frame, {kind:"usage"}>["usage"] });
+    }
+    check(doc.choices.length || doc.usage != null);
+    return frames;
+}
+
+// Pure request projection for the existing /v1/chat/completions route. No credentials or I/O.
+export function chatBody(request: Request) {
+    const messages = request.messages.map(m => {
+        if (m.role === "tool") return { role: "tool", tool_call_id: m.callId,
+            content: m.error ? JSON.stringify({ error: m.content }) : m.content };
+        if (m.role === "assistant" && m.calls.length) return {
+            role: "assistant", content: m.content || null,
+            tool_calls: m.calls.map(c => ({ id: c.id, type: "function",
+                function: { name: c.name, arguments: c.arguments } }))
+        };
+        return { role: m.role, content: m.content };
+    });
+    return { model: request.model, messages, max_tokens: request.maxTokens,
+        stream: true, stream_options: { include_usage: true },
+        tools: request.tools.length ? request.tools.map(schema => ({ type: "function", function: schema })) : undefined };
+}

@@ -1,0 +1,17 @@
+import { sseClient } from "hull:sse-client";
+import { decode } from "../lib/providers/gateway.ts";
+import type { Frame } from "../lib/protocol/types.ts";
+
+test("SSE comments, CRLF and split Unicode", () => {
+    const chunks = [
+        { choices: [{ delta: { content: "Hi 🐬" } }] },
+        { choices: [{ delta: {}, finish_reason: "stop" }] }
+    ];
+    const wire = ": wait\r\n\r\n" + chunks.map(c => "data: " + JSON.stringify(c) + "\r\n\r\n").join("") + "data: [DONE]\n\n";
+    const parser = sseClient.parser();
+    const frames: Frame[] = [];
+    for (let i = 0; i < wire.length; i++) {
+        for (const e of parser.feed(wire[i])) frames.push(...decode(e.data));
+    }
+    test.eq(JSON.stringify(frames), JSON.stringify([...chunks.flatMap(c => decode(JSON.stringify(c))), ...decode("[DONE]")]));
+});

@@ -1,0 +1,27 @@
+{"type":"state","state":"preparing","version":1,"sessionId":"session","turn":1,"attempt":0,"sequence":1,"at":0}
+{"type":"message","message":{"role":"user","content":"Read the fixture."},"version":1,"sessionId":"session","turn":1,"attempt":0,"sequence":2,"at":0}
+{"type":"state","state":"streaming","version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":3,"at":0}
+{"type":"request","model":"scripted","maxTokens":512,"estimatedInput":103,"version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":4,"at":0}
+{"type":"text","delta":"Checking ","version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":5,"at":0}
+{"type":"text","delta":"fixture.","version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":6,"at":0}
+{"type":"message","message":{"role":"assistant","content":"Checking fixture.","calls":[{"id":"read-1","name":"read","arguments":"{\"path\":\"fixtures/read.txt\"}"}],"finish":"tool_calls"},"version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":7,"at":0}
+{"type":"state","state":"dispatching","version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":8,"at":0}
+{"type":"operation","operationId":"session/1/1/0","name":"read","callId":"read-1","phase":"proposed","version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":9,"at":0}
+{"type":"operation","operationId":"session/1/1/0","name":"read","callId":"read-1","phase":"approval_requested","path":"fixtures/read.txt","version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":10,"at":0}
+{"type":"operation","operationId":"session/1/1/0","name":"read","callId":"read-1","phase":"authorized","expiresAt":0,"path":"fixtures/read.txt","version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":11,"at":0}
+{"type":"operation","operationId":"session/1/1/0","name":"read","callId":"read-1","phase":"started","version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":12,"at":0}
+{"type":"operation","operationId":"session/1/1/0","name":"read","callId":"read-1","phase":"completed","bytes":35,"version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":13,"at":0}
+{"type":"message","message":{"role":"tool","callId":"read-1","content":"Hull Forge fixture: copper lantern\n","error":false},"version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":14,"at":0}
+{"type":"state","state":"preparing","version":1,"sessionId":"session","turn":1,"attempt":1,"sequence":15,"at":0}
+{"type":"state","state":"streaming","version":1,"sessionId":"session","turn":1,"attempt":2,"sequence":16,"at":0}
+{"type":"request","model":"scripted","maxTokens":512,"estimatedInput":168,"version":1,"sessionId":"session","turn":1,"attempt":2,"sequence":17,"at":0}
+{"type":"text","delta":"Observed: Hull Forge fixture: copper lantern","version":1,"sessionId":"session","turn":1,"attempt":2,"sequence":18,"at":0}
+{"type":"message","message":{"role":"assistant","content":"Observed: Hull Forge fixture: copper lantern","calls":[],"finish":"stop"},"version":1,"sessionId":"session","turn":1,"attempt":2,"sequence":19,"at":0}
+{"type":"state","state":"completed","version":1,"sessionId":"session","turn":1,"attempt":2,"sequence":20,"at":0}
+{"type":"state","state":"preparing","version":1,"sessionId":"session","turn":2,"attempt":0,"sequence":21,"at":0}
+{"type":"message","message":{"role":"user","content":"Finish."},"version":1,"sessionId":"session","turn":2,"attempt":0,"sequence":22,"at":0}
+{"type":"state","state":"streaming","version":1,"sessionId":"session","turn":2,"attempt":1,"sequence":23,"at":0}
+{"type":"request","model":"scripted","maxTokens":512,"estimatedInput":203,"version":1,"sessionId":"session","turn":2,"attempt":1,"sequence":24,"at":0}
+{"type":"text","delta":"Session complete.","version":1,"sessionId":"session","turn":2,"attempt":1,"sequence":25,"at":0}
+{"type":"message","message":{"role":"assistant","content":"Session complete.","calls":[],"finish":"stop"},"version":1,"sessionId":"session","turn":2,"attempt":1,"sequence":26,"at":0}
+{"type":"state","state":"completed","version":1,"sessionId":"session","turn":2,"attempt":1,"sequence":27,"at":0}
