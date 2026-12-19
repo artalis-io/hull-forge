@@ -5,6 +5,7 @@ export interface Journal {
     readonly sessionId: string
     append(turn: number, attempt: number, fact: Fact): void
     history(): SessionEvent[]
+    readonly summary?: { covered: number, text: string }
 }
 
 export class MemoryJournal implements Journal {

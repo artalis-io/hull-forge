@@ -192,7 +192,7 @@ export class HerdingSparks implements Provider {
                     if (closed) { response.close(); return null; }
                     if (response.status !== 200) return await rejection(response, stop);
                     const h = response.headers;
-                    check(/^text\/event-stream(?:;|$)/i.test(h["content-type"] ?? ""), "invalid_content_type");
+                    check(/^text\/event-stream[ \t]*(?:;|$)/i.test(h["content-type"] ?? ""), "invalid_content_type");
                     check(!h["x-hs-route"] || h["x-hs-route"] === "local", "route_mismatch");
                     events = sseClient.events(response, { maxEventBytes: 65536 });
                     return { kind: "metadata", route: h["x-hs-route"], node: h["x-hs-node"],

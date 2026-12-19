@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { db } from "hull:db";
+import { SqliteJournal } from "../lib/sessions/sqlite.ts";
+import { recover } from "../lib/sessions/recovery.ts";
+import { Agent } from "../lib/agent/engine.ts";
+import { Scripted, reply } from "../lib/providers/mock.ts";
+import { Dispatcher } from "../lib/tools/dispatch.ts";
+import { Policy } from "../lib/policy/read.ts";
+import { MockBackend } from "../lib/execution/backend.ts";
+import type { Frame } from "../lib/protocol/types.ts";
+
+const now = () => 10;
+const create = (id: string) => SqliteJournal.create(db.default(), id, now);
+const open = (id: string) => new SqliteJournal(db.default(), id, now);
+function rejects(action: () => unknown, code: string) {
+    let result = "";
+    try { action(); } catch (e) { result = e instanceof Error ? e.message : "unknown"; }
+    test.eq(result, code);
+}
+const call: Frame[] = [
+    { kind: "delta", calls: [{ index: 0, id: "one", name: "read", args: '{"path":"fixtures/read.txt"}' }] },
+    { kind: "finish", reason: "tool_calls" }, { kind: "done" }
+];
+function harness(journal: SqliteJournal, scripts: Frame[][]) {
+    const provider = new Scripted(scripts);
+    const backend = new MockBackend();
+    const dispatch = new Dispatcher(backend, new Policy(now, async () => ({ scope: "once", expiresAt: 50 })));
+    const agent = new Agent({ journal, provider, dispatch, sleep: async () => {} });
+    return { provider, backend, run: () => agent.run("question", "scripted") };
+}
+
+test("concurrent handles cannot append from a stale head", () => {
+    const a = create("race"), b = open("race");
+    a.append(1, 0, { type: "state", state: "preparing" });
+    rejects(() => b.append(1, 0, { type: "state", state: "preparing" }), "stale_writer");
+    test.eq(open("race").history().length, 1);
+});
+
+test("incomplete turns close on restart and unknown effects remain quarantined", () => {
+    for (const phase of ["proposed", "approval_requested", "authorized", "started", "completed"] as const) {
+        const j = create(phase);
+        j.append(1, 0, { type: "state", state: "preparing" });
+        j.append(1, 1, { type: "operation", phase, name: "read", callId: "one", operationId: "op" });
+        const pending = phase === "started";
+        rejects(() => harness(open(phase), []), pending ? "reconciliation_required" : "incomplete_session");
+        rejects(() => j.fork("invalid", 1), "incomplete_turn");
+        test.eq(recover(j.history()).uncertain.length, pending ? 1 : 0);
+    }
+});
+
+test("branch freezes its prefix, preserves call pairs and remembers compacted IDs", async () => {
+    const parent = create("parent");
+    const first = harness(parent, [call, reply("result"), reply("second"), reply("third")]);
+    test.eq(await first.run(), "completed");
+    test.eq(await first.run(), "completed");
+    const child = parent.fork("child", 2, { throughTurn: 1, text: "read once" });
+    const sibling = parent.fork("sibling", 1);
+    test.eq(await first.run(), "completed");
+    test.eq(recover(sibling.history(), sibling.summary).messages.map(m => m.role).join(), "user,assistant,tool,assistant");
+    test.eq(recover(child.history(), child.summary).messages.map(m => m.content).join(), "Operator summary of earlier turns: read once,question,second");
+    const retry = harness(open("child"), [call]);
+    test.eq(await retry.run(), "failed");
+    test.eq(retry.backend.starts.length, 0);
+    test.eq(retry.provider.requests[0].messages.length, 4);
+    test.eq(recover(open("parent").history()).turn, 3);
+    test.eq(recover(open("sibling").history()).turn, 1);
+});
+
+test("gaps fail closed and failed inserts roll back head", () => {
+    const j = create("broken");
+    const sql = db.default();
+    sql.exec("INSERT INTO forge_events_v1(branch,seq,payload) VALUES('broken',1,'{}')");
+    let failed = false;
+    try { j.append(1, 0, { type: "state", state: "preparing" }); } catch { failed = true; }
+    test.ok(failed);
+    test.eq(open("broken").history().length, 0);
+    sql.exec("DELETE FROM forge_events_v1 WHERE branch='broken'");
+    j.append(1, 0, { type: "state", state: "preparing" });
+    sql.exec("DELETE FROM forge_events_v1 WHERE branch='broken'");
+    rejects(() => open("broken").history(), "missing_events");
+});
+
+test("nested forks retain summaries and reject splitting the covered prefix", async () => {
+    const j = create("tree");
+    const a = harness(j, [reply("first"), reply("second"), reply("third")]);
+    for (let i = 0; i < 3; i++) test.eq(await a.run(), "completed");
+    const child = j.fork("nested", 3, { throughTurn: 2, text: "two turns" });
+    rejects(() => child.fork("split", 1), "invalid_summary");
+    const leaf = child.fork("nested-child", 2);
+    test.eq(recover(leaf.history(), leaf.summary).messages.length, 1);
+    test.eq(recover(leaf.history(), leaf.summary).messages[0].content, "Operator summary of earlier turns: two turns");
+    test.eq(recover(leaf.history()).turn, 2);
+});
+
+test("failed sessions can only branch from a prior completed turn", async () => {
+    const j = create("interrupted");
+    const a = harness(j, [reply("safe")]);
+    test.eq(await a.run(), "completed");
+    j.append(2, 0, { type: "state", state: "preparing" });
+    j.append(2, 1, { type: "operation", phase: "started", name: "read", callId: "x", operationId: "op" });
+    j.append(2, 1, { type: "operation", phase: "interrupted", uncertain: true, name: "read", callId: "x", operationId: "op" });
+    j.append(2, 1, { type: "state", state: "failed" });
+    rejects(() => harness(open("interrupted"), []), "reconciliation_required");
+    rejects(() => j.fork("unsafe", 2), "incomplete_turn");
+    const branch = j.fork("safe", 1);
+    test.eq(await harness(branch, [reply("new answer")]).run(), "completed");
+    test.eq(recover(open("interrupted").history()).uncertain.join(), "op");
+});
+
+test("incomplete tool pair and invalid summary boundary cannot be restored", async () => {
+    const j = create("pair");
+    test.eq(await harness(j, [call, reply("answer")]).run(), "completed");
+    const events = j.history();
+    const tool = events.findIndex(e => e.type === "message" && e.message.role === "tool");
+    test.ok(tool > 0);
+    rejects(() => recover(events, { covered: tool + 1, text: "partial" }), "invalid_summary");
+    events.splice(tool, 1);
+    events.forEach((e, i) => { e.sequence = i + 1; });
+    rejects(() => recover(events), "missing_result");
+});

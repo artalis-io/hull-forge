@@ -5,6 +5,7 @@ import { Stop, waiting } from "../protocol/cancel.ts";
 import type { Anchor } from "../context/budget.ts";
 import { anchor, budget } from "../context/budget.ts";
 import { collect } from "../providers/response.ts";
+import { recover } from "../sessions/recovery.ts";
 import type { Journal } from "../sessions/journal.ts";
 import type { Dispatcher } from "../tools/dispatch.ts";
 
@@ -43,7 +44,15 @@ export class Agent {
     private measured?: Anchor;
     private seen = new Set<string>();
 
-    constructor(ports: Ports) { this.ports = ports; }
+    constructor(ports: Ports) {
+        this.ports = ports;
+        const prior = recover(ports.journal.history(), ports.journal.summary);
+        check(!prior.uncertain.length, "reconciliation_required");
+        check(prior.completed, "incomplete_session");
+        this.turn = prior.turn;
+        this.seen = prior.seen;
+        this.messages = prior.messages;
+    }
 
     private emit(fact: Fact) { this.ports.journal.append(this.turn, this.attempt, fact); }
     private move(state: State, code?: string) {

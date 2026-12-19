@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { db } from "hull:db";
+import { time } from "hull:time";
+import { Agent } from "./lib/agent/engine.ts";
+import { Stop } from "./lib/protocol/cancel.ts";
+import { SqliteJournal } from "./lib/sessions/sqlite.ts";
+import { recover } from "./lib/sessions/recovery.ts";
+import { Scripted, playback, reply } from "./lib/providers/mock.ts";
+import { Dispatcher } from "./lib/tools/dispatch.ts";
+import { Policy, fixture } from "./lib/policy/read.ts";
+import { nativeRead } from "./lib/execution/native.ts";
+import { check, Fault } from "./lib/protocol/types.ts";
+
+app.manifest({
+    modules: ["hull/db@1", "hull/time@1", "hull/fs@1", "hull/encoding@1"],
+    fs: { read: ["fixtures/read.txt"] }
+});
+
+app.main(async ctx => {
+    const [cmd, id, ...args] = ctx.args;
+    const now = () => time.nowMs();
+    const out = (data: unknown) => { ctx.stdout.write(JSON.stringify(data) + "\n"); ctx.stdout.flush(); };
+    try {
+        check(id && ["new", "resume", "fork", "replay"].includes(cmd), "invalid_command");
+        const sql = db.default();
+        if (cmd === "replay") {
+            check(!args.length, "invalid_options");
+            const journal = new SqliteJournal(sql, id, now);
+            const events = journal.history();
+            const projection = recover(events, journal.summary);
+            for (const e of events) out({ sequence: e.sequence, sessionId: e.sessionId, turn: e.turn, type: e.type,
+                state: e.type === "state" ? e.state : undefined, phase: e.type === "operation" ? e.phase : undefined });
+            out({ compactedThrough: journal.summary?.covered, resumable: projection.completed && projection.turn < 16, uncertain: projection.uncertain });
+            return 0;
+        }
+        if (cmd === "fork") {
+            check(args.length === 2 || args.length === 4, "invalid_options");
+            const [child, turn, through, text] = args;
+            new SqliteJournal(sql, id, now).fork(child, Number(turn),
+                args.length === 4 ? { throughTurn: Number(through), text } : undefined);
+            out({ child, parent: id, throughTurn: Number(turn) });
+            return 0;
+        }
+        check(args.every(a => a === "--approve-read" || a === "--slow"), "invalid_options");
+        const journal = cmd === "new" ? SqliteJournal.create(sql, id, now) : new SqliteJournal(sql, id, now);
+        const stop = new Stop();
+        ctx.signal.onabort = () => stop.cancel();
+        const turn = recover(journal.history()).turn + 1;
+        const provider = new Scripted([
+            () => playback([
+                { kind: "delta", calls: [{ index: 0, id: "read-" + turn, name: "read",
+                    args: JSON.stringify({ path: fixture }) }] },
+                { kind: "finish", reason: "tool_calls" }, { kind: "done" }
+            ], async i => {
+                if (!i && args.includes("--slow")) { out({ waiting: true }); await hull.sleep(5000); }
+            }),
+            request => {
+                const last = request.messages.at(-1);
+                check(last?.role === "tool", "missing_result");
+                return playback(reply(last.error ? "Read refused" : "Read completed"));
+            }
+        ]);
+        const policy = new Policy(now, async () => args.includes("--approve-read")
+            ? { scope: "once", expiresAt: now() + 30000 } : "deny");
+        const agent = new Agent({ provider, journal, dispatch: new Dispatcher(nativeRead, policy), sleep: ms => hull.sleep(ms) });
+        const state = await agent.run("Read the fixture.", "scripted", stop);
+        const result = provider.requests[1]?.messages.at(-1);
+        out({ sessionId: id, turn, state, inputMessages: provider.requests[0]?.messages.length,
+            read: result?.role === "tool" && !result.error });
+        return state === "completed" ? 0 : stop.cancelled ? 130 : 1;
+    } catch (e) {
+        out({ error: e instanceof Fault ? e.message : "session_error" });
+        return 1;
+    }
+});

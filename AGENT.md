@@ -11,7 +11,7 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Turn state, cancellation and token budgets | `lib/agent/engine.ts`, `lib/protocol/`, `lib/context/budget.ts` |
 | HTTP, wire decoding and stream validation | `lib/providers/herding.ts`, `gateway.ts` and `response.ts` in the same directory |
 | Approvals, dispatch and native reads | `lib/policy/read.ts`, `lib/tools/dispatch.ts`, `lib/execution/native.ts` |
-| Session events | `lib/sessions/journal.ts` |
+| Session events and recovery | `lib/sessions/journal.ts`, `lib/sessions/recovery.ts`, `lib/sessions/sqlite.ts` |
 
 ## Preserve the boundaries
 
@@ -29,6 +29,7 @@ hull test .
 sh qualification/sse.sh
 sh qualification/smoke.sh
 ./qualification/herding.sh
+sh qualification/sessions.sh
 git diff --check
 ```
 

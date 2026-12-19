@@ -231,3 +231,21 @@ test("HS fail closed on wrong MIME, redirect and unapproved route", async () => 
         test.eq(h.approvals(), 0);
     }
 });
+
+test("HS terminal choices without a delta preserve usage and handle MIME whitespace", async () => {
+    const body = delta({ content: "ok" }) + event({ choices: [{ index: 0, finish_reason: "stop" }] }) +
+        event({ choices: [], usage: { prompt_tokens: 15, completion_tokens: 1 } }) + done;
+    const h = harness([() => response(body, 200, 1, "Text/Event-Stream ; charset=utf-8")]);
+    test.eq(await h.run(), "completed");
+    test.ok(h.journal.history().some(e => e.type === "usage" && e.usage.completion_tokens === 1));
+});
+
+test("HS rejects mixed completion formats and unsupported media before dispatch", async () => {
+    for (const extra of [delta({ audio: {} }), delta({ images: [] }),
+        event({ choices: [{ message: { content: "unexpected" }, delta: {} }] }),
+        event({ choices: [{ text: "legacy", finish_reason: "tool_calls" }] })]) {
+        const h = harness([() => response(probe), () => response(begin + rest + extra + finish("tool_calls"))], true);
+        test.eq(await h.run(), "failed");
+        test.eq(h.backend.starts.length, 0);
+    }
+});

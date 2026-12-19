@@ -2,7 +2,7 @@
 
 Hull Forge is a headless TypeScript agent harness built on [Hull](https://github.com/artalis-io/hull/tree/v0.30.3). It streams model responses, checks tool calls against an approval policy, and returns each result to the model. A JSON event log shows what the model requested, what the operator allowed, and what ran.
 
-The pilot has one tool. It can read up to 4,096 bytes from `fixtures/read.txt`. Sessions live in memory. Repository editing, shell commands and isolated jobs are outside the current pilot.
+The pilot has one tool. It can read up to 4,096 bytes from `fixtures/read.txt`. The default executables keep sessions in memory. Repository editing, shell commands and isolated jobs are outside the current pilot.
 
 ## Try it offline
 
@@ -16,6 +16,10 @@ hull build .
 ```
 
 Compare the two standalone runs. The first records a denied read and continues the conversation. The second reads the fixture once and reports `copper lantern`. Both can exit successfully. Keep the fixture beside the executable under `fixtures/`. To try cancellation, run `./app --slow --approve-read` and press Ctrl-C.
+
+## Try durable sessions offline
+
+Run `sh qualification/sessions.sh` to build and test `forge-session`. The [session pilot](docs/session-pilot.md) shows how to reopen a scripted conversation, branch at a completed turn, supply a summary and inspect a redacted replay. Its SQLite file contains plaintext fixture data.
 
 ## Connect to Herding Sparks
 
@@ -46,6 +50,7 @@ hull test .
 sh qualification/sse.sh
 sh qualification/smoke.sh
 ./qualification/herding.sh
+sh qualification/sessions.sh
 ```
 
 These checks run offline. The [P2 qualification report](docs/p2-qualification.md) covers macOS ARM64, Linux ARM64 and Linux x86-64. Both live model IDs resolved to one deployment. The Linux ARM64 multi-call trial produced an extra read. Cancellation before response headers can leave upstream work running.
