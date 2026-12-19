@@ -46,7 +46,12 @@ export type State = "idle" | "preparing" | "streaming" | "backoff" | "dispatchin
     | "cancelling" | "cancelled" | "failed" | "completed"
 export type Phase = "proposed" | "approval_requested" | "authorized" | "denied"
     | "started" | "completed" | "failed" | "interrupted"
+export type Compaction = {
+    type: "compaction", reason: "threshold" | "overflow" | "manual", through: number,
+    model: string, revision: 1, summary: string, estimatedInput: number, usage?: Usage
+}
 export type Fact =
+    | Compaction
     | { type: "state", state: State, code?: string }
     | { type: "message", message: Message }
     | { type: "request", model: string, estimatedInput: number, maxTokens: number }
@@ -60,10 +65,7 @@ export type SessionEvent = Fact & {
     version: 1, sessionId: string, turn: number, attempt: number, sequence: number, at: number
 }
 
-export class Fault extends Error {}
-export function check(value: unknown, code = "malformed_stream"): asserts value {
-    if (!value) throw new Fault(code);
-}
+export { Fault, check } from "./fault.ts";
 export function record(x: unknown): x is Record<string, unknown> {
     return x !== null && typeof x === "object" && !Array.isArray(x);
 }

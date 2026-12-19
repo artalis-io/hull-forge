@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { maxBytes } from "../tools/contracts.ts";
 import type { Cancellation } from "../protocol/cancel.ts";
 import { waiting } from "../protocol/cancel.ts";
 
 export const fixture = "fixtures/read.txt";
-export const maxBytes = 4096;
+export { maxBytes };
 export type Read = { kind: "read", path: typeof fixture, maxBytes: typeof maxBytes }
 export type Challenge = Read & { operationId: string, sessionId: string, backend: string }
 export type Decision = "deny" | "reject" | { scope: "once" | "session", expiresAt: number }

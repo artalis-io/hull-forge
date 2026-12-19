@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { HttpStream } from "hull:http-client";
+import type { Open } from "../lib/providers/herding.ts";
+import { projectLauncher } from "../lib/project/gateway.ts";
+import { interactiveProject } from "../lib/project/interactive.ts";
+import { Stop } from "../lib/protocol/cancel.ts";
+
+function response(body: string) {
+    return { status: 200, headers: { "content-type": "text/event-stream" },
+        async readText() { const text = body; body = ""; return text || null; },
+        close() {}
+    } as unknown as HttpStream;
+}
+
+function stream(delta: unknown, finish: string) {
+    const chunk = (delta: unknown, finish_reason: string | null) =>
+        "data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + "\n\n";
+    return response(chunk(delta, null) + chunk({}, finish) + "data: [DONE]\n\n");
+}
+
+async function run(commands: string[], revisions: number[], drift = false) {
+    const output: string[] = [], requests: string[] = [];
+    let turn = 0, written = false;
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) {
+            turn++;
+            return response(JSON.stringify({ data: [{ id: "local", context_length: 16384,
+                hs_serves: drift && turn > 1 ? "other" : "local" }] }));
+        }
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+        const body = String(opts.body);
+        const probe = JSON.parse(body).tools[0].function.name === "echo";
+        if (!probe) requests.push(body);
+        if (!probe && written) {
+            written = false;
+            return stream({ content: "done" }, "stop");
+        }
+        written = !probe;
+        const args = probe ? { value: "violet" } : { path: "a", revision: revisions[turn - 1], content: "value" + turn };
+        return stream({ tool_calls: [{ index: 0, id: "id" + turn, type: "function",
+            function: { name: probe ? "echo" : "write", arguments: JSON.stringify(args) } }] }, "tool_calls");
+    };
+    const result = await interactiveProject(projectLauncher("example.invalid", "test-only", "local", open), "local", {
+        files: [{ path: "a", content: "original" }], prompt: "first"
+    }, ["a"], new Stop(), {
+        read: () => commands.shift() ?? null,
+        show: (label, value) => output.push(label + " " + JSON.stringify(value))
+    });
+    return { ...result, requests, log: output.join("\n") };
+}
+
+test("project approval requires a current review and EOF discards pending changes", async () => {
+    const r = await run(["/approve", "/diff", "second", "/approve"], [1, 2]);
+    test.eq(r.rc, 0);
+    test.eq(r.result.patch.length, 0);
+    test.eq(r.log.split("Review first").length, 3);
+    test.ok(r.log.includes('- "original"') && r.log.includes('+ "value1"'));
+    test.ok(r.log.includes("Discarding unapproved turns"));
+});
+
+test("project undo restores previous turn and rejection keeps approved checkpoint", async () => {
+    const r = await run(["second", "/undo", "/diff", "/approve", "third", "/reject", "/undo", "/quit"], [1, 2, 4]);
+    test.eq(r.rc, 0);
+    test.eq(r.result.patch[0].before, "original");
+    test.eq(r.result.patch[0].after, "value1");
+    test.eq(r.requests.length, 6);
+    test.ok(r.requests[4].includes("rolled back"));
+    test.ok(r.log.includes("Rejected pending patch") && r.log.includes("Nothing pending"));
+    test.ok(!r.log.includes("stale_revision"));
+});
+
+test("project approved patch accumulates across turns", async () => {
+    const r = await run(["/diff", "/approve", "second", "/diff", "/approve", "/quit"], [1, 2]);
+    test.eq(r.rc, 0);
+    test.eq(r.result.patch[0].before, "original");
+    test.eq(r.result.patch[0].after, "value2");
+});
+
+test("deployment change halts the next turn before sharing history", async () => {
+    const r = await run(["/diff", "/approve", "second"], [1, 2], true);
+    test.eq(r.rc, 1);
+    test.eq(r.requests.length, 2);
+    test.eq(r.result.patch[0].after, "value1");
+});
+
+test("resource commands stay local and explicit activation sends one user request", async () => {
+    const requests: string[] = [], shown: string[] = [];
+    const commands = ["/skills", "/prompts", "/skill:unknown", "/skill:review check a", "/quit"];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":8192}]}');
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+        const body = String(opts.body);
+        if (JSON.parse(body).tools[0].function.name === "echo")
+            return stream({ tool_calls: [{ index: 0, id: "p", function: { name: "echo",
+                arguments: '{"value":"violet"}' } }] }, "tool_calls");
+        requests.push(body);
+        return stream({ content: "ok" }, "stop");
+    };
+    const result = await interactiveProject(projectLauncher("example.invalid", "test-only", "local", open), "local", {
+        prompt: "first", context: { skills: true }, files: [
+            { path: ".psi/skills/review/SKILL.md", content: "---\ndescription: Check files\n---\nbody-marker" },
+            { path: ".pi/prompts/check.md", content: "template-marker" }
+        ]
+    }, [], new Stop(), { read: () => commands.shift() ?? null, show: label => shown.push(label) });
+    test.eq(result.rc, 0);
+    test.eq(requests.length, 2);
+    test.ok(shown.includes("Skills") && shown.includes("Prompts") && shown.includes("Invalid prompt"));
+    test.ok(requests[0].includes("Check files") && !requests[0].includes("body-marker"));
+    const last = JSON.parse(requests[1]).messages.at(-1);
+    test.eq(last.role, "user");
+    test.eq(JSON.parse(last.content).request, "check a");
+    test.ok(last.content.includes("body-marker") && !requests[1].includes("template-marker"));
+});
+
+test("tool narrowing applies to one complete turn and restores the operator selection", async () => {
+    const r = await run(["/tools grep", "second", "third", "/quit"], [1, 2, 2]);
+    test.eq(r.rc, 0);
+    for (const i of [2, 3]) {
+        const request = JSON.parse(r.requests[i]);
+        test.eq(request.tools.map((t: { function: { name: string } }) => t.function.name).join(), "grep");
+        test.ok(request.messages[0].content.includes("read-only"));
+    }
+    test.ok(r.requests[3].includes("unavailable"));
+    test.eq(JSON.parse(r.requests[4]).tools.length, 6);
+    test.ok(!r.log.includes("stale_revision"));
+});

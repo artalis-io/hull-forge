@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { check, Fault } from "../protocol/types.ts";
+import type { Cancellation } from "../protocol/cancel.ts";
+import type { Outcome } from "../tools/contracts.ts";
+import { ToolDispatcher } from "../tools/dispatcher.ts";
+import { projectTools } from "./registry.ts";
+import type { Plan } from "./registry.ts";
+import { maxBytes } from "../tools/contracts.ts";
+import { lines, changedLines } from "./lines.ts";
+import { Snapshot, bytes, validPath } from "./snapshot.ts";
+
+// Track reachable positions without translating model patterns into regular expressions.
+function glob(pattern: string, path: string) {
+    let positions = new Set([0]);
+    for (let i = 0; i < pattern.length; i++) {
+        const next = new Set<number>();
+        const recursive = pattern.startsWith("**/", i);
+        for (let j of positions) {
+            if (pattern[i] === "*") {
+                next.add(j);
+                while (j < path.length && (recursive || path[j] !== "/")) {
+                    j++;
+                    if (!recursive || path[j - 1] === "/") next.add(j);
+                    if (positions.has(j)) break;
+                }
+            } else if (pattern[i] === path[j] || (pattern[i] === "?" && j < path.length && path[j] !== "/")) {
+                next.add(j + 1);
+            }
+        }
+        if (recursive) i += 2;
+        positions = next;
+    }
+    return positions.has(path.length);
+}
+
+function output(value: unknown): Outcome {
+    const text = JSON.stringify(value);
+    const length = bytes(text);
+    check(length <= maxBytes, "too_large");
+    return { ok: true, text, bytes: length };
+}
+
+function query(snapshot: Snapshot, p: Plan) {
+    const file = snapshot.get(p.path);
+    const limit = Math.min(100, p.limit ?? 100);
+    const items: unknown[] = [];
+    let remaining = maxBytes - 128;
+    function add(item: unknown) {
+        remaining -= bytes(JSON.stringify(item)) + 1;
+        if (remaining < 0 || items.length === limit) {
+            check(items.length, "line_too_large");
+            return false;
+        }
+        items.push(item);
+        return true;
+    }
+    if (p.kind === "read") {
+        check(file, "missing_file");
+        const start = p.offset ?? 1;
+        const data = lines(file.content);
+        check(start === 1 || start <= data.length, "invalid_offset");
+        for (let i = start - 1; i < data.length; i++) {
+            if (!add(data[i])) return output({ revision: file.revision, lines: items, next_offset: i + 1 });
+        }
+        return output({ revision: file.revision, lines: items });
+    }
+    const prefix = p.path === "." ? "" : p.path + "/";
+    const paths = snapshot.paths().filter(path => path.startsWith(prefix));
+    if (file && p.kind === "grep") paths.push(file.path);
+    check(paths.length || !prefix, "missing_directory");
+    const seen = new Set<string>();
+    for (const path of paths) {
+        const relative = path.slice(prefix.length);
+        if (p.kind === "grep") {
+            const data = lines(snapshot.get(path)!.content);
+            for (let i = 0; i < data.length; i++) {
+                if (data[i].includes(p.pattern!) && !add({ path, line: i + 1, text: data[i] }))
+                    return output({ items, truncated: true });
+            }
+        } else if (p.kind === "find") {
+            if (glob(p.pattern!, relative) && !add(path)) return output({ items, truncated: true });
+        } else {
+            const entry = relative.includes("/") ? relative.split("/")[0] + "/" : relative;
+            if (!seen.has(entry) && !add(entry)) return output({ items, truncated: true });
+            seen.add(entry);
+        }
+    }
+    return output({ items, truncated: false });
+}
+
+function mutate(snapshot: Snapshot, p: Plan) {
+    const file = snapshot.get(p.path);
+    const previous = file?.content ?? "";
+    check((file?.revision ?? 0) === p.revision, "stale_revision");
+    let content = p.content!;
+    if (p.kind === "edit") {
+        check(file, "missing_file");
+        const at = previous.indexOf(p.oldText!);
+        check(at >= 0, "no_match");
+        check(previous.lastIndexOf(p.oldText!) === at, "ambiguous_match");
+        content = previous.slice(0, at) + p.newText! + previous.slice(at + p.oldText!.length);
+    }
+    check(!file || previous !== content, "unchanged");
+    const { removed, added, ...range } = changedLines(previous, content);
+    const diff = { path: p.path, revision: snapshot.nextRevision(p.path), created: !file, ...range };
+    const result = bytes(JSON.stringify({ ...diff, removed, added })) <= maxBytes
+        ? output({ ...diff, removed, added }) : output({ ...diff, truncated: true });
+    snapshot.put(p.path, content, p.revision!);
+    return result;
+}
+
+type Reviewer = {
+    paths: readonly string[]
+    run(file: { path: string, revision: number, content: string }, id: string, stop: Cancellation): Promise<Outcome>
+}
+
+export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewer?: Reviewer) {
+    check(writable.every(validPath), "invalid_write_path");
+    const allowed = new Set(writable);
+    const used = new Set<string>();
+    const reviewPaths = new Set(reviewer?.paths);
+    const delegated = new Set<string>();
+    if (reviewer) check(reviewPaths.size && Array.from(reviewPaths).every(path => snapshot.get(path)), "invalid_review_path");
+    const active = projectTools(allowed.size > 0, reviewPaths);
+    return new ToolDispatcher<Plan>({
+        id: "snapshot",
+        async run(p, id, stop): Promise<Outcome> {
+            try {
+                if (p.kind === "delegate_review") {
+                    const file = snapshot.get(p.path);
+                    check(reviewer && file && reviewPaths.has(p.path), "invalid_review_path");
+                    return await reviewer.run({ ...file }, id, stop);
+                }
+                return p.kind === "edit" || p.kind === "write" ? mutate(snapshot, p) : query(snapshot, p);
+            } catch (e) {
+                if (e instanceof Fault) return { ok: false, code: e.message };
+                throw e;
+            }
+        }
+    }, {
+        async authorize(p) {
+            if ((p.kind === "edit" || p.kind === "write") && !allowed.has(p.path)) return "deny";
+            const delegation = p.kind === "delegate_review";
+            if (delegation && !reviewPaths.has(p.path)) return "deny";
+            const turn = JSON.stringify([p.sessionId, p.turn]);
+            const key = JSON.stringify([p.sessionId, p.operationId]);
+            return { expiresAt: Number.MAX_SAFE_INTEGER, consume() {
+                if (used.has(key)) return "already_used";
+                if (delegation && delegated.has(turn)) return "review_limit";
+                if (delegation) delegated.add(turn);
+                used.add(key);
+            } };
+        }
+    }, active);
+}

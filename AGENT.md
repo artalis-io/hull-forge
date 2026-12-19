@@ -1,19 +1,31 @@
 # Working on Hull Forge
 
-Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadmap.md) for the status of each phase. Treat P3 as a proposal. The implemented runtime is Hull 0.30.3 with erasable TypeScript and explicit type imports.
+Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadmap.md) for the status of each phase. The P3 disposable job contract is agreed but the runner is still pending. The implemented runtime is Hull 0.30.3 with erasable TypeScript and explicit type imports.
 
 ## Find the change point
 
 | Concern | Files |
 |---|---|
+| Resource discovery and expansion | `lib/resources/`, `tests/test_resources.ts` |
+| Project context and snapshot tools | `lib/project/`, `qualification/project.ts.in`, `tests/test_project.ts` |
+| Checkpoint contracts, recovery and SQLite | `lib/project/checkpoints.ts`, `lib/project/history.ts`, `lib/project/store.ts` |
+| Saved session navigation | `lib/project/navigation.ts`, `qualification/hs-project-session.ts.in` |
+| Operator import | `scripts/import-project.py` |
 | Offline entry and capability grants | `app.ts` |
 | Outbound entry and CLI | `qualification/herding.ts.in`, `lib/live.ts` |
+| Review, diff and export | `lib/project/changes.ts`, `lines.ts`, `review.ts` and `export.ts` in the same directory |
+| Project tool selection and delegated review | `lib/project/registry.ts`, `lib/tools/dispatcher.ts`, `lib/project/reviewer.ts` |
+| Interactive snapshot editing | `lib/project/interactive.ts`, `lib/project/cli.ts`, `qualification/hs-project.sh` |
+| Interactive commands and display | `lib/interactive.ts` |
+| Compaction and regression tests | `lib/context/compact.ts`, `tests/test_compaction.ts` |
 | Turn state, cancellation and token budgets | `lib/agent/engine.ts`, `lib/protocol/`, `lib/context/budget.ts` |
 | HTTP, wire decoding and stream validation | `lib/providers/herding.ts`, `gateway.ts` and `response.ts` in the same directory |
 | Approvals, dispatch and native reads | `lib/policy/read.ts`, `lib/tools/dispatch.ts`, `lib/execution/native.ts` |
-| Session events | `lib/sessions/journal.ts` |
+| Session events and recovery | `lib/sessions/journal.ts`, `lib/sessions/recovery.ts`, `lib/sessions/sqlite.ts` |
 
 ## Preserve the boundaries
+
+Use the [architecture review](docs/harness-review.md#architecture-review) when adding capabilities. Resource discovery consumes a read-only source. Keep credentials, concrete gateway transports and SQLite connections out of the interactive command loop. The generic dispatcher lives in `lib/tools/dispatcher.ts`. The original fixture adapter lives in `lib/tools/dispatch.ts`.
 
 - Keep the root manifest offline. Stage HTTP and SSE through the separate Herding Sparks profile. Use Hull modules for runtime I/O. Avoid Node dependencies and host process fallbacks.
 - Validate provider data before dispatch. Preserve call IDs, result ordering and terminal framing. Never replay a partial response or an operation with an uncertain outcome.
@@ -29,6 +41,12 @@ hull test .
 sh qualification/sse.sh
 sh qualification/smoke.sh
 ./qualification/herding.sh
+sh qualification/sessions.sh
+sh qualification/hs-session.sh
+sh qualification/project.sh
+sh qualification/hs-project.sh
+sh qualification/import.sh
+python3 qualification/architecture.py
 git diff --check
 ```
 

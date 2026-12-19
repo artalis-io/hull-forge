@@ -3,3 +3,9 @@
 /data.db*
 /.hull/
 /forge-hs
+/forge-session
+/forge-hs-session
+/sessions.db*
+/forge-project
+/forge-hs-project
+/forge-hs-project-session

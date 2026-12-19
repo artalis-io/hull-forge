@@ -41,7 +41,7 @@ Read with the [inventory](upstream-psi-inventory.md). Lua paths omit lua/psi/ an
 | providers/provider_loop_does_not_retry_partial_transport | false, one request, one saved partial, Empty reply from server | One request and one recorded delta. No normal assistant message. Stable error code replaces provider text |
 | providers/provider_loop_concurrent_tool_results | Three calls overlap, observed once, persisted in request order, ok | Three overlapping reads, third completion first, one observation per call and ordered next request. No disk or repaint claim |
 | tool/read | read true for README.md | Real approved fixture read succeeds. Path fixed and size capped. No cursor, image or arbitrary repository access |
-| tools/set_active_filters | Six true checks including inactive bash blocked | Unavailable and mixed-batch cases reject inactive tools. Registry fixed at construction, no runtime restore |
+| tools/set_active_filters | Six true checks including inactive bash blocked | Unavailable and mixed-batch cases reject inactive tools. The project registry supports a narrower view for one turn and restores startup defaults afterward |
 | agent/model_output_limit | 65536, 16384, 321 with three successful turns | Same principle of respecting per-request and per-model limits. Forge additionally intersects discovered key and pilot limits. Different models and numeric fixtures |
 
 ### Additional source-derived regressions
@@ -68,3 +68,27 @@ The P1 psi pin and scripted oracle still apply. The [provider suite](../qualific
 | transform_messages and session_manager | Sequential and batched reads, denial and missing source result in correlated messages | Read-only authority. A batch does not imply concurrent filesystem execution |
 | context.record_usage and estimation | Two-turn alias switch preserves messages, invalidates the measured anchor and rediscovers limits | Gateway templating remains authoritative. Probe usage is recorded separately |
 | abort_check and retry handling | SIGINT, deadline, injected tool interruption, bounded queue retry and uncertain transport stop | No replay after partial generation or unknown tool outcome. Fresh session recovery only |
+
+## Compaction and interactive commands
+
+The reference is [psi at 6ff49a0](https://github.com/siraben/psi/tree/6ff49a026dac702227338a3983e4b0e8b4971fd6). Run `sh qualification/psi.sh /path/to/built/psi` against that checkout. The six added cases use the upstream expected outputs. Forge exercises corresponding behaviors in `tests/test_compaction.ts`, `qualification/test_sessions.ts.in` and `qualification/hs-session.sh`.
+
+| psi reference | Forge behavior and differences |
+|---|---|
+| `context.lua`, `runtime_preflight`, `model_thresholds_and_overflow` | Opt-in checks before each request. Discovery and local limits replace the model table. Smaller windows scale the reserve and recent tail. No background post-turn request. |
+| `agent_session_runtime.lua`, `runtime_overflow_retry` | One continuation after a confirmed pre-output prompt rejection. No free-text error matching. |
+| `session_manager.lua`, `prompt.lua`, `plan_preserves_tool_results`, `snaps_past_orphan_tool_result` | Preserve tool groups and include earlier tool results in the summary request. One bounded prompt combines history and split-turn prefix. No hidden reasoning or separate file index. |
+| `session/compaction_preserves_sibling_branches` | SQLite events retain old messages and sibling projections. Manual and automatic summaries use absolute message counts. |
+| `slash_commands.lua` | Help, session status, model display, compaction and quit aliases. Forge adds explicit one-turn read approval. Model switching and full-screen editing are outside the interactive pilot. |
+
+The upstream [MIT notice](upstream-psi-inventory.md#upstream-license) applies to derived material.
+
+## Project snapshot pilot
+
+The [offline profile](project-pilot.md) and `tests/test_project.ts` cover root-to-focus instruction precedence, positional prompt arguments, context budgeting, one-based reads, directory and glob queries, literal grep, exact edits and revision-checked writes. Forge adds an explicit snapshot and per-path write list. The pilot has no ambient resource discovery, image reads, regex grep, host mutation or guest execution. Q4 host filesystem and Q6 runner gates remain open.
+
+The dedicated project gateway supports one-shot and interactive sessions with scoped built-ins and an optional read-only reviewer. The interactive profile adds local diff review, approval checkpoints, undo and rejection. A packaged fixture verifies that only approved changes reach the final JSON output. Injected streams cover tool probing, context delivery, allowed and denied edits and correlated results. Automatic selection ranks supplied text using lexical matches. Offline approval checks the exact proposed changes and original file values. The [live project trials](project-qualification.md) cover one-shot and saved synthetic edits on macOS ARM64. The SQLite profile retains pending edits, undo history, forks and summaries. Local message search and family trees support branching at saved turns. The SQLite tests cover inherited workspace state and legacy heads. Branch summaries remain open. Operator-side import respects Git and Forge ignore rules. Reviewed Git export leaves checkout application to the operator.
+
+## Project resources
+
+[Resource discovery and activation](project-pilot.md#skills-and-reusable-prompts) follow psi's metadata-first approach and Pi's explicit command syntax. [Forge tests](../tests/test_resources.ts) cover precedence, manual-only skills, disabled advertising, budget omission, literal arguments and unchanged write permissions. The packaged session checks exercise restored catalogs. Global discovery, resource reload and external execution remain outside the snapshot contract. See the [cross-harness review](harness-review.md) for priorities.

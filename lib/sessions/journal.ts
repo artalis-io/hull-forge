@@ -5,6 +5,7 @@ export interface Journal {
     readonly sessionId: string
     append(turn: number, attempt: number, fact: Fact): void
     history(): SessionEvent[]
+    readonly summary?: { covered: number, text: string }
 }
 
 export class MemoryJournal implements Journal {
@@ -13,7 +14,9 @@ export class MemoryJournal implements Journal {
     private now: () => number;
     private notify: (e: SessionEvent) => void;
 
-    constructor(id: string, now: () => number, notify: (event: SessionEvent) => void = () => {}) {
+    constructor(id: string, now: () => number, notify: (event: SessionEvent) => void = () => {},
+        prior: SessionEvent[] = []) {
+        this.events = JSON.parse(JSON.stringify(prior));
         this.sessionId = id;
         this.now = now;
         this.notify = notify;

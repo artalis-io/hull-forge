@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Check static TypeScript module edges, including type-only dependencies."""
+from pathlib import Path
+import re
+
+root = Path(__file__).resolve().parents[1] / "lib"
+edges = {}
+imports = re.compile(r"""^\s*(?:import|export)\s+(?:(?:type\s+)?(?:\{[^}]*\}|\*[^;]*)\s+from\s+)?["']([^"']+)["']""", re.M)
+for file in root.rglob("*.ts"):
+    name = file.relative_to(root).as_posix()
+    deps = set()
+    for spec in imports.findall(file.read_text()):
+        if spec.startswith("."):
+            path = (file.parent / spec).resolve()
+            if not path.is_file():
+                raise SystemExit(f"{name} imports missing {spec}")
+            spec = path.relative_to(root).as_posix()
+        deps.add(spec)
+    edges[name] = deps
+
+
+def visit(name, stack):
+    if name in stack:
+        raise SystemExit("Cycle " + " -> ".join(stack + [name]))
+    if name not in closures:
+        dependencies = set()
+        for dep in edges.get(name, ()):
+            dependencies.add(dep)
+            dependencies.update(visit(dep, stack + [name]))
+        closures[name] = dependencies
+    return closures[name]
+
+
+closures = {}
+for name in edges:
+    visit(name, [])
+
+
+def restrict(prefix, *allowed):
+    sources = [name for name in edges if name.startswith(prefix)]
+    if not sources:
+        raise SystemExit(f"No modules matched {prefix}")
+    for source in sources:
+        for dep in closures[source]:
+            if not dep.startswith(allowed):
+                raise SystemExit(f"Unexpected dependency from {source} to {dep}")
+
+
+pure = ("protocol/", "hull:encoding")
+restrict("resources/", *pure, "resources/")
+restrict("tools/dispatcher.ts", *pure, "tools/contracts.ts")
+restrict("project/lines.ts", *pure)
+restrict("project/changes.ts", *pure, "project/review.ts", "project/snapshot.ts", "hull:crypto")
+restrict("project/prepare.ts", *pure, "resources/", "project/context.ts", "project/index.ts", "project/snapshot.ts")
+restrict("project/tools.ts", *pure, "tools/dispatcher.ts", "tools/contracts.ts", "project/snapshot.ts", "project/lines.ts", "project/registry.ts")
+for dep in closures["project/reviewer.ts"]:
+    if dep in {"project/tools.ts", "project/gateway.ts", "project/store.ts", "providers/herding.ts",
+               "hull:db", "hull:http-client", "hull:fs"}:
+        raise SystemExit(f"Reviewer reaches concrete adapter {dep}")
+restrict("project/navigation.ts", *pure, "project/checkpoints.ts", "project/input.ts", "project/snapshot.ts",
+         "project/changes.ts", "project/review.ts", "hull:crypto")
+for dep in closures["project/interactive.ts"]:
+    if dep in {"project/gateway.ts", "project/store.ts", "project/tools.ts", "project/export.ts",
+               "providers/herding.ts", "hull:db", "hull:http-client", "hull:fs"}:
+        raise SystemExit(f"Interactive workflow reaches concrete adapter {dep}")
+print(f"PASS static dependency boundaries and cycle check across {len(edges)} modules")

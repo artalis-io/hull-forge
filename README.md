@@ -1,19 +1,16 @@
 # Hull Forge
 
-Hull Forge is a headless TypeScript agent harness built on [Hull](https://github.com/artalis-io/hull/tree/v0.30.3). It streams model responses, checks tool calls against an approval policy, and returns each result to the model. A JSON event log shows what the model requested, what the operator allowed, and what ran.
+Hull Forge is a TypeScript coding agent harness built on [Hull](https://github.com/artalis-io/hull/tree/v0.30.3). Import a text snapshot, work with a model through Herding Sparks, review changes and export a Git patch. Forge can save project sessions in SQLite and delegate a single file to a separate read-only reviewer.
 
-The pilot has one tool. It can read up to 4,096 bytes from `fixtures/read.txt`. Sessions live in memory. Repository editing, shell commands and isolated jobs are outside the current pilot.
+The default `app` is a small offline demonstration with one approved fixture read. The project profiles work on supplied files. Shell commands, direct checkout writes and isolated build jobs are unavailable.
+
+| Executable | Build and test | Purpose |
+|---|---|---|
+| `forge-project` | `sh qualification/project.sh` | Preview context and tool calls offline, check approvals and export Git patches |
+| `forge-hs-project` | `sh qualification/hs-project.sh` | Run a one-shot or interactive project session |
+| `forge-hs-project-session` | Same command | Search, resume, branch and compact saved project sessions |
 
 ## Try it offline
-
-The commands below run the fixture pilot on `main`. For coding tasks, see the [project preview](https://github.com/artalis-io/hull-forge/tree/feat/project-intelligence-tools). It adds snapshot editing, SQLite sessions, reusable skills, tool filtering, delegated read-only review and reviewed Git patch export. The [project guide](https://github.com/artalis-io/hull-forge/blob/feat/project-intelligence-tools/docs/project-pilot.md) covers the preview executables and permissions.
-
-```sh
-git switch feat/project-intelligence-tools
-sh qualification/project.sh
-```
-
-### Fixture pilot on main
 
 Install Hull 0.30.3 and run these commands from a trusted checkout. The scripted provider needs no gateway account.
 
@@ -26,7 +23,23 @@ hull build .
 
 Compare the two standalone runs. The first records a denied read and continues the conversation. The second reads the fixture once and reports `copper lantern`. Both can exit successfully. Keep the fixture beside the executable under `fixtures/`. To try cancellation, run `./app --slow --approve-read` and press Ctrl-C.
 
+## Work on a project snapshot
+
+The [project guide](docs/project-pilot.md) shows how to select relevant files, explore and edit a snapshot locally or through a dedicated Herding Sparks profile, and review and approve a patch offline. Use [interactive sessions](docs/project-pilot.md#interactive-project-sessions) for multi-turn editing with `/diff`, `/approve`, `/reject` and `/undo`. The project gateway can disclose any file in the supplied snapshot. Only use approved data and destinations.
+
+Project tools default to `read`, `ls`, `find` and `grep`. Add `--allow-write PATH` for scoped `edit` and `write`. Use `--tools read,grep` to narrow the session or `/tools read` for one turn. With a gateway profile, `--review-file PATH` enables [delegated review](docs/project-pilot.md#delegated-review) for that file. A reviewer can add inference charges.
+
+The [saved project profile](docs/project-pilot.md#saved-coding-sessions) persists snapshots, pending edits, approvals and undo history in plaintext SQLite. Search locally with `--sessions MODEL [query]`, inspect lineage with `--tree MODEL ID`, or use `/fork experiment 2` to branch from turn 2 without write grants. [Import selected Git paths](docs/project-pilot.md#import-a-working-tree) and [export reviewed patches](docs/project-pilot.md#export-a-git-patch) separately. The [live qualification](docs/project-qualification.md) used synthetic data on macOS ARM64.
+
+[Skills and prompt templates](docs/project-pilot.md#skills-and-reusable-prompts) are available from the imported snapshot. Inspect them with `/skills` and `/prompts`, or invoke one with `/skill:review-change total.ts`. Try the [example project](examples/project-resources/).
+
+## Try durable sessions offline
+
+Run `sh qualification/sessions.sh` to build and test `forge-session`. The [session pilot](docs/session-pilot.md) shows how to reopen a scripted conversation, branch at a completed turn, supply a summary and inspect a redacted replay. Its SQLite file contains plaintext fixture data.
+
 ## Connect to Herding Sparks
+
+The commands and flags in this section use the fixture profile. The [project profile](docs/project-pilot.md#tool-selection) takes a list of tool names after `--tools`.
 
 Build the separate network-enabled executable with `./qualification/herding.sh`. This runs simulated gateway tests and a missing-key check offline. The default `app` retains its offline manifest.
 
@@ -48,6 +61,22 @@ Set `MODEL_ID` to a discovered model before the second command. Repeat `--turn M
 | `--max-output`, `--max-context` | Bound output tokens and estimated context within discovered limits. |
 | `--timeout-ms` | Set the session deadline, default 180,000 ms. Expiry exits 124. |
 
+### Talk to the model
+
+For a line-oriented session, run the following command in a terminal after setting the gateway host and model. Enter the key at the hidden prompt. Leave stdin connected to the terminal so you can type messages.
+
+```sh
+./forge-hs --hs --interactive "$MODEL_ID" --auto-compact
+```
+
+Try `/help`, `/model`, `/session`, `/compact` and `/quit`. With `--tools`, type `/approve-read` before a message to allow one fixture read during that turn. Interactive mode rejects the batch approval flags.
+
+Both gateway executables accept `--auto-compact` in interactive and batch modes. It can incur extra model calls to summarize older messages. See [context management](docs/session-pilot.md#model-compaction-and-overflow) for the limits and retry policy.
+
+### Save gateway conversations
+
+Build `forge-hs-session` with `sh qualification/hs-session.sh`. This opt-in profile binds each conversation to one gateway hostname, requested model and advertised deployment. It stores plaintext prompts, answers and tool results. Review the [persistence instructions](docs/session-pilot.md#saved-gateway-conversations) before using it. The original `forge-hs` remains in memory.
+
 ## Verify a checkout
 
 ```sh
@@ -55,15 +84,22 @@ hull test .
 sh qualification/sse.sh
 sh qualification/smoke.sh
 ./qualification/herding.sh
+sh qualification/sessions.sh
+sh qualification/hs-session.sh
+sh qualification/project.sh
+sh qualification/hs-project.sh
+sh qualification/import.sh
+python3 qualification/architecture.py
 ```
 
 These checks run offline. The [P2 qualification report](docs/p2-qualification.md) covers macOS ARM64, Linux ARM64 and Linux x86-64. Both live model IDs resolved to one deployment. The Linux ARM64 multi-call trial produced an extra read. Cancellation before response headers can leave upstream work running.
 
 ## Project guide
 
+- [Harness comparison and prioritized gaps](docs/harness-review.md)
 - [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md)
 - [P1 offline pilot](docs/p1-qualification.md) and [Herding Sparks protocol](docs/herding-sparks-integration.md#p2-compatibility)
-- [Roadmap](docs/roadmap.md) and [proposed P3 isolation contract](docs/p3-proposal.md)
+- [Roadmap](docs/roadmap.md) and [agreed P3 disposable job scope](docs/jobs-v1.md)
 - [Engineering review and source revisions](docs/p0-report.md) and [psi parity](docs/upstream-parity-matrix.md)
 - [Agent contributor guide](AGENT.md) and [Claude Code instructions](CLAUDE.md)
 
