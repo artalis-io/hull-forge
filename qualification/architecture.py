@@ -52,7 +52,8 @@ restrict("resources/", *pure, "resources/")
 restrict("tools/dispatcher.ts", *pure, "tools/contracts.ts")
 restrict("project/lines.ts", *pure)
 restrict("project/changes.ts", *pure, "project/review.ts", "project/snapshot.ts", "hull:crypto")
-restrict("project/prepare.ts", *pure, "resources/", "project/context.ts", "project/index.ts", "project/snapshot.ts")
+restrict("project/symbols.ts", *pure)
+restrict("project/prepare.ts", *pure, "project/symbols.ts", "resources/", "project/context.ts", "project/index.ts", "project/snapshot.ts")
 restrict("project/tools.ts", *pure, "tools/dispatcher.ts", "tools/contracts.ts", "project/snapshot.ts", "project/lines.ts", "project/registry.ts")
 for dep in closures["project/reviewer.ts"]:
     if dep in {"project/tools.ts", "project/gateway.ts", "project/store.ts", "providers/herding.ts",

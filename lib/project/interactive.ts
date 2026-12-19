@@ -70,7 +70,7 @@ async function session(start: StartSession, model: string, input: Record<string,
     }
 
     const commands = "/tools /skills /prompts /diff /approve /reject /undo /session /compact /quit" + (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
-    ui.show("Project", { id: store?.id, model, automatic: context.automatic, omitted: context.omitted, writable });
+    ui.show("Project", { id: store?.id, model, mapped: context.mapped, automatic: context.automatic, omitted: context.omitted, writable });
     ui.show("Commands", commands);
     if (!prior) await turn(prepared.prompt);
     else ui.show("Resumed", { id: store?.id, pendingTurns: changes.pendingTurns });

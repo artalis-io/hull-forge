@@ -65,9 +65,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prompt", required=True)
     parser.add_argument("--skills", action="store_true", help="advertise skill metadata from the selected files")
+    parser.add_argument("--map-tokens", type=int, default=0, help="estimated token cap for the JS/TS symbol map (0–8192)")
     parser.add_argument("--auto", type=int, default=0, choices=range(17))
     parser.add_argument("paths", nargs="+", help="explicit repository-relative files or directories")
     args = parser.parse_args()
+    if not 0 <= args.map_tokens <= 8192:
+        parser.error("--map-tokens must be between 0 and 8192")
     if git("rev-parse", "--show-prefix").strip():
         parser.error("Run from the Git working tree root.")
     if not args.prompt or len(args.prompt.encode("utf-16-le")) > 16384:
@@ -89,7 +92,10 @@ def main():
         os.close(root)
     if not files:
         parser.error("No text files selected.")
-    output = json.dumps(dict(files=files, prompt=args.prompt, context=dict(auto=args.auto, skills=args.skills)), ensure_ascii=False)
+    context = dict(auto=args.auto, skills=args.skills)
+    if args.map_tokens:
+        context["mapTokens"] = args.map_tokens
+    output = json.dumps(dict(files=files, prompt=args.prompt, context=context), ensure_ascii=False)
     if len(output.encode("utf-8")) >= 1048576:
         parser.error("Encoded snapshot exceeds 1 MiB.")
     print(output)

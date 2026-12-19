@@ -7,6 +7,7 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Concern | Files |
 |---|---|
 | Resource discovery and expansion | `lib/resources/`, `tests/test_resources.ts` |
+| Source eligibility, symbol ranking and prompt budgeting | `lib/project/index.ts`, `lib/project/symbols.ts`, `lib/project/context.ts` |
 | Project context and snapshot tools | `lib/project/`, `qualification/project.ts.in`, `tests/test_project.ts` |
 | Checkpoint contracts, recovery and SQLite | `lib/project/checkpoints.ts`, `lib/project/history.ts`, `lib/project/store.ts` |
 | Saved session navigation | `lib/project/navigation.ts`, `qualification/hs-project-session.ts.in` |

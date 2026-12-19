@@ -62,8 +62,8 @@ export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.
         void hull.sleep(180000).then(() => stop.cancel());
         const { original, snapshot, context, answer, operations } = await projectTurn(
             ctx.env.HSCLI_API_HOST ?? "", key, model, input, writable, stop, open, options);
-        const { automatic, omitted, advertised, estimatedTokens } = context;
-        ctx.stdout.write(JSON.stringify({ answer, operations, automatic, omitted, advertised, estimatedTokens,
+        const { mapped, automatic, omitted, advertised, estimatedTokens } = context;
+        ctx.stdout.write(JSON.stringify({ answer, operations, mapped, automatic, omitted, advertised, estimatedTokens,
             ...review(original, snapshot) }) + "\n");
         return 0;
     } catch (e) {
