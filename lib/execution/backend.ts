@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Read } from "../policy/read.ts";
 import type { Cancellation } from "../protocol/cancel.ts";
 

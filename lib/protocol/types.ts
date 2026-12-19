@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Cancellation } from "./cancel.ts";
 
 export type Call = { id: string, name: string, arguments: string }

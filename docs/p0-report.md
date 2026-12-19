@@ -25,4 +25,4 @@ GitHub main revisions checked on the review date, except where specified. Paths 
 
 The gateway and fleet worker live in the Herding Sparks monorepo. The client repositories are separate. Access to these sources may require organization membership. The local Hull, Hull-VM and Keel repositories are siblings of Forge.
 
-psi is MIT licensed, © 2026 Ben Siraphob and © 2025 Mario Zechner. The [inventory includes the full notice](upstream-psi-inventory.md#upstream-license). Preserve it with derived code and distributions. Forge licensing is open for review.
+psi is MIT licensed, © 2026 Ben Siraphob and © 2025 Mario Zechner. The [inventory includes the full notice](upstream-psi-inventory.md#upstream-license). Preserve it with derived code and distributions. Licensing was undecided at P0. See the [current terms](../LICENSING.md).

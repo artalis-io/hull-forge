@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import type { HttpStream } from "hull:http-client";
 import { HerdingSparks, catalogFrom } from "../lib/providers/herding.ts";
 import type { Open } from "../lib/providers/herding.ts";

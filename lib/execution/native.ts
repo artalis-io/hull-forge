@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { fs } from "hull:fs";
 import { encoding } from "hull:encoding";
 import { fixture, maxBytes } from "../policy/read.ts";

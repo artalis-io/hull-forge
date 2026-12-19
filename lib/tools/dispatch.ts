@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { check } from "../protocol/types.ts";
 import type { Call, Fact, Result, Schema } from "../protocol/types.ts";
 import { waiting } from "../protocol/cancel.ts";

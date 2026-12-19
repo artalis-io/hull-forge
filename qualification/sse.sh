@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Exercise Hull SSE separately so the P1 executable needs no HTTP feature.
 set -eu
 cd "$(dirname "$0")/.."

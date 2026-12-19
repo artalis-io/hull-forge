@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { Agent, Queues } from "../lib/agent/engine.ts";
 import { MemoryJournal } from "../lib/sessions/journal.ts";
 import { Dispatcher, read } from "../lib/tools/dispatch.ts";

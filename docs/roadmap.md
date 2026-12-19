@@ -12,7 +12,7 @@
 | Model disclosure | Prefer Herding Sparks, require explicit local provenance or approval for remote processing and positive tool evidence | Ambiguous models run without tools or are refused |
 | VM ownership | Request a separate Hull-VM workspace, job and transfer contract. Keep runner and images independently installed first | P3 awaits runner and guest acceptance. No host fallback |
 | Runtime priorities | Request pre-header cancellation and bounded server disconnect handling first. Qualify terminal and worker gaps separately | Defer unsupported profiles rather than broadening manifest grants |
-| Distribution | Choose Forge license and review Hull LICENSING.md, psi MIT notices, runner and guest redistribution terms before packaging | No license selection or embedded Linux image assumed |
+| Distribution | [AGPL-3.0-or-later or commercial agreement](../LICENSING.md). Preserve psi MIT notices and review runtime, runner and guest terms before packaging | Component licensing remains separate |
 | Product scope | Approve versioned local HTTP and web profile plus evaluation as Forge additions. Keep contracts provisional | No multi-tenant deployment or public API freeze |
 
 ## Stage criteria

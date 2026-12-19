@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { check } from "../protocol/types.ts";
 import type { KeyLimits, Model, Message, Schema, Usage } from "../protocol/types.ts";
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { time } from "hull:time";
 import { uuid } from "hull:uuid";
 import { HerdingSparks } from "./providers/herding.ts";

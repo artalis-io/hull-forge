@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Cancellation } from "../protocol/cancel.ts";
 import { waiting } from "../protocol/cancel.ts";
 

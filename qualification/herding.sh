@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Build the outbound profile independently of the offline pilot.
 set -eu
 cd "$(dirname "$0")/.."

@@ -22,7 +22,7 @@ See the [protocol matrix](herding-sparks-integration.md#p2-compatibility), [psi 
 
 The signed P1 archive also passed the 27 controls, separate SSE suite and smoke script on both native Linux hosts. Landlock was enabled and active. Neither sandbox was relaxed. Smoke compares the normalized source and relocated executable traces with the approved fixture, then checks denial, changed content and interruption. macOS additionally passed strict TypeScript checking of the staged profile and eight independent psi cases at `6ff49a026dac702227338a3983e4b0e8b4971fd6`. See [environment investigation](build-environments.md) for the separate nested build issue.
 
-SHA-256 of the live executables in table order, with the macOS digest reproduced on rebuild:
+The following SHA-256 digests identify the live executables in table order. Use signed P2 commit `f4a01032d51fe4ab1b8b7f14e81efd73f66d672c` to reproduce the original macOS build. Later SPDX source comments change the executable digest.
 
 ```text
 c2e5f0d4b7e89d03e30bf0751566f8b5e6ab5825dfd45949fcc4b5950a4523fc

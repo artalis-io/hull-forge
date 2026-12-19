@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Pure Chat Completions wire decoder. Hull's SSE client owns line and UTF-8 framing.
 import { check, record } from "../protocol/types.ts";
 import type { Frame, Failure, Request } from "../protocol/types.ts";

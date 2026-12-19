@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Run only preselected upstream test bodies in an independent pinned checkout.
 set -eu
 cd "${1:?pass the path to the built psi checkout}"

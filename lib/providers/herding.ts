@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { httpClient } from "hull:http-client";
 import type { HttpStream, HttpStreamOptions } from "hull:http-client";
 import { sseClient } from "hull:sse-client";

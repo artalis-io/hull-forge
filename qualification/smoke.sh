@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Exercise the packaged CLI with only its external data fixture present.
 set -eu
 cd "$(dirname "$0")/.."
