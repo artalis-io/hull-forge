@@ -11,6 +11,7 @@ export type StartSession = (input: Record<string, unknown>, writable: string[],
     notify: (event: SessionEvent) => void, prior?: Checkpoint, switched?: boolean) => {
         prepared: ReturnType<typeof prepare>
         agent: Pick<Agent, "remainingTurns" | "run" | "compact">
+        enqueue(kind: "steering" | "follow", text: string): void
         journal: Pick<Journal, "history">
         target(): string | undefined
         select(names?: string[]): string[]

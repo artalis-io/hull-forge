@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { runTurn } from "./client.ts";
 import { Agent } from "../agent/engine.ts";
 import { HerdingSparks } from "../providers/herding.ts";
 import type { Open } from "../providers/herding.ts";
@@ -54,19 +55,12 @@ function projectSession(host: string, key: string, model: string, input: Record<
         prepared.context = next;
         return enabled;
     }
-    return { prepared, agent, journal, select, target: () => target };
+    return { prepared, agent, journal, select, target: () => target,
+        enqueue: (kind: "steering" | "follow", text: string) => agent.queue.add(kind, text) };
 }
 
 export async function projectTurn(host: string, key: string, model: string, input: Record<string, unknown>,
     writable: string[], stop: Stop, open?: Open, options: Options = {}) {
     const { prepared, agent, journal } = projectSession(host, key, model, input, writable, open, options);
-    const state = await agent.run(prepared.prompt, model, stop);
-    const events = journal.history();
-    const last = events.at(-1);
-    check(state === "completed", last?.type === "state" ? last.code ?? state : state);
-    const operations = events.flatMap(e => e.type === "operation" && ["completed", "failed", "denied"].includes(e.phase)
-        ? [{ name: e.name, phase: e.phase, reason: e.reason }] : []);
-    const reply = events.findLast(e => e.type === "message" && e.message.role === "assistant");
-    check(reply?.type === "message", "missing_reply");
-    return { ...prepared, answer: reply.message.content, operations };
+    return runTurn({ prepared, agent, journal }, model, stop);
 }

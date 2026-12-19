@@ -16,6 +16,7 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Outbound entry and CLI | `qualification/herding.ts.in`, `lib/live.ts` |
 | Review, diff and export | `lib/project/changes.ts`, `lines.ts`, `review.ts` and `export.ts` in the same directory |
 | Project tool selection and delegated review | `lib/project/registry.ts`, `lib/tools/dispatcher.ts`, `lib/project/reviewer.ts` |
+| Turn commands, progress projection and replay | `lib/project/client.ts`, `lib/project/events.ts`, `tests/test_events.ts` |
 | Interactive snapshot editing | `lib/project/interactive.ts`, `lib/project/cli.ts`, `qualification/hs-project.sh` |
 | Interactive commands and display | `lib/interactive.ts` |
 | Compaction and regression tests | `lib/context/compact.ts`, `tests/test_compaction.ts` |

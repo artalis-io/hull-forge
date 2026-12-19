@@ -160,6 +160,46 @@ cat "$KEY_FILE" request.json |
 
 The client performs model discovery and, when tools are enabled at startup, an echo tool probe before sending the prompt. It rejects advertised automatic and cloud routes. The model sees the permitted paths. The dispatcher checks each proposed mutation separately. The response includes the answer, operation outcomes, selected and omitted paths, a proposed patch and its digest. Inspect denied and failed operations even when the turn completed. No changes survive an interrupted turn.
 
+## Streaming a project turn
+
+For a live one-shot request, place `--events` immediately after the model. The same key, snapshot and destination rules apply. This example writes sensitive JSON Lines to a private file.
+
+```sh
+umask 077
+cat "$KEY_FILE" request.json |
+  ./forge-hs-project --send-snapshot "$MODEL_ID" --events --allow-write src/a.ts > turn.jsonl
+```
+
+Each line has `version: 1` and a contiguous `sequence` starting at 1. Treat the turn as incomplete until a terminal event arrives. Check the process exit code before using a proposal.
+
+| Event | Meaning |
+|---|---|
+| `state` | Lifecycle transition and attempt number |
+| `text` | Provisional assistant `delta` for one attempt. Tool continuations can start new attempts. |
+| `operation` | Operation ID, tool name and phase. Arguments and results stay in the journal. |
+| `result` | Terminal success. The `result` field holds the usual one-shot proposal. Review it before approval. |
+| `error` | Terminal failure. The `error` field gives a code. Cancellation exits 130 without a proposal. |
+
+Model text may contain source excerpts and terminal controls. Escape it for display and never interpret it as commands. SIGINT cancels the CLI turn. Hull's standard input reads block, so this mode takes one snapshot and accepts no further stdin commands.
+
+### In-process client
+
+A Hull application can import `openTurn` from [client.ts](../lib/project/client.ts) and supply a session factory such as `projectLauncher(host, key, model)`. Keep the model ID consistent with the launcher. Subscribe before starting, then use the returned handle from UI callbacks while the promise is pending.
+
+```ts
+const turn = openTurn(start, model, input, writable);
+const detach = turn.subscribe(0, renderEvent);
+const pending = turn.run();
+// A UI callback can call turn.send({ type: "steer", text: "Check rounding" }).
+const outcome = await pending;
+detach();
+```
+
+- `steer` queues literal text for the next model round. `follow` waits until the agent would otherwise finish. Both share the existing limit of 16 pending messages, up to 8,192 characters each. They consume the same turn and tool budgets.
+- `turn.send({ type: "cancel" })` interrupts active waits. The turn can run once. Commands outside the active turn are rejected. Embedded clients can supply a `Stop` as the fifth argument to enforce their own deadline.
+- Store the last processed sequence. Call `turn.subscribe(sequence, handler)` to replay later events and then follow live progress. The most recent 256 events remain in memory on that handle. Older cursors fail with `cursor_expired`. Up to eight synchronous observers can attach. A throwing observer detaches. Keep handlers short.
+- Disconnecting an observer leaves the turn running. Replaying a result never starts another request. There is no process-restart recovery for this event stream.
+
 ## Interactive project sessions
 
 Build and configure the same gateway profile as above. The example uses jq to place the request on a single line after the newline-terminated key. The final `cat` forwards terminal input. The first prompt runs immediately and can incur charges.

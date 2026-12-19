@@ -9,10 +9,11 @@ import { printable } from "../interactive.ts";
 import { projectLauncher, projectTurn } from "./gateway.ts";
 import { readInput, projectOptions } from "./input.ts";
 import { bytes } from "./snapshot.ts";
-import { review } from "./review.ts";
+import { openTurn, proposal } from "./client.ts";
 
 export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.DbConnection) {
     const stop = new Stop();
+    const streaming = ctx.args[0] === "--send-snapshot" && ctx.args[2] === "--events";
     ctx.signal.onabort = () => stop.cancel();
     try {
         const [flag, model, ...args] = ctx.args;
@@ -29,7 +30,7 @@ export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.
         const resume = args[1] === "--resume";
         if (sql) check(interactive && (resume || args[1] === "--new"), "invalid_options");
         const store = sql ? new ProjectStore(sql, args[2], host, model) : undefined;
-        const options = projectOptions(args.slice(sql ? 3 : interactive ? 1 : 0), true);
+        const options = projectOptions(args.slice(sql ? 3 : interactive || streaming ? 1 : 0), true);
         const { writable } = options;
         const key = ctx.stdin.readSecret()?.trim();
         check(key, "missing_key");
@@ -60,14 +61,28 @@ export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.
         }
         const input = readInput(ctx);
         void hull.sleep(180000).then(() => stop.cancel());
-        const { original, snapshot, context, answer, operations } = await projectTurn(
-            ctx.env.HSCLI_API_HOST ?? "", key, model, input, writable, stop, open, options);
-        const { mapped, automatic, omitted, advertised, estimatedTokens } = context;
-        ctx.stdout.write(JSON.stringify({ answer, operations, mapped, automatic, omitted, advertised, estimatedTokens,
-            ...review(original, snapshot) }) + "\n");
+        if (streaming) {
+            const turn = openTurn(projectLauncher(host, key, model, open, options), model, input, writable, stop);
+            let outputFailed = false;
+            turn.subscribe(0, event => {
+                try {
+                    ctx.stdout.write(JSON.stringify(event) + "\n");
+                    ctx.stdout.flush();
+                } catch {
+                    outputFailed = true;
+                    stop.cancel();
+                }
+            });
+            const outcome = await turn.run();
+            if (outputFailed) return 1;
+            return outcome.type === "result" ? 0 : stop.cancelled ? 130 : 1;
+        }
+        const result = await projectTurn(host, key, model, input, writable, stop, open, options);
+        ctx.stdout.write(JSON.stringify(proposal(result)) + "\n");
         return 0;
     } catch (e) {
-        ctx.stdout.write(JSON.stringify({ error: e instanceof Fault ? e.message : "invalid_input" }) + "\n");
+        const error = e instanceof Fault ? e.message : "invalid_input";
+        ctx.stdout.write(JSON.stringify(streaming ? { version: 1, sequence: 1, type: "error", error } : { error }) + "\n");
         return stop.cancelled ? 130 : 1;
     }
 }

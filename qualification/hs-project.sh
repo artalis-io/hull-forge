@@ -106,3 +106,21 @@ grep -q '"root":"timeline"' catalog
 grep -q '"forkTurn":1' catalog
 if HSCLI_API_HOST=example.invalid ./mock --hull-d projects.db --tree local --offset 50 </dev/null; then exit 1; fi
 echo 'PASS offline search, tree and read-only historical fork'
+printf '%s\n' test-only '{"files":[{"path":"a","content":"old"}],"prompt":"private-prompt"}' |
+    HSCLI_API_HOST=example.invalid ./mock --send-snapshot local --events --allow-write a > events
+python3 - <<'PY'
+import json
+lines = open("events").readlines()
+events = [json.loads(line) for line in lines]
+assert all(e["version"] == 1 and e["sequence"] == i for i, e in enumerate(events, 1))
+assert all(e["type"] in ("text", "operation", "state") for e in events[:-1])
+assert any(e["type"] == "operation" and e["phase"] == "completed" for e in events)
+assert events[-1]["type"] == "result"
+assert events[-1]["result"]["patch"][0]["after"] == "updated\n"
+assert "".join(e["delta"] for e in events if e["type"] == "text") == events[-1]["result"]["answer"]
+for value in ["test-only", "private-prompt", "updated", "old"]:
+    assert value not in "".join(lines[:-1])
+PY
+if HSCLI_API_HOST=example.invalid ./mock --send-snapshot local --events </dev/null > events; then exit 1; fi
+grep -q '"sequence":1,"type":"error","error":"missing_key"' events
+echo 'PASS ordered JSON Lines progress, proposal and startup error'

@@ -146,3 +146,80 @@ test("gateway carries a bounded symbol map as user data without sending file bod
     test.eq(map.role, "user");
     test.eq(JSON.parse(map.content).symbolMap[0].name, "cost");
 });
+
+import { openTurn } from "../lib/project/client.ts";
+import type { ClientEvent } from "../lib/project/client.ts";
+
+function scriptedTurn() {
+    const prompts: string[] = [];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":8192}]}');
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+        prompts.push(JSON.parse(String(opts.body)).messages.at(-1).content);
+        return stream({ content: "reply" + prompts.length }, "stop");
+    };
+    const start = projectLauncher("example.invalid", "test-only", "local", open, { tools: [] });
+    const turn = openTurn(start, "local", { files: [], prompt: "initial" }, []);
+    return { turn, prompts };
+}
+
+test("steering precedes follow-up and cursor replay does not repeat inference", async () => {
+    const { turn, prompts } = scriptedTurn();
+    const seen: ClientEvent[] = [];
+    turn.subscribe(0, () => { throw new Error("broken display"); });
+    const detach = turn.subscribe(0, e => {
+        seen.push(e);
+        if (e.type === "text") {
+            detach();
+            turn.send({ type: "follow", text: "later" });
+            turn.send({ type: "steer", text: "now" });
+        }
+    });
+    const result = await turn.run();
+    test.eq(result.type, "result");
+    test.eq(prompts.join(), "initial,now,later");
+    turn.subscribe(seen.at(-1)!.sequence, e => seen.push(e));
+    test.ok(seen.every((e, i) => e.sequence === i + 1));
+    test.eq(seen.filter(e => e.type === "text").length, 3);
+    test.eq(seen.filter(e => e.type === "result").length, 1);
+    test.eq(seen.at(-1)!.type, "result");
+    let rejected = false;
+    try { await turn.run(); } catch { rejected = true; }
+    test.ok(rejected);
+    test.eq(prompts.length, 3);
+});
+
+test("cancel during a delta closes the turn without publishing a proposal", async () => {
+    const { turn, prompts } = scriptedTurn();
+    const seen: ClientEvent[] = [];
+    turn.subscribe(0, e => {
+        seen.push(e);
+        if (e.type === "text") {
+            turn.send({ type: "follow", text: "discard" });
+            turn.send({ type: "cancel" });
+        }
+    });
+    const result = await turn.run();
+    test.ok(result.type === "error" && result.error === "cancelled");
+    test.eq(prompts.length, 1);
+    test.eq(seen.filter(e => e.type === "result").length, 0);
+    test.eq(seen.filter(e => e.type === "error").length, 1);
+    let rejected = false;
+    try { turn.send({ type: "steer", text: "late" }); } catch { rejected = true; }
+    test.ok(rejected);
+});
+
+test("client interrupts stalled discovery and rejects excess commands", async () => {
+    const open: Open = async () => new Promise<HttpStream>(() => {});
+    const start = projectLauncher("example.invalid", "test-only", "local", open);
+    const turn = openTurn(start, "local", { files: [], prompt: "initial" }, []);
+    const pending = turn.run();
+    for (let i = 0; i < 16; i++) turn.send({ type: "follow", text: "later" });
+    let code = "";
+    try { turn.send({ type: "steer", text: "excess" }); }
+    catch (e) { if (e instanceof Error) code = e.message; }
+    test.eq(code, "queue_limit");
+    turn.send({ type: "cancel" });
+    const result = await pending;
+    test.ok(result.type === "error" && result.error === "cancelled");
+});
