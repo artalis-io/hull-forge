@@ -6,6 +6,15 @@ The pilot has one tool. It can read up to 4,096 bytes from `fixtures/read.txt`. 
 
 ## Try it offline
 
+The commands below run the fixture pilot on `main`. For coding tasks, see the [project preview](https://github.com/artalis-io/hull-forge/tree/feat/project-intelligence-tools). It adds snapshot editing, SQLite sessions, reusable skills, tool filtering, delegated read-only review and reviewed Git patch export. The [project guide](https://github.com/artalis-io/hull-forge/blob/feat/project-intelligence-tools/docs/project-pilot.md) covers the preview executables and permissions.
+
+```sh
+git switch feat/project-intelligence-tools
+sh qualification/project.sh
+```
+
+### Fixture pilot on main
+
 Install Hull 0.30.3 and run these commands from a trusted checkout. The scripted provider needs no gateway account.
 
 ```sh
