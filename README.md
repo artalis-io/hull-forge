@@ -43,6 +43,10 @@ Set `MODEL_ID` to a discovered model before the second command. Repeat `--turn M
 | `--max-output`, `--max-context` | Bound output tokens and estimated context within discovered limits. |
 | `--timeout-ms` | Set the session deadline, default 180,000 ms. Expiry exits 124. |
 
+### Save gateway conversations
+
+Build `forge-hs-session` with `sh qualification/hs-session.sh`. This opt-in profile binds each conversation to one gateway hostname, requested model and advertised deployment. It stores plaintext prompts, answers and tool results. Review the [persistence instructions](docs/session-pilot.md#saved-gateway-conversations) before using it. The original `forge-hs` remains in memory.
+
 ## Verify a checkout
 
 ```sh
@@ -51,6 +55,7 @@ sh qualification/sse.sh
 sh qualification/smoke.sh
 ./qualification/herding.sh
 sh qualification/sessions.sh
+sh qualification/hs-session.sh
 ```
 
 These checks run offline. The [P2 qualification report](docs/p2-qualification.md) covers macOS ARM64, Linux ARM64 and Linux x86-64. Both live model IDs resolved to one deployment. The Linux ARM64 multi-call trial produced an extra read. Cancellation before response headers can leave upstream work running.
@@ -59,7 +64,7 @@ These checks run offline. The [P2 qualification report](docs/p2-qualification.md
 
 - [Architecture](docs/architecture.md) and [threat model](docs/threat-model.md)
 - [P1 offline pilot](docs/p1-qualification.md) and [Herding Sparks protocol](docs/herding-sparks-integration.md#p2-compatibility)
-- [Roadmap](docs/roadmap.md) and [proposed P3 isolation contract](docs/p3-proposal.md)
+- [Roadmap](docs/roadmap.md) and [agreed P3 disposable job scope](docs/jobs-v1.md)
 - [Engineering review and source revisions](docs/p0-report.md) and [psi parity](docs/upstream-parity-matrix.md)
 - [Agent contributor guide](AGENT.md) and [Claude Code instructions](CLAUDE.md)
 

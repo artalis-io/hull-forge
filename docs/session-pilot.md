@@ -1,6 +1,6 @@
 # Durable session pilot
 
-This is an offline P4 experiment. It runs one scripted fixture turn per invocation. The existing offline and Herding Sparks executables keep their in-memory journals. No VM, gateway key or network access is required.
+The offline P4 executable runs one scripted fixture turn per invocation. The existing offline and Herding Sparks executables keep their in-memory journals. No VM, gateway key or network access is required.
 
 ## Try a session
 
@@ -42,4 +42,24 @@ Only complete conversations can resume. Failed, cancelled or incomplete turns re
 
 `sh qualification/sessions.sh` stages the database profile in a temporary directory, runs the journal tests and builds a standalone executable. The process test reopens the database, checks fresh approval and redacted replay, compares the parent before and after a compact fork, and kills a child while waiting for the scripted response. It verifies refusal to resume the incomplete turn. Operation boundaries use injected journal events. The workspace tests use an in-memory backend with synthetic ASCII data.
 
-The [Q7 crash matrix](qualification-plan.md) remains open. It includes process termination at each real effect boundary, backend reconciliation, summary cancellation and upstream parity. The [workspace contract](hull-vm-workspace-proposal.md) is still under review. Mock tests do not establish guest isolation.
+The [Q7 crash matrix](qualification-plan.md) remains open. It includes process termination at each real effect boundary, backend reconciliation, summary cancellation and upstream parity. The [disposable job contract](jobs-v1.md) awaits implementation. Mock tests do not establish guest isolation.
+
+## Saved gateway conversations
+
+Run `sh qualification/hs-session.sh` to build `forge-hs-session`. The build script performs offline tests using a separate executable with simulated HTTP and no outbound host grant. Build `forge-session` with `sh qualification/sessions.sh` for offline replay and branching.
+
+The following commands **send data to the configured gateway** and may incur charges. Use an approved gateway and model, a trusted single-operator directory with restricted permissions, a protected key file and synthetic prompts. Discover model IDs with the in-memory `forge-hs --hs --models` command first. Set `HSCLI_API_HOST`, `MODEL_ID` and `KEY_FILE` before running.
+
+```sh
+umask 077
+export HSCLI_API_HOST
+./forge-hs-session --hull-d sessions.db new demo --turn "$MODEL_ID" "Remember the word amber." < "$KEY_FILE"
+./forge-hs-session --hull-d sessions.db resume demo --turn "$MODEL_ID" "Which word?" < "$KEY_FILE"
+./forge-session --hull-d sessions.db replay demo
+```
+
+- A new ID cannot overwrite an existing conversation. Each invocation needs a fresh key. No read approval survives a restart. Recorded tool results remain in history even if tools are now disabled.
+- A different hostname or requested model is rejected before discovery. A change to the advertised served model stops the turn after discovery and before a probe or inference. These checks cannot identify the account or attest the physical backend. Use the same trusted account and deployment throughout.
+- Only completed turns can resume. Use offline `fork` to branch at an earlier completed turn or supply a summary. Children inherit the gateway binding. Scripted and gateway sessions cannot resume each other. Replay omits message content. Normal live output includes new messages.
+- The journal stores plaintext events. It does not store the connection key, discovery identity or hidden reasoning. Do not put secrets in prompts, summaries or fixture files. Keep the database, sidecars and output logs private. Earlier scripted databases gain nullable destination columns on creation of a new session or fork.
+- The persistent gateway profile has passed simulated cross-process checks. The [P2 live evidence](p2-qualification.md) covers the original in-memory client. Live persistence and the full Q7 crash matrix are unqualified.

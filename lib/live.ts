@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { time } from "hull:time";
 import { uuid } from "hull:uuid";
+import type { Open } from "./providers/herding.ts";
+import type { Journal } from "./sessions/journal.ts";
+import type { SessionEvent } from "./protocol/types.ts";
 import { HerdingSparks } from "./providers/herding.ts";
 import { Stop, waiting } from "./protocol/cancel.ts";
 import { Fault, check } from "./protocol/types.ts";
@@ -19,7 +22,7 @@ function options(args: string[]) {
         check(Number.isSafeInteger(n) && n > 0 && n <= ceiling, "invalid_limit");
         return n;
     }
-    for (let i = 1; i < args.length; i++) {
+    for (let i = 0; i < args.length; i++) {
         switch (args[i]) {
         case "--models": list = true; break;
         case "--tools": tools = true; break;
@@ -42,7 +45,10 @@ function options(args: string[]) {
     return { turns, list, tools, approve, session, maxOutput, maxContext, duration };
 }
 
-export async function live(ctx: Hull.MainContext) {
+type Persistent = (host: string, models: string[], notify: (event: SessionEvent) => void) =>
+    Journal & { confirmTarget(served: string): void };
+
+export async function live(ctx: Hull.MainContext, persistent?: Persistent, open?: Open) {
     const stop = new Stop();
     const start = time.clock();
     let expired = false;
@@ -55,9 +61,13 @@ export async function live(ctx: Hull.MainContext) {
         stop.cancel();
     };
     try {
-        const opts = options(ctx.args);
-        const gateway = new HerdingSparks(ctx.env.HSCLI_API_HOST ?? "", ctx.stdin.readSecret()?.trim() ?? "",
-            opts.tools, log, undefined, { maxOutput: opts.maxOutput, maxContext: opts.maxContext });
+        const opts = options(ctx.args.slice(persistent ? 2 : 1));
+        check(!persistent || !opts.list, "invalid_options");
+        const host = ctx.env.HSCLI_API_HOST ?? "";
+        let saved: ReturnType<Persistent> | undefined;
+        const gateway = new HerdingSparks(host, ctx.stdin.readSecret()?.trim() ?? "",
+            opts.tools, log, open, { maxOutput: opts.maxOutput, maxContext: opts.maxContext,
+                confirmTarget: served => saved?.confirmTarget(served) });
         void hull.sleep(opts.duration).then(() => {
             expired = true;
             log("deadline", {});
@@ -67,7 +77,9 @@ export async function live(ctx: Hull.MainContext) {
             await waiting(stop, gateway.discover(stop));
             return 0;
         }
-        const journal = new MemoryJournal(uuid.v4(), () => time.nowMs(), data => log("agent", { data }));
+        const notify = (data: SessionEvent) => log("agent", { data });
+        saved = persistent?.(host, opts.turns.map(t => t.model), notify);
+        const journal = saved ?? new MemoryJournal(uuid.v4(), () => time.nowMs(), notify);
         let available = opts.approve;
         const policy = new Policy(() => time.nowMs(), async () => {
             if (!available && !opts.session) return "deny";
@@ -76,6 +88,7 @@ export async function live(ctx: Hull.MainContext) {
         });
         const agent = new Agent({ provider: gateway, journal, dispatch: new Dispatcher(nativeRead, policy),
             sleep: ms => hull.sleep(ms), maxContext: opts.maxContext, maxOutput: opts.maxOutput });
+        check(opts.turns.length <= agent.remainingTurns, "turn_limit");
         for (const turn of opts.turns) {
             const state = await agent.run(turn.text, turn.model, stop);
             if (state !== "completed") return expired ? 124 : stop.cancelled ? 130 : 1;

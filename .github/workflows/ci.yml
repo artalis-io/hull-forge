@@ -34,3 +34,5 @@ jobs:
           ./qualification/herding.sh
       - name: SQLite recovery and replay
         run: sh qualification/sessions.sh
+      - name: Persistent gateway with simulated streams
+        run: sh qualification/hs-session.sh

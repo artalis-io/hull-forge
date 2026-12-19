@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Built only in the temporary test directory. No outbound host grant.
+import { app } from "hull:app";
+import type { HttpStream } from "hull:http-client";
+import { savedConversation } from "./lib/sessions/gateway.ts";
+import type { Open } from "./lib/providers/herding.ts";
+
+app.manifest({
+    modules: ["hull/db@1", "hull/fs@1", "hull/encoding@1", "hull/time@1", "hull/uuid@1",
+        "hull/http-client@1", "hull/sse-client@1"],
+    env: ["HSCLI_API_HOST", "TEST_DEPLOYMENT"],
+    fs: { read: ["fixtures/read.txt"] }
+});
+
+function response(body: string): HttpStream {
+    let remaining: string | null = body;
+    return {
+        headers: { "content-type": "text/event-stream" }, status: 200,
+        async readText() { const chunk = remaining; remaining = null; return chunk; },
+        close() {}
+    } as unknown as HttpStream;
+}
+
+app.main(ctx => {
+    const open: Open = async (method, url, opts) => {
+        ctx.stdout.write(JSON.stringify({ simulated: method }) + "\n");
+        if (url.endsWith("/models")) return response(JSON.stringify({ data: [
+            { id: "local", hs_serves: ctx.env.TEST_DEPLOYMENT ?? "served", context_length: 8192 }
+        ] }));
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512},"principal":"private-identity"}');
+        const { messages } = JSON.parse(String(opts.body));
+        const latest = messages.at(-1);
+        const event = (delta: unknown, finish_reason: string | null) =>
+            "data: " + JSON.stringify({ choices: [{ delta, finish_reason }] }) + "\n\n";
+        const done = "data: [DONE]\n\n";
+        const tool = (id: string, name: string, args: string) => response(event({
+            tool_calls: [{ id, index: 0, type: "function", function: { name, arguments: args } }]
+        }, "tool_calls") + done);
+        if (latest.role === "tool") return response(event({ content: "tool result received" }, "stop") + done);
+        if (latest.content.includes("Call echo")) return tool("probe", "echo", '{"value":"violet"}');
+        if (latest.content === "truncate") return response(event({ content: "partial" }, null));
+        if (latest.content === "read" || latest.content === "again")
+            return tool(latest.content, "read", '{"path":"fixtures/read.txt"}');
+        const transcript = messages.map((m: { content: string }) => m.content).join("|");
+        return response(event({ reasoning_content: "private-reasoning", content: transcript }, "stop") + done);
+    };
+    return savedConversation(ctx, open);
+});

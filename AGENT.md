@@ -1,6 +1,6 @@
 # Working on Hull Forge
 
-Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadmap.md) for the status of each phase. Treat P3 as a proposal. The implemented runtime is Hull 0.30.3 with erasable TypeScript and explicit type imports.
+Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadmap.md) for the status of each phase. The P3 disposable job contract is agreed but the runner is still pending. The implemented runtime is Hull 0.30.3 with erasable TypeScript and explicit type imports.
 
 ## Find the change point
 
@@ -30,6 +30,7 @@ sh qualification/sse.sh
 sh qualification/smoke.sh
 ./qualification/herding.sh
 sh qualification/sessions.sh
+sh qualification/hs-session.sh
 git diff --check
 ```
 

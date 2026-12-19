@@ -118,3 +118,17 @@ test("incomplete tool pair and invalid summary boundary cannot be restored", asy
     events.forEach((e, i) => { e.sequence = i + 1; });
     rejects(() => recover(events), "missing_result");
 });
+
+test("journal notifications follow commit and cannot alter the saved event", () => {
+    const j = create("observer");
+    let committed = 0;
+    j.observe(event => {
+        committed = open("observer").history().length;
+        event.turn = 999;
+        throw Error("observer_failed");
+    });
+    j.append(1, 0, { type: "state", state: "preparing" });
+    test.eq(committed, 1);
+    test.eq(j.history()[0].turn, 1);
+    rejects(() => j.confirmTarget("served"), "unbound_gateway");
+});

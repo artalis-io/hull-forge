@@ -4,7 +4,8 @@ import type { Fact, SessionEvent } from "../protocol/types.ts";
 import type { Journal } from "./journal.ts";
 import { recover } from "./recovery.ts";
 
-type Head = { id: string, parent: string | null, base: number, seq: number, size: number,
+type Head = { id: string, origin?: string | null, served?: string | null,
+    parent: string | null, base: number, seq: number, size: number,
     covered: number, summary: string | null };
 const maxEvents = 32768, maxSize = 4 * 1024 * 1024;
 
@@ -13,7 +14,11 @@ export function initialize(sql: Hull.DbConnection) {
     sql.batch(() => {
         sql.exec(`CREATE TABLE IF NOT EXISTS forge_heads_v1 (
             id TEXT PRIMARY KEY, parent TEXT, base INTEGER NOT NULL, seq INTEGER NOT NULL,
-            size INTEGER NOT NULL, covered INTEGER NOT NULL, summary TEXT)`);
+            size INTEGER NOT NULL, covered INTEGER NOT NULL, summary TEXT, origin TEXT, served TEXT)`);
+        // Databases created by the original offline pilot have no gateway binding.
+        const columns = sql.tableColumns("forge_heads_v1");
+        if (!columns.includes("origin")) sql.exec("ALTER TABLE forge_heads_v1 ADD COLUMN origin TEXT");
+        if (!columns.includes("served")) sql.exec("ALTER TABLE forge_heads_v1 ADD COLUMN served TEXT");
         sql.exec(`CREATE TABLE IF NOT EXISTS forge_events_v1 (
             branch TEXT NOT NULL, seq INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(branch,seq))`);
     });
@@ -48,6 +53,7 @@ export class SqliteJournal implements Journal {
     private sql: Hull.DbConnection;
     private cursor: Head;
     private now: () => number;
+    private notify?: (e: SessionEvent) => void;
     constructor(sql: Hull.DbConnection, id: string, now: () => number) {
         this.sql = sql;
         this.sessionId = id;
@@ -55,11 +61,28 @@ export class SqliteJournal implements Journal {
         this.now = now;
     }
 
-    static create(sql: Hull.DbConnection, id: string, now: () => number) {
+    static create(sql: Hull.DbConnection, id: string, now: () => number, origin: string | null = null) {
         initialize(sql);
         check(/^[A-Za-z0-9_-]{1,80}$/.test(id), "invalid_session");
-        sql.exec("INSERT INTO forge_heads_v1(id,base,seq,size,covered) VALUES(?,0,0,0,0)", [id]);
+        check(sql.insertIfAbsent("forge_heads_v1", ["id"], ["id", "base", "seq", "size", "covered", "origin"],
+            [id, 0, 0, 0, 0, origin]) === 1, "session_exists");
         return new SqliteJournal(sql, id, now);
+    }
+
+    get origin() { return this.cursor.origin ?? null; }
+
+    observe(notify: (e: SessionEvent) => void) { this.notify = notify; }
+
+    // Pin the advertised deployment before a probe or history-bearing request.
+    confirmTarget(served: string) {
+        const h = this.cursor;
+        check(h.origin && served, "unbound_gateway");
+        if (h.served == null) {
+            check(this.sql.exec(`UPDATE forge_heads_v1 SET served=?
+                WHERE id=? AND seq=? AND origin=? AND served IS NULL`,
+                [served, h.id, h.seq, h.origin]) === 1, "stale_writer");
+            h.served = served;
+        } else check(h.served === served, "deployment_changed");
     }
 
     history() { return load(this.sql, this.cursor); }
@@ -86,9 +109,11 @@ export class SqliteJournal implements Journal {
         check(covered <= base && covered >= this.cursor.covered &&
             (!compact || (compact.text.trim() && compact.text.length <= 4096)), "invalid_summary");
         const size = prefix.reduce((n, e) => n + JSON.stringify(e).length, 0);
+        initialize(this.sql);
         this.sql.batch(() => {
-            this.sql.exec(`INSERT INTO forge_heads_v1(id,parent,base,seq,size,covered,summary)
-                VALUES(?,?,?,?,?,?,?)`, [id, this.sessionId, base, base, size, covered, compact?.text ?? this.cursor.summary]);
+            this.sql.exec(`INSERT INTO forge_heads_v1(id,parent,base,seq,size,covered,summary,origin,served)
+                VALUES(?,?,?,?,?,?,?,?,?)`, [id, this.sessionId, base, base, size, covered,
+                compact?.text ?? this.cursor.summary, this.origin, this.cursor.served ?? null]);
             load(this.sql, head(this.sql, id));
         });
         return new SqliteJournal(this.sql, id, this.now);
@@ -107,5 +132,6 @@ export class SqliteJournal implements Journal {
         });
         h.seq = sequence;
         h.size = size;
+        try { this.notify?.(JSON.parse(payload)); } catch { /* Notification follows commit. */ }
     }
 }

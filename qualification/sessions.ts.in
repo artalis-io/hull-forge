@@ -44,6 +44,7 @@ app.main(async ctx => {
         }
         check(args.every(a => a === "--approve-read" || a === "--slow"), "invalid_options");
         const journal = cmd === "new" ? SqliteJournal.create(sql, id, now) : new SqliteJournal(sql, id, now);
+        check(journal.origin === null, "session_origin_mismatch");
         const stop = new Stop();
         ctx.signal.onabort = () => stop.cancel();
         const turn = recover(journal.history()).turn + 1;

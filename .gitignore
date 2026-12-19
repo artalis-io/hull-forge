@@ -4,3 +4,5 @@
 /.hull/
 /forge-hs
 /forge-session
+/forge-hs-session
+/sessions.db*

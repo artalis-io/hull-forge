@@ -54,6 +54,8 @@ export class Agent {
         this.messages = prior.messages;
     }
 
+    get remainingTurns() { return 16 - this.turn; }
+
     private emit(fact: Fact) { this.ports.journal.append(this.turn, this.attempt, fact); }
     private move(state: State, code?: string) {
         check(state === "failed" || state === "cancelling" || edges[this.state].includes(state), "invalid_transition");
@@ -94,7 +96,7 @@ export class Agent {
 
     async run(user: string, modelId: string, stop = new Stop()): Promise<State> {
         check(!this.active && (this.state === "idle" || this.state === "completed"), "session_closed");
-        check(this.turn < 16 && user.length > 0 && user.length <= 8192, "turn_limit");
+        check(this.remainingTurns > 0 && user.length > 0 && user.length <= 8192, "turn_limit");
         this.active = true;
         this.turn++;
         this.attempt = 0;
