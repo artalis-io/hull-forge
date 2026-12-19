@@ -58,6 +58,10 @@ These checks run offline. The [P2 qualification report](docs/p2-qualification.md
 - [Engineering review and source revisions](docs/p0-report.md) and [psi parity](docs/upstream-parity-matrix.md)
 - [Agent contributor guide](AGENT.md) and [Claude Code instructions](CLAUDE.md)
 
+## Contributing
+
+Read the [contributor terms](CONTRIBUTING.md) before submitting changes. Each contribution requires a commit sign-off acknowledging copyright assignment to Artalis Ltd.
+
 ## License
 
 Hull Forge is available under [AGPL-3.0-or-later](LICENSE) or a separate commercial agreement with Artalis. See [licensing options and component scope](LICENSING.md) or contact <licensing+site@artalis.io>.
