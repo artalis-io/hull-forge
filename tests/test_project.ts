@@ -221,3 +221,67 @@ test("review permission is per path and delegation quota resets on a new turn", 
     test.eq(second[0].result.content, "ok");
     test.eq(calls, 2);
 });
+
+test("symbol map locates a renamed function and caller when neither file fits", () => {
+    const padding = "// " + "x".repeat(4096);
+    const files = [
+        file("src/total.ts", padding + "\r\nexport function invoiceTotal(items: Item[], tax: number) { return privateBody; }"),
+        file("ui/show.tsx", padding + "\n// invoiceTotal()\nrender(invoiceTotal(items, rate));"),
+        file("decoy.js", "/*\nfunction invoiceTotal() {}\n*/\n' invoiceTotal() ';\n`invoiceTotal()`;"),
+        file(".pi/prompts/private.js", "invoiceTotal();"),
+        file(".agents/skills/private.ts", "function invoiceTotal() {}"),
+        file(".psi/private.js", "invoiceTotal();"),
+        file("ignored.py", "invoiceTotal()")
+    ];
+    const prompt = "Check invoiceTotal";
+    const snapshot = new Snapshot(files);
+    const full = projectContext(snapshot, { auto: 16, tokens: 175 }, prompt);
+    test.eq(full.mapped, 0);
+    test.ok(full.omitted.includes("src/total.ts") && full.omitted.includes("ui/show.tsx"));
+    const options = { mapTokens: 72, tokens: 175 };
+    const result = projectContext(snapshot, options, prompt);
+    test.eq(result.mapped, 1);
+    test.eq(result.messages[1].role, "user");
+    const symbol = JSON.parse(result.messages[1].content).symbolMap[0];
+    test.eq(symbol.name, "invoiceTotal");
+    test.eq(symbol.params.join(","), "items,tax");
+    test.eq(symbol.path, "src/total.ts");
+    test.eq(symbol.line, 2);
+    test.eq(JSON.stringify(symbol.possibleCallers), '[["ui/show.tsx",3]]');
+    test.ok(!result.messages[1].content.includes("privateBody"));
+    test.ok(result.estimatedTokens <= options.tokens);
+    test.eq(JSON.stringify(projectContext(new Snapshot(files.reverse()), options, prompt)), JSON.stringify(result));
+});
+
+test("map respects explicit context, escaped paths and both serialized budgets", () => {
+    const snapshot = new Snapshot([file('src/a"b.mjs', "export const double = (n) => n * 2;\nclass Helper {}"),
+        file("focus/b.ts", "interface Widget {}"), file("manual", "read me"), file("AGENT.md", "required")]);
+    const options = { focus: "focus", selected: ["manual"] };
+    const base = projectContext(snapshot, options);
+    const size = (messages: unknown) => JSON.stringify(messages).length;
+    for (const mapTokens of [1, 24, 40, 65, 200]) {
+        for (const tokens of [base.estimatedTokens, 160, 300]) {
+            const result = projectContext(snapshot, { ...options, mapTokens, tokens }, "double");
+            test.eq(JSON.stringify(result.messages.slice(0, base.messages.length)), JSON.stringify(base.messages));
+            test.ok(size(result.messages) - size(base.messages) <= mapTokens * 4);
+            test.ok(result.estimatedTokens <= tokens);
+            if (result.mapped) test.eq(JSON.parse(result.messages.at(-1)!.content).symbolMap.length, result.mapped);
+        }
+    }
+    const mapped = (prompt: string) => JSON.parse(projectContext(snapshot, { ...options, mapTokens: 200 }, prompt).messages.at(-1)!.content).symbolMap;
+    test.eq(mapped("double")[0].params[0], "n");
+    test.eq(mapped("")[0].name, "Widget");
+    for (const mapTokens of [-1, 0.5, 8193]) rejects(() => projectContext(snapshot, { mapTokens }));
+});
+
+test("map prioritizes a named caller and sheds lower-ranked sites before the definition", () => {
+    const snapshot = new Snapshot([file("core.ts", "function convert(x) { return x; }"),
+        ...["a", "b", "c", "z"].map(name => file(name + ".js", "convert(1); convert(2);"))]);
+    const preview = (mapTokens: number) => projectContext(snapshot, { mapTokens }, "convert in z.js");
+    const full = preview(128);
+    const entry = JSON.parse(full.messages[1].content).symbolMap[0];
+    test.eq(JSON.stringify(entry.possibleCallers), '[["z.js",1],["a.js",1],["b.js",1]]');
+    const smaller = preview(Math.ceil((JSON.stringify(full.messages[1]).length + 1) / 4) - 1);
+    test.eq(JSON.parse(smaller.messages[1].content).symbolMap[0].possibleCallers.length, 2);
+    test.eq(smaller.mapped, 1);
+});

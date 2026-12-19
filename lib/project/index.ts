@@ -7,18 +7,26 @@ function terms(text: string) {
 }
 
 // Build only from the supplied snapshot. Avoid implicitly selecting templates and sibling guidance.
+export function sourceFiles(snapshot: Snapshot) {
+    const files = [];
+    for (const path of snapshot.paths()) {
+        if (/(^|\/)(?:agents?(?:\.override)?|claude)\.md$/i.test(path) || resourcePath(path)) continue;
+        files.push(snapshot.get(path)!);
+    }
+    return files;
+}
+
 export function rankFiles(snapshot: Snapshot, prompt: string, focus: string) {
     const query = terms(prompt);
     const mentions = new Set(prompt.split(/[\s"'(),:]+/));
     const postings = new Map<string, string[]>();
     const scores = new Map<string, number>();
-    for (const path of snapshot.paths()) {
-        if (/(^|\/)(?:agents?(?:\.override)?|claude)\.md$/i.test(path) || resourcePath(path)) continue;
+    for (const { path, content } of sourceFiles(snapshot)) {
         const name = path.split("/").pop()!;
         let score = mentions.has(path) ? 10000 : mentions.has(name) ? 1000 : 0;
         for (const term of terms(path)) if (query.has(term)) score += 10;
         scores.set(path, score);
-        for (const term of terms(snapshot.get(path)!.content)) {
+        for (const term of terms(content)) {
             if (!query.has(term)) continue;
             const paths = postings.get(term) ?? [];
             paths.push(path);

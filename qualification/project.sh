@@ -71,3 +71,13 @@ printf '%s\n' '{"files":[{"path":".psi/skills/sample/SKILL.md","content":"---\nd
 grep -q '"advertised":\[\]' filtered
 grep -q '"tools":\["grep"\]' filtered
 echo 'PASS filtered preview excludes skills without a reader'
+printf '%s\n' '{"files":[{"path":"price.ts","content":"export function price() { return 100; }"},{"path":"ui.js","content":"price()"}],"context":{"mapTokens":96},"prompt":"price","calls":[]}' |
+    "$output" > mapped
+python3 - <<'PY'
+import json
+context = json.load(open("mapped"))["context"]
+assert context["mapped"] == 1
+entry = json.loads(context["messages"][-1]["content"])["symbolMap"][0]
+assert entry["name"] == "price" and entry["possibleCallers"] == [["ui.js", 1]]
+PY
+echo 'PASS packaged symbol map with cross-file call site'

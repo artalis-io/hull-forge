@@ -104,7 +104,24 @@ The catalog and explicit commands use the original snapshot throughout the sessi
 
 ## Automatic file selection
 
-Set `context.auto` to an integer from 1 through 16 to select up to that many additional files. The default is zero. Forge indexes matching ASCII words in the supplied snapshot for the expanded prompt. It prioritizes named paths and filenames, gives rarer terms more weight and favors the focus directory. Guidance files and root `.psi/` resources are excluded from automatic selection. Explicit files come first. Oversized candidates appear in `omitted`, and the next candidate can still fit. Inspect `context.automatic` with the offline profile before connecting.
+Set `context.auto` to an integer from 1 through 16 to select up to that many additional files. The default is zero. Forge indexes matching ASCII words in the supplied snapshot for the expanded prompt. It prioritizes named paths and filenames, gives rarer terms more weight and favors the focus directory. Guidance files and root `.psi/`, `.pi/` and `.agents/` resources are excluded from automatic selection. Explicit files come first. Oversized candidates appear in `omitted`, and the next candidate can still fit. Inspect `context.automatic` with the offline profile before connecting.
+
+## Symbol map
+
+Use `--map-tokens 192` during import or set `context.mapTokens` in the input JSON to locate definitions and possible callers even when the files are too large to include. To try it from the Forge checkout after building `forge-project`, run the following offline example.
+
+```sh
+python3 scripts/import-project.py --prompt "Find projectContext and its callers" --map-tokens 192 lib/project |
+  python3 -c 'import json,sys; print(json.dumps(dict(json.load(sys.stdin), calls=[])))' |
+  ./forge-project |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["context"]["messages"][-1]["content"])'
+```
+
+Look for the `projectContext` definition in `lib/project/context.ts` and a call in `lib/project/prepare.ts`. Each `symbolMap` entry contains a path, one-based line number, declaration kind and name. Simple functions may include parameter names. Each `possibleCallers` pair gives a path and one-based line for a matching call in another file. Forge lists at most three calling files per definition. The offline preview reports the entry count in `context.mapped`.
+
+The map defaults to zero (disabled). Its cap is an integer from 0 through 8,192 estimated tokens within the overall `context.tokens` budget. Guidance, explicit files and skill metadata have priority. Forge trims call sites to fit, skips entries that still exceed the budget and uses the remaining space for `context.auto` files. If nothing fits, Forge sends no map. The map is user data and can disclose paths and identifiers even with tools disabled.
+
+Forge scans the initial JavaScript and TypeScript snapshot, including JSX and TSX, with the same exclusions as automatic file selection. It favors names and paths in the expanded prompt, then the focus directory and references across files. The scanner recognizes common declarations at the start of a line. It can miss aliases, methods and multiline declarations or confuse unrelated names. Verify locations with `read` or `grep` before editing, especially after changes to the working snapshot.
 
 ## Tool selection
 

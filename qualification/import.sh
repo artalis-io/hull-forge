@@ -29,3 +29,7 @@ assert data["files"] == [{"path": "src/code.ts", "content": "current\r\n"},
 assert data["context"] == {"auto": 2, "skills": True}
 PY
 echo 'PASS explicit import, working tree, ignored files, binary and symlink exclusion'
+python3 "$importer" --prompt inspect --map-tokens 96 src > snapshot
+python3 -c 'import json; assert json.load(open("snapshot"))["context"]["mapTokens"] == 96'
+if python3 "$importer" --prompt inspect --map-tokens 8193 src 2>/dev/null; then exit 1; fi
+echo 'PASS explicit symbol map budget and bounds'

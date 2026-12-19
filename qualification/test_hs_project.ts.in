@@ -124,3 +124,25 @@ test("tool narrowing applies to one complete turn and restores the operator sele
     test.eq(JSON.parse(r.requests[4]).tools.length, 6);
     test.ok(!r.log.includes("stale_revision"));
 });
+
+test("gateway carries a bounded symbol map as user data without sending file bodies", async () => {
+    const requests: string[] = [];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":8192}]}');
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+        requests.push(String(opts.body));
+        return stream({ content: "done" }, "stop");
+    };
+    const start = projectLauncher("example.invalid", "test-only", "local", open, { tools: [] });
+    const result = await interactiveProject(start, "local", {
+        files: [{ path: "cost.js", content: "function cost() { return privateValue; }" }],
+        prompt: "explain cost", context: { mapTokens: 96 }
+    }, [], new Stop(), { read: () => null, show: () => {} });
+    test.eq(result.rc, 0);
+    test.eq(requests.length, 1);
+    test.ok(!requests[0].includes("privateValue"));
+    const messages = JSON.parse(requests[0]).messages;
+    const map = messages.find((m: { content: string }) => m.content.includes("symbolMap"));
+    test.eq(map.role, "user");
+    test.eq(JSON.parse(map.content).symbolMap[0].name, "cost");
+});
