@@ -57,3 +57,14 @@ Read with the [inventory](upstream-psi-inventory.md). Lua paths omit lua/psi/ an
 | provider_loop retry and failure classification | Quota, queue, delay cap, malformed and partial response tests. No retry on unknown outcome, no heuristic parsing of billing text |
 
 Other P0 matrix rows remain targets. No upstream Lua code or executable ships with the pilot.
+
+## P2 comparisons
+
+The P1 psi pin and scripted oracle still apply. The [provider suite](../qualification/test_herding.ts.in) and [live traces](p2-qualification.md) extend coverage. No live psi differential run was used to claim model equivalence.
+
+| psi behavior | Observable Forge check | Intentional scope |
+|---|---|---|
+| provider_loop.run_turn and openai_compat stream_parser | Interleaved text and two indexed calls, continuation with matching IDs, truncated stream with zero dispatch | Strict terminal marker and single choice. Reasoning contributes to partial status only |
+| transform_messages and session_manager | Sequential and batched reads, denial and missing source result in correlated messages | Read-only authority. A batch does not imply concurrent filesystem execution |
+| context.record_usage and estimation | Two-turn alias switch preserves messages, invalidates the measured anchor and rediscovers limits | Gateway templating remains authoritative. Probe usage is recorded separately |
+| abort_check and retry handling | SIGINT, deadline, injected tool interruption, bounded queue retry and uncertain transport stop | No replay after partial generation or unknown tool outcome. Fresh session recovery only |

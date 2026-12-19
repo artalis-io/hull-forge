@@ -1,0 +1,232 @@
+import type { HttpStream } from "hull:http-client";
+import { HerdingSparks, catalogFrom } from "../lib/providers/herding.ts";
+import type { Open } from "../lib/providers/herding.ts";
+import { Agent } from "../lib/agent/engine.ts";
+import { MockBackend } from "../lib/execution/backend.ts";
+import { Policy } from "../lib/policy/read.ts";
+import { Dispatcher } from "../lib/tools/dispatch.ts";
+import { Stop } from "../lib/protocol/cancel.ts";
+import { MemoryJournal } from "../lib/sessions/journal.ts";
+
+const models = { data: [{ id: "local", context_length: 4096, max_completion_tokens: 200 },
+    { id: "second", max_model_len: 4096 }, { id: "remote", hs_route: "cloud" }] };
+const key = { limits: { max_tokens: 120, queue: 0 }, principal: "private-name" };
+const event = (doc: unknown) => "data: " + JSON.stringify(doc) + "\r\n\r\n";
+const delta = (d: unknown, finish: string | null = null) =>
+    event({ choices: [{ index: 0, delta: d, finish_reason: finish }] });
+const done = "data: [DONE]\n\n";
+const finish = (reason: string) => delta({}, reason) +
+    event({ choices: [], usage: { prompt_tokens: 70, completion_tokens: 5, total_tokens: 75 } }) + done;
+const answer = delta({ content: "ok" }) + finish("stop");
+const probe = delta({ tool_calls: [{ index: 0, id: "echo1", type: "function",
+    function: { name: "echo", arguments: '{"value":"violet"}' } }] }) + finish("tool_calls");
+const begin = delta({ content: "look", tool_calls: [
+    { index: 0, id: "a", function: { name: "read", arguments: '{"path":' } },
+    { index: 1, id: "b", function: { name: "read", arguments: '{"path":"fixtures/' } }
+] });
+const rest = delta({ tool_calls: [
+    { index: 1, function: { arguments: 'read.txt"}' } },
+    { index: 0, function: { arguments: '"fixtures/read.txt"}' } }
+] });
+
+function response(body: string, status = 200, split = 7, type = "text/event-stream", onClose = () => {}) {
+    let pos = 0;
+    return {
+        headers: { "content-type": type, "retry-after": "3" }, status,
+        async readText() {
+            if (pos >= body.length) return null;
+            const data = body.slice(pos, pos + split);
+            pos += split;
+            return data;
+        },
+        close: onClose
+    } as unknown as HttpStream;
+}
+
+function harness(streams: Array<() => HttpStream>, tools = false, backend = new MockBackend()) {
+    const stop = new Stop();
+    const bodies: string[] = [], delays: number[] = [];
+    let approved = 0;
+    const journal = new MemoryJournal("hs", () => 1);
+    const open: Open = async (method, url, opts) => {
+        if (opts.headers?.Authorization !== "Bearer test-only" || !opts.maxBytes || !opts.lifeMs)
+            throw Error("request invariant");
+        if (url.endsWith("/models")) return response(JSON.stringify(models));
+        if (url.endsWith("/hs/key")) return response(JSON.stringify(key));
+        if (method !== "POST" || !url.endsWith("/v1/chat/completions")) throw Error("unexpected request");
+        bodies.push(String(opts.body));
+        return streams.shift()!();
+    };
+    const provider = new HerdingSparks("example.invalid", "test-only", tools, undefined, open);
+    const dispatch = new Dispatcher(backend, new Policy(() => 1, async () => {
+        approved++;
+        return { scope: "once", expiresAt: 50 };
+    }));
+    const agent = new Agent({ provider, journal, dispatch, sleep: async n => { delays.push(n); } });
+    return { run: (model = "local") => agent.run("question", model, stop), journal, backend, stop,
+        bodies, delays, approvals: () => approved };
+}
+
+test("HS discovery validates bounds, preserves unknowns and omits identity", () => {
+    const catalog = catalogFrom(models, key);
+    test.eq(catalog.models[0].tools, "unknown");
+    test.eq(catalog.limits.queue, 0);
+    test.ok(!JSON.stringify(catalog).includes("private-name"));
+    for (const bad of [null, { data: [models.data[0], models.data[0]] },
+        { data: [{ id: "m", max_model_len: 0 }] }, { data: [{ id: "m", hs_route: "other" }] }]) {
+        let rejected = false;
+        try { catalogFrom(bad, key); } catch { rejected = true; }
+        test.ok(rejected);
+    }
+});
+
+test("HS arbitrary text splits, interleaved calls and correlated continuation", async () => {
+    for (const width of [1, 2, 5, 23, 4096]) {
+        const h = harness([() => response(probe), () => response(": queued\n\n" +
+            delta({ reasoning: "never-emit" }) + begin + rest + finish("tool_calls"), 200, width),
+            () => response(answer)], true);
+        test.eq(await h.run(), "completed");
+        test.eq(h.approvals(), 2);
+        test.eq(h.backend.starts.length, 2);
+        const chat = JSON.parse(h.bodies[2]);
+        test.eq(chat.messages[1].content, "look");
+        test.eq(chat.messages[2].tool_call_id, "a");
+        test.eq(chat.messages[3].tool_call_id, "b");
+        test.eq(chat.max_tokens, 120);
+        test.ok(!JSON.stringify(h.journal.history()).includes("never-emit"));
+        test.ok(!h.bodies.join().includes("test-only"));
+    }
+});
+
+test("HS truncated, malformed, conflicting and failed streams never trigger a read", async () => {
+    for (const broken of [
+        begin, begin + rest + delta({}, "tool_calls"), begin + "data: {\n\n",
+        begin + rest + event({ error: { code: "upstream_error" } }) + done,
+        begin + rest + finish("length"), begin + rest + finish("stop"),
+        event({ id: "one", choices: [{ delta: {} }] }) + event({ id: "two", choices: [{ delta: {} }] }) + answer,
+        event({ model: "different", choices: [{ delta: {} }] }) + answer,
+        begin + rest + "event: error\n" + answer
+    ]) {
+        const h = harness([() => response(probe), () => response(broken)], true);
+        test.eq(await h.run(), "failed");
+        test.eq(h.approvals(), 0);
+        test.eq(h.bodies.length, 2);
+    }
+});
+
+test("HS capability probe never executes, unqualified tools and cloud fail closed", async () => {
+    const probeFailed = harness([() => response(answer)], true);
+    test.eq(await probeFailed.run(), "failed");
+    test.eq(probeFailed.approvals(), 0);
+    const disabled = harness([() => response(begin + rest + finish("tool_calls"))]);
+    test.eq(await disabled.run(), "failed");
+    test.eq(disabled.approvals(), 0);
+    const cloud = harness([], true);
+    test.eq(await cloud.run("remote"), "failed");
+    test.eq(cloud.bodies.length, 0);
+});
+
+test("HS admission retries explicit queue refusal only, preserves provider failure", async () => {
+    const rejected = (code: string, status: number) => response(JSON.stringify({ error: { code } }), status);
+    const busy = harness([() => rejected("queue_full", 429), () => response(answer)]);
+    test.eq(await busy.run(), "completed");
+    test.eq(busy.delays.join(), "3000");
+    for (const status of [401, 403, 429, 502]) {
+        const h = harness([() => rejected("quota_exceeded", status)]);
+        test.eq(await h.run(), "failed");
+        test.eq(h.bodies.length, 1);
+        test.eq(h.journal.history().filter(e => e.type === "provider")[0].failure.status, status);
+    }
+});
+
+test("HS transport and partial read loss never replay uncertain requests", async () => {
+    for (const fail of [() => { throw Error("connect"); }, () => {
+        const r = response(delta({ content: "partial" }), 200, 4096);
+        const read = r.readText;
+        r.readText = async () => {
+            const next = await read();
+            if (!next) throw Error("dropped");
+            return next;
+        };
+        return r;
+    }]) {
+        const h = harness([fail]);
+        test.eq(await h.run(), "failed");
+        test.eq(h.bodies.length, 1);
+        test.eq(h.journal.history().filter(e => e.type === "provider")[0].failure.category, "transport");
+    }
+});
+
+test("HS switching changes model on next turn and retains prior messages", async () => {
+    const h = harness([() => response(answer), () => response(answer)]);
+    test.eq(await h.run(), "completed");
+    test.eq(await h.run("second"), "completed");
+    const switched = JSON.parse(h.bodies[1]);
+    test.eq(switched.model, "second");
+    test.eq(switched.messages[1].content, "ok");
+});
+
+test("HS cancellation closes an open stream and prevents further dispatch", async () => {
+    let closes = 0;
+    const h = harness([() => {
+        const r = response("", 200, 1, "text/event-stream", () => { closes++; });
+        r.readText = async () => {
+            h.stop.cancel();
+            return new Promise<never>(() => {});
+        };
+        return r;
+    }]);
+    test.eq(await h.run(), "cancelled");
+    test.eq(closes, 1);
+    test.eq(h.approvals(), 0);
+});
+
+test("HS cancellation during tool execution leaves uncertain outcome and no continuation", async () => {
+    const backend = new MockBackend(async () => {
+        h.stop.cancel();
+        return new Promise<never>(() => {});
+    });
+    const h = harness([() => response(probe), () => response(begin + rest + finish("tool_calls"))], true, backend);
+    test.eq(await h.run(), "cancelled");
+    test.eq(h.bodies.length, 2);
+    test.ok(h.journal.history().some(e => e.type === "operation" && e.phase === "interrupted" && e.uncertain));
+});
+
+test("HS rejects a late response after cancellation before headers", async () => {
+    const stop = new Stop();
+    let closed = 0;
+    const provider = new HerdingSparks("example.invalid", "test-only", false, undefined, async () => {
+        stop.cancel();
+        return response(answer, 200, 1, "text/event-stream", () => { closed++; });
+    });
+    const stream = provider.stream({ model: "local", messages: [], tools: [], maxTokens: 10 }, stop);
+    let interrupted = false;
+    try { await stream.next(); } catch { interrupted = true; }
+    stream.close();
+    test.ok(interrupted);
+    test.eq(closed, 1);
+});
+
+test("HS probe obeys explicit context ceiling before sending inference", async () => {
+    const stop = new Stop();
+    let posts = 0;
+    const provider = new HerdingSparks("example.invalid", "test-only", true, undefined, async (method, url) => {
+        if (method === "POST") posts++;
+        return response(JSON.stringify(url.endsWith("/models") ? models : key));
+    }, { maxContext: 32 });
+    let code = "";
+    try { await provider.discover(stop, "local"); } catch (e) { if (e instanceof Error) code = e.message; }
+    test.eq(code, "context_exhausted");
+    test.eq(posts, 0);
+});
+
+test("HS fail closed on wrong MIME, redirect and unapproved route", async () => {
+    for (const r of [response(answer, 200, 3, "text/plain"), response("", 307),
+        response(answer)]) {
+        if (r.headers["content-type"] === "text/event-stream") r.headers["x-hs-route"] = "cloud";
+        const h = harness([() => r]);
+        test.eq(await h.run(), "failed");
+        test.eq(h.bodies.length, 1);
+        test.eq(h.approvals(), 0);
+    }
+});

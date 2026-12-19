@@ -28,7 +28,7 @@ export async function collect(stream: Stream, stop: Cancellation,
                 emit({ type: "metadata", data: f });
                 break;
             case "failure":
-                check(["admission", "transport", "protocol", "stream"].includes(f.category));
+                check(["admission", "provider", "transport", "protocol", "stream"].includes(f.category));
                 check(f.status === undefined || (Number.isInteger(f.status) && f.status >= 100 && f.status <= 599));
                 check(typeof f.code === "string" && identifier.test(f.code) && typeof f.retryable === "boolean");
                 check(f.retryAfterMs === undefined || (Number.isSafeInteger(f.retryAfterMs) && f.retryAfterMs >= 0));

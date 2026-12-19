@@ -2,6 +2,25 @@
 
 **A sovereign AI agent harness, built on Hull.**
 
+## P2 Herding Sparks pilot
+
+[Implementation and live evidence](docs/p2-qualification.md) · [Protocol matrix](docs/herding-sparks-integration.md#p2-compatibility)
+
+Run `./qualification/herding.sh` from the checkout to test the adapter with simulated HTTP streams, build the separate `forge-hs` executable and check that it rejects empty credentials. This check needs no gateway account. The default `app` stays offline.
+
+For an authorized gateway, set `HSCLI_API_HOST` to its lowercase DNS name without a scheme, port or path. The client uses HTTPS on port 443. Supply the key on standard input. Keep it out of command arguments.
+
+```sh
+./forge-hs --hs --models
+./forge-hs --hs --turn MODEL_ID "Reply briefly"
+```
+
+Replace `MODEL_ID` with a discovered model. Repeating `--turn MODEL_ID "prompt"` shares history across turns, including when switching models. Use only a deployment approved for all prompts, history and results. The client rejects advertised cloud and automatic routes. A missing route header cannot establish where inference ran.
+
+Tools default to off. `--tools` first sends an echo probe. Add `--approve-read` for one read of `fixtures/read.txt` or `--approve-session-read` for repeated reads. The gateway receives tool results and the JSON transcript can contain fixture data. `--max-output` and `--max-context` bound generation and estimated context. `--timeout-ms` defaults to 180000. Deadline expiry exits 124. Cancellation before headers can still leave upstream work running.
+
+Use a trusted checkout. See the [reproduction procedure](docs/p2-qualification.md#reproduction) for scripted trials.
+
 ## P1 headless pilot
 
 P0 approved. The P1 driver runs a two-turn scripted session with one optional filesystem read. Hull 0.30.3 is the sole application runtime. The executable has no network, process, credential or write grant. Use a trusted checkout and keep the external fixture under the application directory. The transcript includes fixture content.
@@ -19,7 +38,7 @@ The flag approves one read of `fixtures/read.txt` up to 4096 bytes. Omitting it 
 
 [Qualification and limits](docs/p1-qualification.md) · [Parity evidence](docs/upstream-parity-matrix.md#p1-comparisons) · [Build investigation](docs/build-environments.md) · [Hull-VM proposal](docs/hull-vm-workspace-proposal.md) · [P2 proposal](docs/p2-proposal.md)
 
-The macOS ARM64 pilot passed source and standalone checks. Linux ARM64 and x86-64 cross-builds succeeded. Linux execution remains unqualified. Live inference, durable sessions, general filesystem operations, guest execution and interactive interfaces are outside P1.
+The macOS ARM64 pilot passed source and standalone checks. Linux ARM64 and x86-64 cross-builds succeeded. The [P2 report](docs/p2-qualification.md) adds native Linux evidence for the signed baseline. Live inference, durable sessions, general filesystem operations, guest execution and interactive interfaces are outside P1.
 
 ## Approved P0 engineering report · 19 December 2026
 

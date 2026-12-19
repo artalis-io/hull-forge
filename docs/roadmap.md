@@ -1,6 +1,6 @@
 # Roadmap and review gate
 
-**Current state** · P0 approved. [P1 pilot](p1-qualification.md) qualified on macOS ARM64. Linux execution remains blocked. [P2](p2-proposal.md) and the [workspace protocol](hull-vm-workspace-proposal.md) are proposals. No upstream change, release, merge or tag is authorized by this plan.
+**Current state** · P0 approved. [P1 pilot](p1-qualification.md) qualified on macOS ARM64. [P2](p2-qualification.md) adds native Linux and single-family live qualification. P3 depends on separate [workspace protocol](hull-vm-workspace-proposal.md) review. No upstream change, release, merge or tag is authorized by this plan.
 
 ## Decision record and open questions
 

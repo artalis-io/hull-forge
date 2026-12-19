@@ -22,7 +22,7 @@ export type Request = { model: string, messages: Message[], tools: Schema[], max
 export type Usage = { prompt_tokens?: number, completion_tokens?: number, total_tokens?: number }
 export type Failure = {
     kind: "failure", code: string, status?: number, retryAfterMs?: number,
-    category: "transport" | "admission" | "stream" | "protocol", retryable: boolean
+    category: "transport" | "provider" | "admission" | "stream" | "protocol", retryable: boolean
 }
 export type Frame =
     | { kind: "delta", text?: string, reasoning?: string, calls?: Array<{
@@ -37,7 +37,7 @@ export interface Stream {
     close(): void
 }
 export interface Provider {
-    discover(stop: Cancellation): Promise<Catalog>
+    discover(stop: Cancellation, selected?: string): Promise<Catalog>
     stream(request: Request, stop: Cancellation): Stream
 }
 

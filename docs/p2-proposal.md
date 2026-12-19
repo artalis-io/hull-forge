@@ -1,6 +1,6 @@
 # P2 proposal · native Herding Sparks
 
-Scope pending review. Use the existing [gateway protocol](herding-sparks-integration.md). No live inference, provider credentials or network permissions in P1.
+Historical proposal. See [P2 results](p2-qualification.md) for implemented scope and open items. Use the existing [gateway protocol](herding-sparks-integration.md). No live inference, provider credentials or network permissions in P1.
 
 ## Adapter boundary
 

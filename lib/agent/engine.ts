@@ -27,6 +27,7 @@ export class Queues {
 }
 
 type Ports = {
+    maxOutput?: number, maxContext?: number,
     provider: Provider, dispatch: Dispatcher, journal: Journal, sleep: (ms: number) => Promise<void>
 }
 
@@ -92,7 +93,7 @@ export class Agent {
             this.move("preparing");
             stop.check();
             this.append({ role: "user", content: user });
-            const catalog = await waiting(stop, provider.discover(stop));
+            const catalog = await waiting(stop, provider.discover(stop, modelId));
             const model = catalog.models.find(m => m.id === modelId);
             check(model, "model_unavailable");
             const tools = model.tools === "yes" ? dispatch.schemas() : [];
@@ -101,7 +102,8 @@ export class Agent {
                 stop.check();
                 check(round < 12, "round_limit");
                 for (const text of this.queue.drain("steering")) this.append({ role: "user", content: text });
-                const b = budget(model, catalog.limits, this.messages, tools, 512, this.measured);
+                const b = budget(model, catalog.limits, this.messages, tools, this.ports.maxOutput ?? 512, this.measured);
+                check(b.estimatedInput + b.maxTokens <= (this.ports.maxContext ?? Infinity), "context_exhausted");
                 const reply = await this.response({ model: model.id, tools, messages: this.messages,
                     maxTokens: b.maxTokens }, b.estimatedInput, stop, remaining);
                 check(!reply.calls.length || tools.length, "tools_disabled");

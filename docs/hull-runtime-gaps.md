@@ -28,3 +28,9 @@ Type erasure does not type-check. Use Hull declarations and a separate developme
 | H13 · HTTP-enabled musl cross-link | Signed 0.30.3 platform and HTTP-related feature archives produced duplicate symbols on both targets when SSE was declared. CLI-only profile links | No Web equivalent. Qualify feature composition and prevent duplicate archive members upstream if reproduced | No linker overrides or weakened verification. Build a minimal SSE CLI, inspect features and run on fully confined Linux before P2 Linux support |
 
 H10 is narrowed by the [controlled reproduction](build-environments.md). No runtime patch is included.
+
+## P2 disposition
+
+[Native measurements](p2-qualification.md) narrow H1 and H2. Real UTF-8 SSE, injected text fragmentation and post-header closure work. Exhaustive native byte-boundary coverage remains open. SIGINT correlated with gateway admission release. Pre-header stop still lacks a native abort handle. Late-response disposal is tested with an injected transport. Retain H2 until a controlled stalled connection demonstrates immediate resource release.
+
+H12 and H13 remain environment-specific. Native Landlock hosts built and ran both separate profiles including HTTP and SSE on ARM64 and x86-64. This does not resolve Docker startup diagnostics or the earlier musl cross-link issue. H10 remains documented separately. No sandbox or linker exceptions were used.

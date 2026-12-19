@@ -43,3 +43,19 @@ Source anchors include gateway.py PROMPT_FIELDS, model_limits, admission and wai
 ## P1 update
 
 The [P2 implementation proposal](p2-proposal.md) maps current protocol types, pure Chat Completions codecs and tested failure handling to the gateway. No network adapter or live integration is included.
+
+## P2 compatibility
+
+Reviewed Herding Sparks tree `2d5b959fad6aaf72aa5041d346c848731c0c16cd`, including scripts/gateway.py (model_limits, models_listing, proxy cleanup, admission.finish), edge/fleet/src/route.js and hscli/commands/try.ts. The deployed revision was not independently attested. [Adapter](../lib/providers/herding.ts) and [codecs](../lib/providers/gateway.ts) use the existing endpoints.
+
+| Gateway surface | Forge behavior | Evidence and limits |
+|---|---|---|
+| HTTPS bearer GET /v1/models and /v1/hs/key | Refresh each user turn. Project model IDs, served ID, route, model and key ceilings. Omit account identity | Live on fleet. Duplicate IDs and invalid positive bounds fail closed. No management credentials |
+| Model capabilities | Unknown tool support by default. Explicit tools mode requires an exact structured echo response. No echo execution. Cache in memory per adapter, model metadata and key limits | Two successful live selections. A probe cannot attest every backend behind the alias. Auto and cloud routes excluded |
+| POST /v1/chat/completions | stream, include_usage, max_tokens, function schemas and correlated tool_call_id. Require SSE, check reported route and response identity | Live text, read, denial, missing file and continuation. Operator must trust gateway routing before transmitting data |
+| SSE choices and delta | One choice. Accept reasoning and reasoning_content as partial output without recording their text. Assemble indexed function fragments, retain text and require matching finish and [DONE] | Live multi-call. Injected segmentation, interleaving, ID conflict, invalid MIME, bad JSON, missing finish, EOF and error controls |
+| usage and finish_reason | Prompt, completion and total when present. Validate usage and reset measured estimate on model change. Length stops dispatch | Live usage and length. Interrupted usage may be unknown |
+| HTTP rejection and event error | Preserve status, safe code and bounded retry policy. Distinguish provider, admission, transport, protocol and stream failures | Live fleet fallback on draining. Direct refusals and transient retry covered by injected streams. No induced fleet saturation |
+| Disconnect | Close acquired HttpStream on stop or collector exit. Reject late headers. Gateway ClientGone path records 499 and releases admission | [Timed observation](p2-qualification.md). No cancellation endpoint assumed. Pending connect and header phases remain H2 |
+
+No independent scheduling, provisioning, health polling or cloud credential logic. Availability here means discovery and observed stream results. Response headers report routing after submission. Use only a trusted local-inference gateway for this profile.

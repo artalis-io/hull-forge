@@ -5,7 +5,8 @@ import type { Frame, Failure, Request } from "../protocol/types.ts";
 export function admission(status: number, code: string, retryAfterMs?: number): Failure {
     const temporary = (status === 429 && ["queue_full", "queue_timeout", "too_many_pending"].includes(code))
         || (status === 503 && ["draining", "service_unavailable"].includes(code));
-    return { kind: "failure", category: "admission", status, code, retryAfterMs, retryable: temporary };
+    const category = status === 429 || status === 503 || code === "prompt_too_long" ? "admission" : "provider";
+    return { kind: "failure", category, status, code, retryAfterMs, retryable: temporary };
 }
 
 function optional(x: unknown) {
@@ -20,7 +21,8 @@ export function decode(data: string): Frame[] {
     check(record(doc));
     if (doc.error) {
         const code = record(doc.error) && typeof doc.error.code === "string" ? doc.error.code : "upstream_error";
-        return [{ kind: "failure", category: "stream", code, retryable: false }];
+        return [{ kind: "failure", category: "stream",
+            code: /^[a-z0-9_]{1,72}$/.test(code) ? code : "upstream_error", retryable: false }];
     }
     const frames: Frame[] = [];
     if (doc.model || doc.id) frames.push({ kind: "metadata", model: optional(doc.model), id: optional(doc.id) });
@@ -30,6 +32,7 @@ export function decode(data: string): Frame[] {
         check(record(c) && (c.index === undefined || c.index === 0) && record(c.delta));
         const d = c.delta;
         check(d.role === undefined || d.role === "assistant");
+        check(d.function_call == null && d.refusal == null, "unsupported_delta");
         check(d.tool_calls == null || Array.isArray(d.tool_calls));
         const calls = d.tool_calls?.map((t: unknown) => {
             check(record(t) && typeof t.index === "number" && (t.type === undefined || t.type === "function"));
@@ -37,7 +40,7 @@ export function decode(data: string): Frame[] {
             check(record(fn));
             return { index: t.index, id: optional(t.id), name: optional(fn.name), args: optional(fn.arguments) };
         });
-        frames.push({ kind: "delta", text: optional(d.content), reasoning: optional(d.reasoning_content), calls });
+        frames.push({ kind: "delta", text: optional(d.content), reasoning: optional(d.reasoning_content ?? d.reasoning), calls });
         if (c.finish_reason != null) {
             check(typeof c.finish_reason === "string");
             frames.push({ kind: "finish", reason: c.finish_reason });
