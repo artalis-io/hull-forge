@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { brief } from "./summary.ts";
 import { Stop } from "../protocol/cancel.ts";
-import { check, Fault, record } from "../protocol/types.ts";
+import { check, Fault } from "../protocol/types.ts";
 import type { InferenceMeter } from "../protocol/types.ts";
 import { openTurn } from "../project/client.ts";
 import type { Command } from "../project/client.ts";
@@ -9,20 +10,6 @@ import type { Progress } from "../project/events.ts";
 import type { Task } from "./task.ts";
 import { WorkerBudget } from "./budget.ts";
 import type { Artifact, Ledger, Report } from "./contracts.ts";
-
-function brief(answer: string) {
-    try {
-        const parsed = JSON.parse(answer);
-        if (record(parsed) && typeof parsed.summary === "string" && Array.isArray(parsed.questions)
-            && parsed.questions.every(q => typeof q === "string")) {
-            return { summary: parsed.summary.slice(0, 512),
-                truncated: parsed.summary.length > 512 || parsed.questions.length > 4 ||
-                    parsed.questions.some(q => q.length > 160),
-                questions: parsed.questions.slice(0, 4).map(q => q.slice(0, 160)) };
-        }
-    } catch { /* Free text cannot establish that the worker has no questions. */ }
-    return { summary: answer.slice(0, 512), questions: null, truncated: answer.length > 512 };
-}
 
 // One controller per delivery. Only the successful claimant may launch a worker.
 export function delegation(job: Task, ledger: Ledger, launch: (meter: InferenceMeter) => StartSession,

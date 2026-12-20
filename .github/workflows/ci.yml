@@ -50,5 +50,7 @@ jobs:
         run: sh qualification/route.sh
       - name: Persistent supervision and delegation costs
         run: sh qualification/work.sh
+      - name: Bound supervisor evidence and worker dispatch
+        run: sh qualification/supervise.sh
       - name: Module dependency boundaries
         run: python3 qualification/architecture.py

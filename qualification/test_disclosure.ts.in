@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { HttpStream } from "hull:http-client";
+import { HerdingSparks } from "../lib/providers/herding.ts";
+import type { Open } from "../lib/providers/herding.ts";
+import { chatBody } from "../lib/providers/gateway.ts";
+import { Stop } from "../lib/protocol/cancel.ts";
+import { audited } from "../lib/providers/disclosure.ts";
+import { digest, frontierStatus } from "../lib/disclosure/policy.ts";
+import type { Receipt } from "../lib/disclosure/policy.ts";
+import { task } from "../lib/delegation/task.ts";
+import { projectTurn } from "../lib/project/gateway.ts";
+
+const host = "recording.invalid", model = "fixture";
+const internal = "ProjectCedar", secret = "FAKE_CREDENTIAL_441";
+const source = "export const ProjectCedar = 712;";
+const token = "fake-transport-header";
+const url = "https://" + host + "/v1/chat/completions";
+
+function recorder(bodies: string[]): Open {
+    return async (_, path, opts) => {
+        let body = "";
+        if (path.endsWith("/models")) body = '{"data":[{"id":"fixture","context_length":4096}]}';
+        else if (path.endsWith("/key")) body = '{"limits":{"max_tokens":1024}}';
+        else {
+            bodies.push(String(opts.body));
+            const delta = { content: source + secret };
+            body = "data: " + JSON.stringify({choices: [{index: 0, delta, finish_reason: "stop"}]}) +
+                '\n\ndata: {"choices":[],"usage":{"prompt_tokens":70,"completion_tokens":5,"total_tokens":75}}\n\ndata: [DONE]\n\n';
+        }
+        return { status: 200, headers: { "content-type": "text/event-stream" },
+            async readText() { const text = body; body = ""; return text || null; },
+            close() {} } as unknown as HttpStream;
+    };
+}
+
+function request(content: string) {
+    return { model, tools: [], maxTokens: 64, messages: [{ role: "user" as const, content }] };
+}
+
+async function send(open: Open, content: string) {
+    const stream = new HerdingSparks(host, token, false, undefined, open).stream(request(content), new Stop());
+    try { await stream.next(); } finally { stream.close(); }
+}
+
+test("actual serialized bodies separate worker input, direct baseline and approved status", async () => {
+    const direct: string[] = [], local: string[] = [], frontier: string[] = [], records: Receipt[] = [];
+    const reserve = (r: Receipt) => { records.push(r); return () => {}; };
+    await send(recorder(direct), source);
+    const job = task({ taskId: "trial", idempotencyKey: "trial", prompt: "Review.",
+        files: [{ path: "a.ts", content: source }, { path: "excluded.ts", content: secret }] },
+        { host, model, tools: [], paths: ["a.ts"], writable: [], budget: { requests: 1, tokens: 2048, timeoutMs: 10000 } });
+    const worker = audited({ host, model, scope: "scoped-worker", fingerprint: job.fingerprint }, reserve, recorder(local));
+    const turn = await projectTurn(host, token, model, job.request, [], new Stop(), worker, { tools: [] });
+    test.ok(turn.answer.includes(secret));
+    const status = frontierStatus("completed");
+    const approvedBody = JSON.stringify(chatBody(request(status)));
+    const limited = audited({ host, model, scope: "status-only", approvedBody, fingerprint: digest(approvedBody) },
+        reserve, recorder(frontier));
+    await send(limited, status);
+    test.eq(direct.length, 1);
+    test.eq(local.length, 1);
+    test.eq(frontier.length, 1);
+    test.ok(direct[0].includes(source) && local[0].includes(internal));
+    test.ok(!local[0].includes(secret) && !direct[0].includes(secret));
+    test.eq(frontier[0], approvedBody);
+    test.eq(records[0].bodyDigest, digest(local[0]));
+    test.eq(records[1].bodyDigest, digest(frontier[0]));
+    for (const marker of [internal, secret, token, source])
+        test.ok(!frontier[0].includes(marker) && !JSON.stringify(records).includes(marker));
+    let denied = 0;
+    for (const [path, body] of [[url, JSON.stringify(chatBody(request(turn.answer)))],
+        [url + "/other", approvedBody], [url, approvedBody.replace("fixture", "another")]]) {
+        try { await limited("POST", path, { body }); } catch { denied++; }
+    }
+    test.eq(denied, 3);
+    test.eq(frontier.length, 1);
+    test.eq(records.length, 2);
+    const failing = audited({ host, model, scope: "scoped-worker", fingerprint: job.fingerprint },
+        () => { throw new Error("storage"); }, recorder(local));
+    try { await failing("POST", url, { body: approvedBody }); } catch { /* fail closed */ }
+    test.eq(local.length, 1);
+});

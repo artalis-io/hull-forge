@@ -1,0 +1,19 @@
+{"arm": "direct", "phase": "B1", "task": "sum", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 8727, "supervisor": 472, "worker": 0, "reserved": 0}
+{"arm": "assisted", "phase": "B1", "task": "sum", "failure": null, "evidenceBytes": 234, "accepted": true, "wallMs": 123, "supervisor": 0, "worker": 0, "reserved": 0}
+{"arm": "assisted", "phase": "B1", "task": "ping", "failure": null, "evidenceBytes": 234, "accepted": true, "wallMs": 124, "supervisor": 0, "worker": 0, "reserved": 0}
+{"arm": "direct", "phase": "B1", "task": "ping", "failure": null, "evidenceBytes": 0, "accepted": false, "wallMs": 10735, "supervisor": 562, "worker": 0, "reserved": 0}
+{"arm": "direct", "phase": "B1", "task": "readRow", "failure": null, "evidenceBytes": 0, "accepted": false, "wallMs": 29983, "supervisor": 1152, "worker": 0, "reserved": 0}
+{"arm": "assisted", "phase": "B1", "task": "readRow", "failure": null, "evidenceBytes": 235, "accepted": true, "wallMs": 121, "supervisor": 0, "worker": 0, "reserved": 0}
+{"arm": "assisted", "phase": "B2", "task": "route", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 4063, "supervisor": 248, "worker": 0, "reserved": 0}
+{"arm": "direct", "phase": "B2", "task": "route", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 2749, "supervisor": 196, "worker": 0, "reserved": 0}
+{"arm": "direct", "phase": "B2", "task": "query", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 3046, "supervisor": 197, "worker": 0, "reserved": 0}
+{"arm": "assisted", "phase": "B2", "task": "query", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 3613, "supervisor": 225, "worker": 0, "reserved": 0}
+{"arm": "assisted", "phase": "B2", "task": "response", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 2649, "supervisor": 184, "worker": 0, "reserved": 0}
+{"arm": "direct", "phase": "B2", "task": "response", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 2495, "supervisor": 180, "worker": 0, "reserved": 0}
+{"arm": "direct", "phase": "B3", "task": "boundary", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 5826, "supervisor": 373, "worker": 0, "reserved": 0}
+{"arm": "assisted", "phase": "B3", "task": "boundary", "failure": null, "evidenceBytes": 595, "accepted": false, "wallMs": 13979, "workerMs": 13812, "supervisor": 0, "worker": 791, "reserved": 0}
+{"arm": "assisted", "phase": "B3", "task": "upper", "failure": null, "evidenceBytes": 576, "accepted": false, "wallMs": 16968, "workerMs": 16792, "supervisor": 0, "worker": 872, "reserved": 0}
+{"arm": "direct", "phase": "B3", "task": "upper", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 4861, "supervisor": 327, "worker": 0, "reserved": 0}
+{"arm": "direct", "phase": "B3", "task": "clean", "failure": null, "evidenceBytes": 0, "accepted": true, "wallMs": 5710, "supervisor": 367, "worker": 0, "reserved": 0}
+{"arm": "assisted", "phase": "B3", "task": "clean", "failure": null, "evidenceBytes": 437, "accepted": true, "wallMs": 6912, "workerMs": 6753, "supervisor": 0, "worker": 476, "reserved": 0}
+{"cohort": "synthetic_v1", "direct": "direct", "alternative": "assisted", "tasks": 9, "supervisorRate": 1, "workerRate": 1, "gains": 2, "losses": 2, "baseline": {"accepted": 7, "totals": {"supervisor": 3826, "worker": 0, "tokens": 3826, "wallMs": 74132, "units": 3826}, "perAccepted": {"supervisor": 546.5714285714286, "worker": 0, "tokens": 546.5714285714286, "wallMs": 10590.285714285714, "units": 546.5714285714286}}, "candidate": {"accepted": 7, "totals": {"supervisor": 657, "worker": 2139, "tokens": 2796, "wallMs": 48552, "units": 2796}, "perAccepted": {"supervisor": 93.85714285714286, "worker": 305.57142857142856, "tokens": 399.42857142857144, "wallMs": 6936, "units": 399.42857142857144}}}

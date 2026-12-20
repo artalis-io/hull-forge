@@ -57,6 +57,8 @@ A SQLite insert claims both identities before discovery. Reusing either identifi
 
 ## Accounting and interruption
 
+Use `--max-output N` to cap each worker generation at 1–4,096 tokens. The default remains 512. The total job token allowance and gateway limits still apply. A changed output cap changes the delivery fingerprint.
+
 All three positive integer limits are required. The maximums are 131,072 tokens, 16 inference requests and 180,000 ms. Discovery GETs count against time only. Every inference attempt, including the tool probe and retries, reserves estimated input plus a capped output allowance before sending. The input estimate uses serialized messages and schemas at four characters per token plus 32. The gateway's reported usage replaces the reservation. Unsettled attempts retain their reservation. A successful response without complete usage fails the task.
 
 **The token allowance is an admission estimate.** A provider may count more input tokens than estimated. Forge records the excess, stops before dispatching that response's tool calls and publishes no proposal. Only the provider can enforce a hard billing ceiling. Cancellation also cannot reverse provider charges. The worker reports measured input, output and total tokens, request count and remaining unsettled reservations.

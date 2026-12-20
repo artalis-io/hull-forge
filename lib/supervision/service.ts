@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { check } from "../protocol/types.ts";
 import { rankFiles, sourceFiles } from "../project/index.ts";
-import { rankSymbols, symbolNames } from "../project/symbols.ts";
+import { rankSymbols, symbolNames, symbolSpans } from "../project/symbols.ts";
 import { allocate, kinds } from "../allocation/decision.ts";
-import { changes, evidence, revision } from "./context.ts";
+import { changes, evidence, revision, projectLabel } from "./context.ts";
 import type { Capture } from "./capture.ts";
 
 function page(rows: unknown[], offset: number) {
@@ -27,7 +27,7 @@ export function supervision({ snapshot, captured, proposal, facts }: Capture) {
     const topics = Array.from(facts.keys()).sort();
     const files = snapshot.paths().length;
     const sources = sourceFiles(snapshot);
-    const manifest = new Map(sources.map(f => [f.path, revision([f.path, f.content])]));
+    const manifest = new Map(sources.map(f => [f.path, revision(["capture", projectLabel, f.path, f.content])]));
     const sourceRef = revision(Array.from(manifest));
     const declarations = rankSymbols(sources, "", ".");
     return {
@@ -42,6 +42,13 @@ export function supervision({ snapshot, captured, proposal, facts }: Capture) {
                 rows = declarations.filter(d => d.name === target).map(d => ({
                     path: d.path, line: d.line, kind: d.kind,
                     possibleCallers: kind === "references" ? d.possibleCallers ?? [] : undefined }));
+            } else if (kind === "spans") {
+                const matches = declarations.filter(d => d.name === target);
+                if (matches.length === 1) {
+                    const spans = symbolSpans(sources, target);
+                    supported = spans.length === 1 + (matches[0].possibleCallers?.length ?? 0);
+                    rows = [{ spans }];
+                } else rows = matches;
             } else if (kind === "validation") {
                 const found = facts.get("validation")?.filter(r => r.path === target) ?? [];
                 supported = found.every(r => r.supported === true);
@@ -52,11 +59,11 @@ export function supervision({ snapshot, captured, proposal, facts }: Capture) {
             }
             const decision = allocate(kind, rows.length, supported);
             if (decision.mode !== "deterministic") return decision;
-            return { ...decision, ...evidence([kind, target, offset], page(rows, offset), known) };
+            return { ...decision, ...evidence("capture", [kind, target, offset], page(rows, offset), known) };
         },
         topics, files, hasProposal: !!proposal,
         status() {
-            return { captured, files, sourceRef, topics, changes: proposal?.changes.length ?? null, readOnly: true };
+            return { captured, files, sourceRef, origin: "capture", label: projectLabel, topics, changes: proposal?.changes.length ?? null, readOnly: true };
         },
         hull(topic: string, offset = 0) {
             const rows = facts.get(topic);

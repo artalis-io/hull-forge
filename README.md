@@ -13,6 +13,7 @@ The default `app` is a small offline demonstration with one approved fixture rea
 | `forge-mcp` | `sh qualification/mcp.sh` | Answer read-only MCP queries about selected Hull facts, symbols and proposed changes |
 | `forge-delegate` | `sh qualification/delegate.sh` | Run one scoped worker with a deadline, request limit and token budget |
 | `forge-route` | `sh qualification/route.sh` | Preview a deployment using matched evidence offline |
+| `forge-supervise` | `sh qualification/supervise.sh` | [Resolve evidence, manage context budgets and dispatch an explicit worker](docs/supervisor.md) |
 | `forge-work` | `sh qualification/work.sh` | Track dependent tasks and compare direct and delegated costs |
 
 ## Supervise a project
@@ -106,6 +107,7 @@ sh qualification/mcp.sh
 sh qualification/delegate.sh
 sh qualification/route.sh
 sh qualification/work.sh
+sh qualification/supervise.sh
 python3 qualification/architecture.py
 ```
 

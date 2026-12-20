@@ -8,7 +8,7 @@ import { limits } from "./budget.ts";
 import type { Limits } from "./budget.ts";
 
 export type Policy = {
-    host: string, model: string, paths: string[], writable: string[], tools: string[], budget: Limits
+    host: string, model: string, paths: string[], writable: string[], tools: string[], budget: Limits, maxOutput?: number
 }
 
 export function identifier(value: unknown) {
@@ -46,6 +46,8 @@ export function task(input: Record<string, unknown>, policy: Policy) {
     check(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host) && /^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(model),
         "invalid_destination");
     const budget = limits(policy.budget.tokens, policy.budget.requests, policy.budget.timeoutMs);
+    const maxOutput = policy.maxOutput ?? 512;
+    check(Number.isSafeInteger(maxOutput) && maxOutput > 0 && maxOutput <= 4096, "invalid_max_output");
     let supervisor = null;
     if (input.supervisorUsage !== undefined) {
         const usage = input.supervisorUsage;
@@ -55,9 +57,11 @@ export function task(input: Record<string, unknown>, policy: Policy) {
     const request = { files, context: { selected: paths, instructions: false, tokens: 2048 },
         prompt: "Complete this scoped task. Never claim approval. End with a JSON object containing a summary string " +
             "and a questions array of unresolved questions.\n" + prompt };
-    const encoded = JSON.stringify([1, host, model, request, writable, tools, budget, supervisor]);
+    // Keep existing default delivery fingerprints replayable.
+    const encoded = JSON.stringify([1, host, model, request, writable, tools, budget, supervisor,
+        ...(maxOutput === 512 ? [] : [maxOutput])]);
     const fingerprint = encoding.hex.encode(crypto.sha256(encoded));
-    return { id, key, fingerprint, model, host, request, writable, tools, budget, supervisor };
+    return { id, key, fingerprint, model, host, request, writable, tools, budget, supervisor, maxOutput };
 }
 
 export type Task = ReturnType<typeof task>;
