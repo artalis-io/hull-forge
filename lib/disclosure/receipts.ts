@@ -4,6 +4,7 @@ import type { Receipt } from "./policy.ts";
 
 export function receipts(sql: Hull.DbConnection, flow: string, step: string) {
     sql.exec("CREATE TABLE IF NOT EXISTS forge_disclosures_v1 (seq INTEGER PRIMARY KEY, flow TEXT, step TEXT, receipt TEXT, status TEXT)");
+    sql.exec("CREATE TABLE IF NOT EXISTS forge_disclosure_responses_v1 (seq INTEGER PRIMARY KEY, status TEXT NOT NULL)");
     return {
         reserve(receipt: Receipt) {
             const row = sql.query<{seq: number}>(
@@ -11,13 +12,14 @@ export function receipts(sql: Hull.DbConnection, flow: string, step: string) {
                 [flow, step, JSON.stringify(receipt), "unconfirmed"])[0];
             check(row, "receipt_failed");
             return (status: number) => {
-                check(sql.exec("UPDATE forge_disclosures_v1 SET status=? WHERE seq=? AND status='unconfirmed'",
+                check(sql.exec("INSERT INTO forge_disclosure_responses_v1(status,seq) VALUES (?,?)",
                     [String(status), row.seq]) === 1, "receipt_failed");
             };
         },
         list() {
             return sql.query<{seq: number, status: string, receipt: string}>(
-                "SELECT seq,status,receipt FROM forge_disclosures_v1 WHERE flow=? AND step=? ORDER BY seq", [flow, step])
+                "SELECT d.seq,COALESCE(r.status,d.status) AS status,d.receipt FROM forge_disclosures_v1 d " +
+                "LEFT JOIN forge_disclosure_responses_v1 r ON d.seq=r.seq WHERE d.flow=? AND d.step=? ORDER BY d.seq", [flow, step])
                 .map(row => ({ seq: row.seq, status: row.status, ...JSON.parse(row.receipt) }));
         }
     };

@@ -45,23 +45,23 @@ async function send(open: Open, content: string) {
 test("actual serialized bodies separate worker input, direct baseline and approved status", async () => {
     const direct: string[] = [], local: string[] = [], frontier: string[] = [], records: Receipt[] = [];
     const reserve = (r: Receipt) => { records.push(r); return () => {}; };
-    await send(recorder(direct), source);
+    await send(recorder(direct), source + "\n" + secret);
     const job = task({ taskId: "trial", idempotencyKey: "trial", prompt: "Review.",
         files: [{ path: "a.ts", content: source }, { path: "excluded.ts", content: secret }] },
         { host, model, tools: [], paths: ["a.ts"], writable: [], budget: { requests: 1, tokens: 2048, timeoutMs: 10000 } });
-    const worker = audited({ host, model, scope: "scoped-worker", fingerprint: job.fingerprint }, reserve, recorder(local));
+    const worker = audited({ revision: 1, host, model, scope: "scoped-worker", session: job.fingerprint, fingerprint: job.fingerprint }, reserve, recorder(local));
     const turn = await projectTurn(host, token, model, job.request, [], new Stop(), worker, { tools: [] });
     test.ok(turn.answer.includes(secret));
     const status = frontierStatus("completed");
     const approvedBody = JSON.stringify(chatBody(request(status)));
-    const limited = audited({ host, model, scope: "status-only", approvedBody, fingerprint: digest(approvedBody) },
+    const limited = audited({ revision: 1, host, model, scope: "status-only", approvedBody, fingerprint: digest(approvedBody) },
         reserve, recorder(frontier));
     await send(limited, status);
     test.eq(direct.length, 1);
     test.eq(local.length, 1);
     test.eq(frontier.length, 1);
     test.ok(direct[0].includes(source) && local[0].includes(internal));
-    test.ok(!local[0].includes(secret) && !direct[0].includes(secret));
+    test.ok(!local[0].includes(secret) && direct[0].includes(secret));
     test.eq(frontier[0], approvedBody);
     test.eq(records[0].bodyDigest, digest(local[0]));
     test.eq(records[1].bodyDigest, digest(frontier[0]));
@@ -75,8 +75,29 @@ test("actual serialized bodies separate worker input, direct baseline and approv
     test.eq(denied, 3);
     test.eq(frontier.length, 1);
     test.eq(records.length, 2);
-    const failing = audited({ host, model, scope: "scoped-worker", fingerprint: job.fingerprint },
+    const failing = audited({ revision: 1, host, model, scope: "scoped-worker", session: job.fingerprint, fingerprint: job.fingerprint },
         () => { throw new Error("storage"); }, recorder(local));
     try { await failing("POST", url, { body: approvedBody }); } catch { /* fail closed */ }
     test.eq(local.length, 1);
+});
+
+test("matching receipts cannot authorize raw text, extra fields or unapproved projections", async () => {
+    const bodies: string[] = [], receipts: Receipt[] = [];
+    const safe = chatBody(request(frontierStatus("completed")));
+    const attempts = [
+        JSON.stringify(chatBody(request(secret))),
+        JSON.stringify({ ...safe, tools: [{ name: internal }] }),
+        JSON.stringify({ ...safe, max_tokens: 0 }),
+        JSON.stringify({ ...safe, stream_options: { include_usage: true, extra: source } }),
+        JSON.stringify({ ...safe, messages: [...safe.messages, { role: "user", content: source }] })
+    ];
+    let blocked = 0;
+    for (const body of attempts) {
+        const guarded = audited({ revision: 1, host, model, scope: "status-only", approvedBody: body, fingerprint: digest(body) },
+            receipt => { receipts.push(receipt); return () => {}; }, recorder(bodies));
+        try { await guarded("POST", url, { body }); } catch { blocked++; }
+    }
+    test.eq(blocked, attempts.length);
+    test.eq(bodies.length, 0);
+    test.eq(receipts.length, 0);
 });

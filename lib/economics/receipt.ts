@@ -7,7 +7,8 @@ import type { Measurement } from "./measurement.ts";
 export function receipt(accepted: boolean, wallMs: number, extra: number | null, started: number,
     report?: Report): Measurement {
     if (!report) return { accepted, wallMs, supervisor: extra, worker: 0, reserved: 0 };
-    check(report.status !== "running" && (!accepted || report.status === "completed"), "worker_incomplete");
+    check(report.status !== "running" && (!accepted || (report.status === "completed" &&
+        (!report.review || report.review.kind === "complete"))), "worker_incomplete");
     check(report.startedAt !== undefined && report.startedAt >= started && report.elapsedMs !== undefined &&
         report.elapsedMs >= 0 && report.startedAt + report.elapsedMs <= started + wallMs, "worker_time_mismatch");
     const usage = report.usage;

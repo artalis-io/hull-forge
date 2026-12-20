@@ -52,3 +52,17 @@ Use `sh qualification/review-attribution.sh --synthetic < "$KEY_FILE"` or `--ext
 ## Disclosure and cost
 
 See [disclosure measurements and controls](disclosure.md) for the offline request-boundary test. Applying an illustrative 10:1 supervisor-to-worker token price to the original observations gives 38,260 direct units versus 8,709 assisted units, a 77.2% reduction. This assumes identical token counts across providers and ignores caching, fixed infrastructure and input/output rate differences. No frontier inference has been measured.
+
+## Typed review follow-up
+
+Two separate Qwen samples on 20 December 2026 used `--task-class review`, a 2,048-token output ceiling, 3,072 total tokens, one request, a 45-second deadline and one read-only file per task. The [driver](../qualification/typed-review.py) held the oracle outside each request. It evaluated the exact finding codes after structural validation and persisted an independent workflow verdict. Both samples used the same request-body digests per task.
+
+| Synthetic case | First sample | Diagnostic repeat |
+|---|---|---|
+| Lower boundary | Complete, rejected | Complete, accepted |
+| Upper boundary | Complete, rejected | Complete, accepted |
+| Clean control | Complete, accepted | Complete, accepted |
+
+All six reports completed. The [first sample](evidence/typed-review-2026-12-20.jsonl) passed 1/3. Its records do not distinguish an absent finding from a wrong code. The [diagnostic repeat](evidence/typed-review-diagnostic-2026-12-20.jsonl) passed 3/3 and recorded counts for missing, unexpected and unrecognized codes. No raw answer was retained. The change in grades for identical serialized requests argues for a larger independent corpus. These repeated tasks do not qualify automatic review delegation.
+
+To reproduce, build the supervisor profile and run `python3 qualification/typed-review.py --synthetic < "$KEY_FILE"` with an operator-approved fleet host exported in `HSCLI_API_HOST`. This makes three fresh live requests.

@@ -19,7 +19,7 @@ export function query(action: string, input: Record<string, unknown>) {
 }
 
 export function summary(report: Report, known?: string) {
-    const { taskId, status, error, summary, questions, truncated, proposal, usage, toolFailures } = report;
-    return evidence("worker", ["worker", taskId], { taskId, status, error, summary, questions, truncated,
+    const { taskId, status, error, summary, questions, review, truncated, proposal, usage, toolFailures } = report;
+    return evidence("worker", ["worker", taskId], { taskId, status, error, summary, questions, review, truncated,
         proposal, usage, toolFailures }, known);
 }

@@ -37,7 +37,7 @@ app.main(async ctx => {
         const model = "qwen38-flash-fp4l-sm121-tp1";
         const job = task(input.job, { host, model, tools: [], paths: ["valid.ts"], writable: [],
             maxOutput, budget });
-        const open = audited({ host, model, scope: "scoped-worker", fingerprint: job.fingerprint }, receipt => {
+        const open = audited({ revision: 1, host, model, scope: "scoped-worker", session: job.fingerprint, fingerprint: job.fingerprint }, receipt => {
             attempts.push(receipt);
             return () => {};
         });

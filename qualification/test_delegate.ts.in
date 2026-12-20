@@ -108,3 +108,51 @@ test("abandoned claims stay blocked after reopening", async () => {
     const blocked = delegation(job, next, () => { throw new Error("already claimed"); });
     test.eq((await blocked.run()).status, "running");
 });
+
+test("review instructions fit the turn limit before claiming the task", () => {
+    const make = (size: number) => task({ ...input("boundary"), prompt: "x".repeat(size) },
+        { ...policy, taskClass: "review" });
+    test.eq(make(7677).request.prompt.length, 8192);
+    for (const size of [7678, 7679, 7680]) {
+        let rejected = false;
+        try { make(size); } catch (e) { rejected = e instanceof Error && e.message === "invalid_task"; }
+        test.ok(rejected);
+    }
+    test.ok(task({ ...input("legacy"), prompt: "x".repeat(7680) }, policy).request.prompt.length <= 8192);
+});
+
+test("typed review receipts preserve terminal outcomes across restart and replay", async () => {
+    for (const variant of ["valid", "clean", "invalid", "length", "context", "cancel", "omitted", "failure"]) {
+        const jobInput = input("review_" + variant);
+        if (variant === "omitted") jobInput.files[0].content = "a".repeat(12000);
+        const job = task(jobInput, { ...policy, taskClass: "review" });
+        let calls = 0;
+        const open: Open = async (_, url, opts) => {
+            if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":8192}]}');
+            if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":4096}}');
+            calls++;
+            const body = JSON.parse(String(opts.body));
+            test.eq(body.max_tokens, 2048);
+            if (variant === "context") return Object.assign(response('{"error":{"code":"prompt_too_long"}}'), { status: 413 });
+            if (variant === "failure") return response("data: malformed\n\n");
+            const findings = variant === "valid" ? [{ code: "LOW", severity: "low", path: "a", line: 1, message: "test" }] : [];
+            const content = variant === "invalid" ? "[]" : JSON.stringify({ kind: "complete", findings });
+            const choices = [{ index: 0, delta: { content }, finish_reason: variant === "length" ? "length" : "stop" }];
+            return response("data: " + JSON.stringify({ choices }) +
+                '\n\ndata: {"choices":[],"usage":{"prompt_tokens":70,"completion_tokens":12}}\n\ndata: [DONE]\n\n');
+        };
+        const worker = delegation(job, new TaskLedger(db.default()), meter =>
+            projectLauncher(job.host, "test-only", job.model, open, {tools: [], maxOutput: job.maxOutput, meter}),
+            undefined, event => { if (variant === "cancel" && event.type === "text") worker.send({type: "cancel"}); });
+        const report = await worker.run();
+        const expected = variant === "invalid" ? "invalid_output" : ["length", "context"].includes(variant) ? "budget_exhausted" :
+            variant === "cancel" ? "cancelled" : variant === "failure" || variant === "omitted" ? "failed" : "complete";
+        test.eq(report.review?.kind, expected);
+        test.eq(report.status === "completed", expected === "complete");
+        test.ok(!report.proposal);
+        if (report.review?.kind === "complete") test.eq(report.review.findings.length, variant === "valid" ? 1 : 0);
+        test.eq(JSON.stringify(await worker.run()), JSON.stringify(report));
+        test.eq(new TaskLedger(db.default()).status(job.id).review?.kind, expected);
+        test.eq(calls, 1);
+    }
+});

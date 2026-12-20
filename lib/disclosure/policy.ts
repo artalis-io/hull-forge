@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { authorizeDisclosure } from "./kernel.ts";
+import type { Release, ReleasePolicy } from "./kernel.ts";
 import { check } from "../protocol/types.ts";
 import { crypto } from "hull:crypto";
 import { encoding } from "hull:encoding";
@@ -13,26 +15,40 @@ export function frontierStatus(status: unknown) {
     return JSON.stringify({ status });
 }
 
-export type Grant = {
-    host: string, model: string, fingerprint: string,
-    scope: "scoped-worker" | "status-only", approvedBody?: string
+export type Grant = ReleasePolicy & (
+    { scope: "scoped-worker", session: string } |
+    { scope: "status-only", approvedBody: string }
+)
+
+function projection(body: string, model: string, maxTokens: number) {
+    if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 4096) return false;
+    return ["completed", "failed", "cancelled"].some(status => body === JSON.stringify({
+        model, messages: [{ role: "user", content: frontierStatus(status) }],
+        max_tokens: maxTokens, stream: true, stream_options: { include_usage: true }
+    }));
 }
 
 export function authorize(grant: Grant, url: string, body: unknown) {
-    check(url === "https://" + grant.host + "/v1/chat/completions" && typeof body === "string", "destination_denied");
+    check(typeof body === "string", "disclosure_denied");
     const request = JSON.parse(body);
-    check(request.model === grant.model && Array.isArray(request.messages), "model_denied");
-    check(grant.scope === "scoped-worker" || (grant.scope === "status-only" &&
-        grant.approvedBody === body && JSON.stringify(request) === body && request.messages.length === 1 && request.messages[0].role === "user" &&
-        ["completed", "failed", "cancelled"].some(s => request.messages[0].content === frontierStatus(s)) &&
-        Object.keys(request.messages[0]).sort().join() === "content,role" &&
-        Object.keys(request).sort().join() === "max_tokens,messages,model,stream,stream_options" &&
-        request.stream === true && JSON.stringify(request.stream_options) === '{"include_usage":true}' &&
-        Number.isSafeInteger(request.max_tokens)), "disclosure_denied");
+    check(request && Array.isArray(request.messages) && request.messages.length, "disclosure_denied");
+    const bodyDigest = digest(body);
+    const target = { destination: url, model: request.model, bodyDigest };
+    let release: Release;
+    if (grant.scope === "status-only") {
+        check(grant.approvedBody === body && projection(body, request.model, request.max_tokens), "disclosure_denied");
+        release = { ...target, origin: "status-projection", provenance: digest(grant.approvedBody),
+            classification: "terminal-status", purpose: "progress" };
+    } else {
+        release = { ...target, origin: "worker-session", provenance: grant.session,
+            classification: "project-only", purpose: "worker-inference" };
+    }
+    const decision = authorizeDisclosure(release, grant);
+    check(decision.allow, "disclosure_denied");
     return {
-        version: 1, host: grant.host, model: grant.model, grant: grant.fingerprint,
-        scope: grant.scope, reason: grant.scope === "scoped-worker" ? "operator_worker_grants" : "approved_status",
-        bodyDigest: digest(body), bytes: encoding.utf8.encode(body).length,
+        version: 2, policyRevision: grant.revision, host: grant.host, model: grant.model, grant: grant.fingerprint,
+        scope: grant.scope, reason: decision.reason, origin: release.origin, classification: release.classification,
+        purpose: release.purpose, bodyDigest, bytes: encoding.utf8.encode(body).length,
         messages: request.messages.map((m: unknown) => digest(JSON.stringify(m))),
         tools: request.tools ? digest(JSON.stringify(request.tools)) : null
     };

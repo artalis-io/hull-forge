@@ -64,7 +64,7 @@ export async function supervise(ctx: Hull.MainContext, sql: Hull.DbConnection, o
                 check(key, "missing_key");
                 const job = task(readInput(ctx), policy);
                 check(job.id === step.worker, "worker_mismatch");
-                const transport = audited({ host, model, fingerprint: job.fingerprint, scope: "scoped-worker" },
+                const transport = audited({ revision: 1, host, model, fingerprint: job.fingerprint, scope: "scoped-worker", session: job.fingerprint },
                     receipts(sql, flow, id).reserve, open);
                 const worker = delegation(job, binding.bind(ledger, p.revision), meter =>
                     projectLauncher(host, key, model, transport, { tools: job.tools, maxOutput: job.maxOutput, meter }), stop);

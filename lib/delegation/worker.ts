@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { parseReview, reviewFailure } from "./review.ts";
 import { brief } from "./summary.ts";
 import { Stop } from "../protocol/cancel.ts";
 import { check, Fault } from "../protocol/types.ts";
@@ -43,10 +44,18 @@ export function delegation(job: Task, ledger: Ledger, launch: (meter: InferenceM
             const { answer, patch, digest, operations } = outcome.result;
             check(meter.report().requests > 0, "usage_missing");
             check(patch.every(c => job.writable.includes(c.path)), "outside_scope");
-            result = { taskId: job.id, status: "completed", ...brief(answer),
-                toolFailures: operations.filter(o => o.phase !== "completed").length,
-                proposal: { digest, files: patch.length } };
-            artifact = { patch, digest };
+            const toolFailures = operations.filter(o => o.phase !== "completed").length;
+            if (job.taskClass === "review") {
+                check(!outcome.result.omitted.length, "incomplete_context");
+                check(!toolFailures, "review_tool_failed");
+                const review = parseReview(answer, job.request.files);
+                result = review.kind === "complete" ? { taskId: job.id, status: "completed", review } :
+                    { taskId: job.id, status: "failed", error: review.kind, review };
+            } else {
+                result = { taskId: job.id, status: "completed", ...brief(answer), toolFailures,
+                    proposal: { digest, files: patch.length } };
+                artifact = { patch, digest };
+            }
         } catch (e) {
             result = { taskId: job.id, status: stop.cancelled && !expired ? "cancelled" : "failed",
                 error: expired ? "deadline_exceeded" : e instanceof Fault ? e.message : "worker_failed" };
@@ -54,6 +63,8 @@ export function delegation(job: Task, ledger: Ledger, launch: (meter: InferenceM
             active = false;
             turn = undefined;
         }
+        if (job.taskClass === "review" && !result.review)
+            result.review = reviewFailure(result.error ?? "worker_failed", result.status === "cancelled");
         result.startedAt = startedAt;
         result.elapsedMs = Date.now() - startedAt;
         result.usage = { supervisor: job.supervisor, worker: meter.report() };

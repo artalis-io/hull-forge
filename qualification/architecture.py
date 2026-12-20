@@ -58,7 +58,9 @@ for name, deps in closures.items():
 restrict("delegation/contracts.ts", *pure)
 restrict("delegation/ledger.ts", *pure, "delegation/contracts.ts")
 restrict("delegation/budget.ts", *pure, "context/budget.ts", "delegation/contracts.ts")
-restrict("delegation/task.ts", *pure, "project/registry.ts", "project/snapshot.ts", "tools/dispatcher.ts", "tools/contracts.ts",
+restrict("delegation/review.ts", *pure, "delegation/contracts.ts")
+restrict("delegation/output.ts", *pure)
+restrict("delegation/task.ts", *pure, "delegation/output.ts", "delegation/review.ts", "project/registry.ts", "project/snapshot.ts", "tools/dispatcher.ts", "tools/contracts.ts",
          "delegation/budget.ts", "delegation/contracts.ts", "context/budget.ts", "hull:crypto")
 restrict("mcp/server.ts", *pure)
 restrict("workflow/plan.ts", "protocol/", "economics/measurement.ts")
@@ -69,6 +71,7 @@ restrict("economics/measurement.ts", "protocol/")
 restrict("allocation/", "allocation/")
 evidence = ("supervision/", "allocation/", "project/index.ts", "project/symbols.ts", "project/lines.ts",
             "project/review.ts", "project/snapshot.ts", "resources/catalog.ts", "hull:crypto")
+restrict("disclosure/kernel.ts", "disclosure/kernel.ts")
 restrict("disclosure/", *pure, "disclosure/", "hull:crypto")
 restrict("delegation/summary.ts", *pure)
 restrict("supervisor/history.ts", *pure, "supervision/context.ts", "project/snapshot.ts", "hull:crypto")

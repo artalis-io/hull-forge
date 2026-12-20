@@ -46,6 +46,9 @@ job = dict(taskId="job1", idempotencyKey="delivery", prompt="fix a", supervisorU
            files=[dict(path="a.ts", content="old")])
 cmd = "--delegate flow change 7 local --allow-read a.ts --allow-write a.ts --tools write --tokens 4096 --requests 3 --timeout-ms 20000"
 run(cmd, dict(job, taskId="wrong"), "worker_mismatch", live=True)
+run(cmd + " --task-class review", job, "read_only_task", live=True)
+run(cmd + " --task-class unknown", job, "invalid_task_class", live=True)
+assert run("--receipts flow change")["receipts"] == []
 result = run(cmd, job, live=True, calls=5)
 assert result == {"status": "completed", "taskId": "job1"}
 assert run(cmd + " --max-output 512", job, live=True) == result
@@ -57,6 +60,8 @@ assert summary["label"] == "project-only" and summary["origin"] == "worker"
 audit = run("--receipts flow change")["receipts"]
 assert len(audit) == 3 and all(r["status"] == "200" and len(r["bodyDigest"]) == 64 for r in audit)
 assert len({r["bodyDigest"] for r in audit}) == 3
+assert all(r["version"] == 2 and r["policyRevision"] == 1 and r["origin"] == "worker-session"
+           and r["classification"] == "project-only" and r["purpose"] == "worker-inference" for r in audit)
 assert "Changed a.ts" not in json.dumps(audit) and "fix a" not in json.dumps(audit)
 assert summary["value"]["summary"] == "Changed a.ts" and "patch" not in summary["value"]
 assert run("--result flow change 8 " + summary["ref"])["evidence"]["unchanged"]
