@@ -4,7 +4,7 @@ import type { Tool } from "../tools/dispatcher.ts";
 import { validPath } from "./snapshot.ts";
 
 export type Plan = { kind: string, path: string, limit?: number, offset?: number, pattern?: string,
-    revision?: number, oldText?: string, newText?: string, content?: string }
+    paths?: string[], edits?: Plan[], revision?: number, oldText?: string, newText?: string, content?: string }
 
 function tool(name: string, description: string, required: string[], optional: string[] = []): Tool<Plan> {
     const properties: Record<string, { type: string, minimum?: number }> = {};
@@ -49,8 +49,35 @@ const registry = [
     tool("write", "Replace a file at its current revision or create with revision 0.", ["path", "revision", "content"])
 ];
 
-export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>) {
+const exact = registry.find(t => t.schema.name === "edit")!;
+const batch: Tool<Plan> = {
+    sequential: true,
+    schema: { name: "edit_batch", description: "Atomically replace one unique exact match per distinct file in the overlay.",
+        parameters: { type: "object", required: ["edits"], additionalProperties: false,
+            properties: { edits: { type: "array", minItems: 1, maxItems: 16, items: exact.schema.parameters } } } },
+    plan(raw) {
+        if (raw.length > 65536) return;
+        let args;
+        try { args = JSON.parse(raw); } catch { return; }
+        if (!record(args) || Object.keys(args).length !== 1 || !Array.isArray(args.edits) ||
+            !args.edits.length || args.edits.length > 16) return;
+        // Count keys before reserialization so duplicate keys cannot disappear in JSON.parse.
+        if (raw.match(/"(?:[^"\\]|\\.)*"(?:\s*:)?/g)?.filter(t => t.endsWith(":")).length !==
+            1 + 4 * args.edits.length) return;
+        const edits: Plan[] = [];
+        for (const item of args.edits) {
+            if (!record(item) || !Object.values(item).every(v => typeof v === "string" || typeof v === "number")) return;
+            const edit = exact.plan(JSON.stringify(item));
+            if (!edit || edits.some(e => e.path === edit.path)) return;
+            edits.push(edit);
+        }
+        return { kind: "edit_batch", path: edits[0].path, paths: edits.map(e => e.path), edits };
+    }
+};
+
+export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>, batches = false) {
     const active = registry.filter(t => canWrite || !["edit", "write"].includes(t.schema.name));
+    if (canWrite && batches) active.push(batch);
     if (reviewPaths.size) {
         const review = tool("delegate_review", "Ask a separate read-only reviewer about one file, once per turn.", ["path"]);
         review.sequential = true;

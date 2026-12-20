@@ -4,8 +4,21 @@ import { check } from "../protocol/types.ts";
 import type { Journal } from "./journal.ts";
 import type { Message, SessionEvent } from "../protocol/types.ts";
 
+// Only explicit standalone checkpoints at a clean request boundary can be continued.
+export function budgetBoundary(events: SessionEvent[]) {
+    const end = events.at(-1);
+    if (end?.type !== "state" || end.state !== "failed" || end.turn >= 16 ||
+        !["call_limit", "output_exhausted", "round_limit", "campaign_limit"].includes(end.code ?? "")) return false;
+    for (let i = events.length - 2; i >= 0 && events[i].turn === end.turn; i--) {
+        if (events[i].type === "provider") return false;
+        if (events[i].type === "request") return true;
+    }
+    return false;
+}
+
 // Pure projection. A recorded approval or tool call never becomes executable work.
 export function recover(events: SessionEvent[], summary?: Journal["summary"]) {
+    let suspended = false;
     let turn = 0, completed = true, start = 0, closed = false;
     const messages: Message[] = [];
     let through = 0, lastAuto = 0, replacement: Message | undefined;
@@ -17,7 +30,7 @@ export function recover(events: SessionEvent[], summary?: Journal["summary"]) {
         check(!closed, "session_closed");
         if (event.type === "compaction") {
             check(event.turn === turn && turn > 0 && !pending.length && event.revision === 1 &&
-                (completed ? event.reason === "manual" : ["threshold", "overflow"].includes(event.reason)) &&
+                (completed || suspended ? event.reason === "manual" : ["threshold", "overflow"].includes(event.reason)) &&
                 Number.isSafeInteger(event.through) && event.through > lastAuto && event.through <= messages.length &&
                 messages[event.through]?.role !== "tool" && typeof event.summary === "string" &&
                 event.summary.trim() && event.summary.length <= 4096, "invalid_compaction");
@@ -27,7 +40,8 @@ export function recover(events: SessionEvent[], summary?: Journal["summary"]) {
             replacement = summaryMessage(event.summary);
             continue;
         }
-        if (completed) {
+        if (completed || suspended) {
+            suspended = false;
             check(event.type === "state" && event.state === "preparing" && event.attempt === 0 &&
                 event.turn === turn + 1, "invalid_turn");
             start = messages.length;
@@ -35,6 +49,13 @@ export function recover(events: SessionEvent[], summary?: Journal["summary"]) {
             completed = false;
         }
         check(event.turn === turn, "invalid_turn");
+        if (event.type === "state" && event.suspended) {
+            check(budgetBoundary(events.slice(0, i + 1)) && !pending.length && !uncertain.size &&
+                messages[start]?.role === "user" && ["tool", "user"].includes(messages.at(-1)?.role ?? ""),
+                "unsafe_suspension");
+            suspended = true;
+            continue;
+        }
         if (event.type === "state" && (event.state === "failed" || event.state === "cancelled")) closed = true;
         if (event.type === "operation") {
             if (event.phase === "started" || (event.phase === "interrupted" && event.uncertain))
@@ -77,5 +98,5 @@ export function recover(events: SessionEvent[], summary?: Journal["summary"]) {
     }
     const count = messages.length;
     if (replacement) messages.splice(0, through, replacement);
-    return { messages, count, through, turn, seen, completed, uncertain: Array.from(uncertain) };
+    return { messages, count, through, turn, seen, completed, suspended, uncertain: Array.from(uncertain) };
 }

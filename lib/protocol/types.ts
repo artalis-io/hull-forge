@@ -12,6 +12,7 @@ export type Model = {
     id: string, tools: "yes" | "no" | "unknown",
     max_model_len?: number, context_length?: number, model_context?: number,
     max_prompt_tokens?: number, max_completion_tokens?: number,
+    reasoningFields?: string[]
     hs_route?: "auto" | "cloud", hs_serves?: string
 }
 export type KeyLimits = {
@@ -20,7 +21,7 @@ export type KeyLimits = {
 }
 export type Catalog = { models: Model[], limits: KeyLimits }
 export type Request = { model: string, messages: Message[], tools: Schema[], maxTokens: number }
-export type Usage = { prompt_tokens?: number, completion_tokens?: number, total_tokens?: number }
+export type Usage = { reasoning_tokens?: number, prompt_tokens?: number, completion_tokens?: number, total_tokens?: number }
 export type Failure = {
     kind: "failure", code: string, status?: number, retryAfterMs?: number,
     category: "transport" | "provider" | "admission" | "stream" | "protocol", retryable: boolean
@@ -35,7 +36,9 @@ export type Frame =
     | { kind: "done" } | Failure
 // Reserve before opening any inference stream, including provider probes.
 export interface InferenceMeter {
-    reserve(request: Request): { maxTokens: number, settle(usage: Usage): void }
+    confirmLimits?(model: Model, limits: KeyLimits): void
+    reserve(request: Request): { maxTokens: number, observeModel?(served: string): void,
+        observeFinish?(reason: string): void, settle(usage: Usage): void }
 }
 export interface Stream {
     next(): Promise<Frame | null>
@@ -56,7 +59,7 @@ export type Compaction = {
 }
 export type Fact =
     | Compaction
-    | { type: "state", state: State, code?: string }
+    | { type: "state", state: State, code?: string, suspended?: true }
     | { type: "message", message: Message }
     | { type: "request", model: string, estimatedInput: number, maxTokens: number }
     | { type: "text", delta: string }
@@ -64,7 +67,7 @@ export type Fact =
     | { type: "provider", failure: Failure }
     | { type: "metadata", data: Extract<Frame, {kind:"metadata"}> }
     | { type: "operation", operationId: string, callId: string, name: string, phase: Phase,
-        reason?: string, uncertain?: boolean, path?: string, bytes?: number, expiresAt?: number }
+        reason?: string, uncertain?: boolean, path?: string, paths?: string[], bytes?: number, expiresAt?: number }
 export type SessionEvent = Fact & {
     version: 1, sessionId: string, turn: number, attempt: number, sequence: number, at: number
 }

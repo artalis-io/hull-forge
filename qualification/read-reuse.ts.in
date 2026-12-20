@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Offline measurement on locally exported request boundaries and complete messages only.
+import { app } from "hull:app";
+import { fs } from "hull:fs";
+import { encoding } from "hull:encoding";
+import { prepare } from "./lib/project/prepare.ts";
+import { reuseReads } from "./lib/project/reuse.ts";
+import { chatBody } from "./lib/providers/gateway.ts";
+import type { Message, SessionEvent } from "./lib/protocol/types.ts";
+import { check } from "./lib/protocol/types.ts";
+
+app.manifest({ modules: ["hull/fs@1", "hull/encoding@1"], fs: {read:["events.json"]} });
+
+function size(messages: Message[]) {
+    const body = chatBody({ messages, tools: [], model: "offline", maxTokens: 1 });
+    return encoding.utf8.encode(JSON.stringify(body.messages)).length;
+}
+
+app.main(ctx => {
+    const sessions: {input: Record<string, unknown>, events: SessionEvent[]}[] = JSON.parse(encoding.utf8.decode(fs.read("events.json"))!);
+    for (const { input, events } of sessions) {
+        const { context } = prepare(input, ["lib/project/lines.ts","lib/project/tools.ts"]);
+        const history: Message[] = [];
+        let requests = 0, before = 0, after = 0, references = 0, toolOnly = 0;
+        for (const event of events) {
+            check(event.type !== "compaction", "requires_compaction_reconstruction");
+            if (event.type === "message") history.push(event.message);
+            if (event.type !== "request") continue;
+            const projected = reuseReads(history, context.messages);
+            toolOnly += size(reuseReads(history));
+            requests++;
+            before += size(history);
+            after += size(projected);
+            references += projected.filter((m, i) => m !== history[i]).length;
+        }
+        ctx.stdout.write(JSON.stringify({ requests, before, toolOnly, after, references }) + "\n");
+    }
+    return 0;
+});

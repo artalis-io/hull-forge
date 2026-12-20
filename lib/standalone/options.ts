@@ -3,10 +3,14 @@ import { check } from "../protocol/types.ts";
 
 export const usage = [
     "forge [--model ID] [--include PATH ...] [--allow-write FILE ...] [TASK]",
-    "      [--headless | --line] [--resume ID | --continue] [--review | --export]",
+    "      [--headless | --line] [--reuse-reads] [--resume ID | --continue] [--review | --export]",
     "      [--provider compatible|herding] [--context N] [--output N] [--constraint TEXT ...]",
-    "forge --repair-from ID --headless --include tsconfig.json --allow-write tsconfig.json",
-    "      One repair attempt for a failed checkout check. Review and verify separately.",
+    "forge --locate NAME --include PATH  Search the selected snapshot offline.",
+    "--plan-context shortens automatic context and withdraws stale source.",
+    "--batch-edits enables atomic edit_batch for explicitly writable files.",
+    "forge --experiment B0..B4 --provider herding --headless --context 16384 --output 1536 --include PATH TASK",
+    "forge --repair-from ID [--resume SESSION] --headless --include tsconfig.json --allow-write tsconfig.json",
+    "      One repair attempt for a failed config check. Review and verify separately.",
     "forge --check-provider [--model ID]  Run two synthetic, metered capability probes.",
     "FORGE_HOST=127.0.0.1:PORT (no credential) or an approved HTTPS hostname (key on stdin).",
     "FORGE_MODEL supplies the default deployment. Only selected files may be proposed for editing.",
@@ -16,7 +20,8 @@ export const usage = [
 
 export function options(args: string[], fallback: string) {
     let model = fallback, provider = "compatible", window = 8192, output = 1024;
-    let repairFrom = "";
+    let planner = false, locate = "";
+    let experiment = "", repairFrom = "", reuse = false, batches = false;
     let resume = "", latest = false, prompt = "", headless = false, line = false;
     let probe = false, review = false, exportPatch = false, list = false;
     const roots: string[] = [], writable: string[] = [], constraints: string[] = [];
@@ -27,7 +32,12 @@ export function options(args: string[], fallback: string) {
             return value;
         };
         switch (args[i]) {
+        case "--plan-context": planner = true; break;
+        case "--locate": locate = take(); break;
+        case "--batch-edits": batches = true; break;
+        case "--reuse-reads": reuse = true; break;
         case "--repair-from": repairFrom = take(); break;
+        case "--experiment": experiment = take(); break;
         case "--provider": provider = take(); break;
         case "--model": model = take(); break;
         case "--context": window = Number(take()); break;
@@ -59,9 +69,17 @@ export function options(args: string[], fallback: string) {
         && (!headless || ((prompt || repairFrom) && roots.length)) && prompt.length <= 8192, "invalid_arguments");
     check(Number.isSafeInteger(window) && window >= 2048 && window <= 1048576 &&
         Number.isSafeInteger(output) && output >= 128 && output < window && output <= 8192, "invalid_limits");
-    check(!repairFrom || (/^[a-f0-9]{64}$/.test(repairFrom) && !prompt && !resume && !latest &&
+    check(!experiment || (/^B[0-4]$/.test(experiment) && provider === "herding" && headless &&
+        !resume && !latest && window === 16384 && output === 1536), "invalid_experiment");
+    check(!repairFrom || (/^[a-f0-9]{64}$/.test(repairFrom) && !experiment && !prompt && !latest &&
         !line && !constraints.length && headless && roots.length === 1 && roots[0] === "tsconfig.json" &&
         writable.length === 1 && writable[0] === roots[0]), "invalid_repair");
-    return { repairFrom, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    const paired = experiment === "B1" && planner && reuse;
+    check(!reuse || ((!experiment || paired) && !probe && !review && !exportPatch && !list), "invalid_reuse");
+    check(!batches || (writable.length && !experiment && !probe && !review && !exportPatch && !list && !repairFrom), "invalid_batch_mode");
+    check(!planner || ((!experiment || paired) && !probe && !review && !exportPatch && !list && !repairFrom), "invalid_planner");
+    check(!locate || (!planner && !reuse && !batches && !probe && !review && !exportPatch && !list && !line &&
+        !prompt && !headless && !resume && !latest && !constraints.length && !writable.length), "invalid_lookup");
+    return { planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }

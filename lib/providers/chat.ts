@@ -120,6 +120,7 @@ export abstract class ChatCompletions implements Provider {
             this.inspect("discovery", { catalog });
             const model = catalog.models.find(m => m.id === selected);
             if (model) {
+                this.gatewayOptions.meter?.confirmLimits?.(model, catalog.limits);
                 check(!model.hs_route, "route_not_authorized");
                 const served = model.hs_serves ?? model.id;
                 this.gatewayOptions.confirmTarget?.(served);
@@ -141,7 +142,8 @@ export abstract class ChatCompletions implements Provider {
         stop.check();
         const reservation = this.gatewayOptions.meter?.reserve(request);
         if (reservation) request = { ...request, maxTokens: reservation.maxTokens };
-        let settled = false;
+        let finished = false;
+        let reported: Extract<Frame, {kind:"usage"}>["usage"] | undefined;
         const body = JSON.stringify({ ...chatBody(request), response_format: format });
         this.inspect("inference_start", { model: request.model, maxTokens: request.maxTokens });
         let first = true;
@@ -188,16 +190,26 @@ export abstract class ChatCompletions implements Provider {
                         check(!model || !meta.model || model === meta.model, "conflicting_response");
                         if (id === meta.id && model === meta.model) pending.shift();
                         id = meta.id ?? id;
+                        if (!model && meta.model) reservation?.observeModel?.(meta.model);
                         model = meta.model ?? model;
                     }
                 }
                 const frame = pending.shift()!;
-                if (reservation && frame.kind === "usage") {
-                    check(!settled, "duplicate_usage");
-                    reservation.settle(frame.usage);
-                    settled = true;
+                if (reservation) {
+                    if (frame.kind === "finish") {
+                        check(!finished, "duplicate_finish");
+                        finished = true;
+                        reservation.observeFinish?.(frame.reason);
+                    } else if (frame.kind === "usage") {
+                        check(finished && !reported, "invalid_usage_order");
+                        reported = { ...frame.usage };
+                    } else if (frame.kind === "done") {
+                        // Only a terminal stream may release a durable reservation.
+                        check(reported, "usage_missing");
+                        reservation.settle(reported);
+                        reported = undefined;
+                    } else if (frame.kind === "delta") check(!finished, "delta_after_finish");
                 }
-                if (reservation && frame.kind === "done") check(settled, "usage_missing");
                 if (first && frame.kind === "delta" && (frame.text || frame.reasoning || frame.calls?.length)) {
                     first = false;
                     this.inspect("first_delta", { kind: frame.reasoning ? "reasoning" : frame.text ? "text" : "call" });

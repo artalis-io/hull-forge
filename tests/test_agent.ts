@@ -385,3 +385,12 @@ test("denied tool never starts and does not suppress other calls in a batch", as
     test.eq(r.backend.starts.length, 1);
     test.eq(r.provider.requests[1].messages.filter(m => m.role === "tool").map(m => m.content).join(), "unavailable,ok");
 });
+test("malformed call indices do not masquerade as budget exhaustion", async () => {
+    for (const index of [-1, 0.5, 8, 999]) {
+        const s = setup([tools(call("bad", "read", args, index))]);
+        test.eq(await s.run(), "failed");
+        const end = s.journal.history().at(-1);
+        test.ok(end?.type === "state" && end.code === "invalid_call_index");
+        test.eq(s.backend.starts.length, 0);
+    }
+});

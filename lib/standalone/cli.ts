@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { claimRepair } from "../verification/repair.ts";
 import { crypto } from "hull:crypto";
 import { Fault, check } from "../protocol/types.ts";
 import { Stop } from "../protocol/cancel.ts";
@@ -12,11 +11,18 @@ import { interactiveProject } from "../project/interactive.ts";
 import type { StartSession } from "../project/ports.ts";
 import type { LiveTurn } from "../project/interactive.ts";
 import { ProjectStore } from "../project/store.ts";
+import { locate } from "../project/lookup.ts";
 import { Snapshot } from "../project/snapshot.ts";
 import { review } from "../project/review.ts";
 import { gitPatch } from "../project/export.ts";
+import { externalStatus } from "../verification/external.ts";
+import type { Exchange } from "../verification/external.ts";
 import { newTask, updateTask } from "../project/task.ts";
 import { capture } from "./workspace.ts";
+import type { Evidence } from "../project/evidence.ts";
+import { verificationStatus } from "../verification/status.ts";
+import { claimRepair } from "../verification/repair.ts";
+import { experiment } from "./experiment.ts";
 import { RunUsage } from "./usage.ts";
 import { options, usage } from "./options.ts";
 
@@ -35,6 +41,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const { model, provider, writable, headless } = opt;
         const { files, baseline } = opt.probe ? { files: [], baseline: "" } : capture(opt.roots, writable);
         const paths = files.map(f => f.path);
+        if (opt.locate) { output({ baseline, ...locate(new Snapshot(files), opt.locate) }); return 0; }
         if (opt.list) { output({ baseline, paths }); return 0; }
         const host = ctx.env.FORGE_HOST ?? "";
         const local = loopback(host);
@@ -52,8 +59,16 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
             const approved = Snapshot.load(saved.approved);
             const result = review(base, approved);
             if (opt.review) {
-                output({ id, baseline, approved: result, pending: review(approved, Snapshot.load(saved.working)),
-                    task: saved.input.task });
+                const state = saved.events.findLast(e => e.type === "state");
+                const pending = review(approved, Snapshot.load(saved.working));
+                const progress = saved.input.observations as Evidence | undefined;
+                const verification = verificationStatus(sql, id, ctx.env.PWD, baseline, result.digest,
+                    approved.get("tsconfig.json")?.content, !!(saved.undo.length || pending.patch.length));
+                const external = externalStatus(saved.input.external as Exchange | undefined,
+                    { session: id, baseline, overlay: result.digest }, !!(saved.undo.length || pending.patch.length));
+                output({ id, baseline, approved: result, pending, verification, externalReport: external,
+                    progress: progress && { counters: progress.counters, facts: progress.facts },
+                    task: saved.input.task, suspended: state?.suspended === true });
             } else {
                 check(!saved.undo.length && result.patch.length, "approval_required");
                 ctx.stdout.write(gitPatch(files, result.patch, result.digest, paths));
@@ -70,12 +85,13 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         }
         const key = local ? "" : ctx.stdin.readSecret("Provider key> ")?.trim();
         check(local || key, "missing_key");
-        let prompt = opt.repairFrom
+        let prompt = opt.repairFrom && !resume
             ? claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content) : opt.prompt;
         if (!resume && !prompt && !opt.probe) {
             display("Task> ");
             prompt = ctx.stdin.read()?.trim() ?? "";
         }
+        check(!/^\/verify(?:\s|$)/.test(prompt.trim()), "verification_requires_idle_session");
         let task = resume || opt.probe ? undefined : newTask(baseline, prompt);
         for (const note of opt.constraints) task = updateTask(task!, "constraint", note, "");
         const endpoint = (local ? "http://" : "https://") + host;
@@ -84,17 +100,23 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
             const meter = new RunUsage();
             void hull.sleep(60000).then(() => stop.cancel());
             await new Compatible(endpoint, model, opt.window, opt.output, open, { meter }).checkSchema(stop);
-            output({ host, model, toolProbe: "passed", readinessSchema: "passed", usage: meter.report() });
+            output({ host, model, toolProbe: "passed", readinessSchema: "passed", usage: meter.report(), identities: meter.identities });
             return 0;
+        }
+        const campaign = opt.experiment ? experiment(sql, opt.experiment, model) : undefined;
+        if (campaign) {
+            const remaining = campaign.balance().ends - Date.now();
+            check(remaining > 0, "campaign_expired");
+            void hull.sleep(remaining).then(() => stop.cancel());
         }
         const runId = crypto.randomToken(16);
         const segments: { id: string, meter: RunUsage, tools: unknown[], errors: number }[] = [];
         const launcher: StartSession = (input, grants, notify, prior, switched) => {
-            const meter = new RunUsage();
+            const meter = new RunUsage(campaign);
             const open = transport(sql, id, host, key!, model);
             segments.push({ id, meter, tools: [], errors: 0 });
             const start = projectLauncher(host, model, open, {
-                meter, maxOutput: opt.output, taskWindow: opt.window,
+                meter, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
                 provider: provider === "compatible" ? confirmTarget => new Compatible(endpoint, model,
                     opt.window, opt.output, open, { confirmTarget, meter }) : undefined
             });
@@ -104,7 +126,9 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const outcome = await interactiveProject(launcher, model, {
             files, prompt, task, context: { auto: 3, mapTokens: 256, tokens: Math.min(2048, Math.floor(opt.window / 4)) }
         }, writable, stop, {
-            tasks: true, selectedPaths: paths, continuation: prompt, live: headless || opt.line ? undefined : live,
+            tasks: true, selectedPaths: paths, continuation: opt.repairFrom && resume
+                ? saved => claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content, saved)
+                : prompt, live: headless || opt.line ? undefined : live,
             selected(session) { id = session; answer = ""; error = ""; },
             read() {
                 if (headless) return null;
@@ -127,8 +151,14 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const proposal = code ? undefined : outcome.proposal;
         const { tools, errors: toolErrors, meter } = segments[segments.length - 1];
         const receipt = { version: 1, id, runId,
-            segments: segments.map(s => ({ id: s.id, usage: s.meter.report(), tools: s.tools, toolErrors: s.errors })), baseline, provider, host, model, elapsedMs: Date.now() - started,
+            progress: outcome.progress, reuseReads: opt.reuse, planContext: opt.planner,
             repairFrom: opt.repairFrom || undefined,
+            experiment: campaign && { ...campaign.limits, trace: campaign.trace, remaining: campaign.balance() },
+            segments: segments.map(s => ({ id: s.id, usage: s.meter.report(), identities: s.meter.identities,
+                tools: s.tools, toolErrors: s.errors })),
+            baseline, provider, host, model, elapsedMs: Date.now() - started,
+            taskOutcome: code === 130 ? "cancelled" : outcome.suspended ? "suspended_budget" :
+                code ? "failed" : outcome.pending ? "awaiting_approval" : "unverified",
             exit: code, error: error || undefined, status: code === 130 ? "cancelled" : code ? "failed" :
                 toolErrors ? "completed_with_tool_errors" : "completed", toolErrors,
             usage: meter.report(), verification: "not_run", applied: false, approvedDigest: outcome.result.digest,

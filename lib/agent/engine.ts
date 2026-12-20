@@ -30,6 +30,9 @@ export class Queues {
 }
 
 type Ports = {
+    projectForRequest?: (project: readonly Message[]) => Message[],
+    projectHistory?: (history: Message[], project: readonly Message[]) => Message[],
+    experimentalCalls?: 8 | 16 | 32,
     maxOutput?: number, maxContext?: number, autoCompact?: boolean, maxRetries?: number,
     provider: Provider, dispatch: Dispatch, project?: Message[], task?: () => Message,
     journal: Journal, sleep: (ms: number) => Promise<void>
@@ -54,7 +57,7 @@ export class Agent {
         this.project = JSON.parse(JSON.stringify(ports.project ?? []));
         const prior = recover(ports.journal.history(), ports.journal.summary);
         check(!prior.uncertain.length, "reconciliation_required");
-        check(prior.completed, "incomplete_session");
+        check(prior.completed || prior.suspended, "incomplete_session");
         this.turn = prior.turn;
         this.messageCount = prior.count;
         this.summarized = prior.through > 0;
@@ -73,11 +76,13 @@ export class Agent {
 
     private taskContent?: string;
     private prompt(history: Message[]) {
+        const project = this.ports.projectForRequest?.(this.project) ?? this.project;
+        history = this.ports.projectHistory?.(history, project) ?? history;
         const task = this.ports.task?.();
-        if (!task) return [...this.project, ...history];
+        if (!task) return [...project, ...history];
         if (task.content !== this.taskContent) this.measured = undefined;
         this.taskContent = task.content;
-        return [...this.project, task, ...history];
+        return [...project, task, ...history];
     }
 
     get remainingTurns() { return 16 - this.turn; }
@@ -184,10 +189,10 @@ export class Agent {
             const model = catalog.models.find(m => m.id === modelId);
             check(model, "model_unavailable");
             const tools = model.tools === "yes" ? dispatch.schemas() : [];
-            let remaining = 8, recovered = false;
+            let remaining: number = this.ports.experimentalCalls ?? 8, recovered = false;
             for (let round = 0; ; round++) {
                 stop.check();
-                check(round < 12, "round_limit");
+                check(round < (this.ports.experimentalCalls ? 33 : 12), "round_limit");
                 for (const text of this.queue.drain("steering")) this.append({ role: "user", content: text });
                 if (this.ports.autoCompact) await this.reduce(model, catalog.limits, tools, stop, "threshold");
                 const request = () => {

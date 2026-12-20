@@ -15,7 +15,7 @@ import { freezeConfig } from "./lib/verification/input.ts";
 app.manifest({
     state: { name: "forge-controls" }, databases: { named: { default: "@state/controls.db" } },
     modules: ["hull/db@1", "hull/crypto@1", "hull/encoding@1", "hull/fs@1"],
-    fs: { read: ["tsconfig.json"] }, env: ["PWD"]
+    fs: { read: ["tsconfig.json"] }, env: ["PWD", "FORGE_HOST"]
 });
 
 function refuses(code: string, operation: () => unknown) {
@@ -56,7 +56,7 @@ app.main(ctx => {
     refuses("no_current_failure", () => claimRepair(sql, operation, "session", ctx.env.PWD, baseline, "stale"));
     check(!claim().includes("private-marker"), "diagnostic_disclosure");
     refuses("repair_already_claimed", claim);
-    const origin = JSON.stringify(["forge-v1", ctx.env.PWD, baseline, "compatible", ""]);
+    const origin = JSON.stringify(["forge-v1", ctx.env.PWD, baseline, "compatible", ctx.env.FORGE_HOST ?? ""]);
     const store = new ProjectStore(sql, "control", origin, "fixture");
     const base = new Snapshot(files), working = base.copy();
     const changes = new Changes(base, working);
@@ -78,6 +78,20 @@ app.main(ctx => {
     check(changes.approve([path]).status === "approved", "approval_failed");
     save();
     check(freeze().input === updated && freeze().scope.baseline === baseline, "wrong_overlay");
+    const frozen = freeze();
+    const bound = JSON.stringify({recipe: "strict-noemit-v1", scope: { ...frozen.scope, session: "failed-control" }});
+    const failed = log.plan(bound);
+    log.claim(failed, bound);
+    log.finish(failed, { verdict: "failed" });
+    const checkpoint = store.read();
+    const initiate = (session: string) => claimRepair(sql, failed, session, ctx.env.PWD, baseline,
+        current.input, checkpoint);
+    refuses("no_current_failure", () => initiate("other"));
+    checkpoint.undo.push(checkpoint.working);
+    refuses("pending_edits", () => initiate("failed-control"));
+    checkpoint.undo.pop();
+    check(initiate("failed-control"), "repair_not_claimed");
+    refuses("repair_already_claimed", () => initiate("failed-control"));
     ctx.stdout.write("PASS restart, expiry, stale intent, pending and approved overlays\n");
     return 0;
 });

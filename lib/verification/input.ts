@@ -11,7 +11,7 @@ export function freezeConfig(ctx: Hull.MainContext, sql: Hull.DbConnection, args
     check(ctx.env.PWD?.startsWith("/"), "missing_directory_identity");
     const opt = options(args, ctx.env.FORGE_MODEL ?? "");
     check(!opt.prompt && !opt.latest && !opt.probe && !opt.review && !opt.list && !opt.exportPatch &&
-        !opt.repairFrom && !opt.constraints.length && !opt.writable.length && !opt.line, "invalid_selection");
+        !opt.reuse && !opt.repairFrom && !opt.experiment && !opt.constraints.length && !opt.writable.length && !opt.line, "invalid_selection");
     const path = "tsconfig.json";
     const { files, baseline } = capture(opt.roots.length ? opt.roots : [path], []);
     const base = new Snapshot(files);

@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { crypto } from "hull:crypto";
+import { check, record } from "../protocol/types.ts";
+
+// The operator, not a tool, exchanges these records. Matching proves correlation only.
+type Scope = { session: string, baseline: string, overlay: string }
+type Request = Scope & { version: 1, operation: string, recipe: string }
+export type Exchange = {
+    request: Request
+    report?: { outcome: "reported_pass" | "reported_failure" | "inconclusive", exit: number | null, diagnostic: string }
+}
+
+export function externalStatus(saved: Exchange | undefined, scope: Scope, pending: boolean) {
+    if (!saved) return "none";
+    const r = saved.request;
+    if (pending || scope.session !== r.session || scope.baseline !== r.baseline || scope.overlay !== r.overlay)
+        return "stale";
+    return saved.report?.outcome ?? "awaiting_report";
+}
+
+export function exchange(saved: Exchange | undefined, scope: Scope, pending: boolean, command: string): Exchange {
+    check(!pending, "review_pending_edits");
+    check(scope.session && [scope.baseline, scope.overlay].every(d => /^[a-f0-9]{64}$/.test(d)), "invalid_scope");
+    if (command.startsWith("export ")) {
+        const recipe = command.slice(7);
+        check(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(recipe), "invalid_recipe");
+        return { request: { ...scope, version: 1, operation: crypto.randomToken(16), recipe } };
+    }
+    check(command.startsWith("import ") && command.length <= 8192, "invalid_verification_command");
+    check(saved && externalStatus(saved, scope, pending) === "awaiting_report", "no_open_request");
+    const raw = command.slice(7);
+    let data;
+    try { data = JSON.parse(raw); } catch { check(false, "invalid_report"); }
+    const keys = Object.keys(saved.request) as (keyof Request)[];
+    check(record(data) && Object.keys(data).length === keys.length + 3 &&
+        raw.match(/"(?:[^"\\]|\\.)*"(?:\s*:)?/g)?.filter(t => t.endsWith(":")).length === keys.length + 3 &&
+        keys.every(key => data[key] === saved.request[key]), "report_mismatch");
+    const { exit, diagnostic, result } = data;
+    check(typeof diagnostic === "string" && diagnostic.length <= 2048 &&
+        !/[\x00-\x1f\x7f-\x9f]/.test(diagnostic), "invalid_diagnostic");
+    check((result === "passed" && exit === 0) ||
+        (result === "failed" && typeof exit === "number" && Number.isInteger(exit) && exit > 0 && exit <= 255) ||
+        (result === "interrupted" && exit === null), "invalid_outcome");
+    const outcome = result === "passed" ? "reported_pass" : result === "failed" ? "reported_failure" : "inconclusive";
+    return { request: saved.request, report: { outcome, exit: exit as number | null, diagnostic } };
+}

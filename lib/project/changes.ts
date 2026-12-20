@@ -41,8 +41,10 @@ export class Changes {
         return pending;
     }
 
+    preview() { return review(this.approved, this.working); }
+
     inspect() {
-        const diff = review(this.approved, this.working);
+        const diff = this.preview();
         this.reviewed = diff.patch.length ? diff.digest : undefined;
         return { patch: diff.patch, digest: this.reviewed };
     }

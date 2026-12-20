@@ -4,6 +4,7 @@ import type { Message } from "../protocol/types.ts";
 
 // Only operator commands mutate these facts. Tool and model output remain observations.
 export type TaskState = {
+    steps?: { text: string, done: boolean }[], blocker?: string,
     baseline: string, objective: string, constraints: string[], decisions: string[],
     evidence: { text: string, revision: string }[], obligations: string[]
 }
@@ -14,9 +15,22 @@ export function newTask(baseline: string, objective: string): TaskState {
 }
 
 export function updateTask(t: TaskState, name: string, value: string, revision: string) {
-    check(value.trim() && value.length <= 1024, "invalid_task_note");
+    check(name === "unblock" ? t.blocker && !value : value.trim() && value.length <= 1024, "invalid_task_note");
     const next = { ...t };
     switch (name) {
+    case "plan":
+        next.steps = [...(t.steps ?? []), { text: value, done: false }];
+        break;
+    case "done":
+    case "reopen": {
+        const index = Number(value) - 1;
+        const step = t.steps?.[index];
+        check(/^[1-9]\d*$/.test(value) && step && step.done !== (name === "done"), "invalid_step");
+        next.steps = t.steps!.map((s, i) => i === index ? { ...s, done: name === "done" } : s);
+        break;
+    }
+    case "blocked": next.blocker = value; break;
+    case "unblock": delete next.blocker; break;
     case "objective": next.objective = value; break;
     case "constraint": next.constraints = [...t.constraints, value]; break;
     case "decision": next.decisions = [...t.decisions, value]; break;

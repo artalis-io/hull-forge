@@ -2,7 +2,9 @@
 
 Hull Forge is a standalone coding agent written in Hull TypeScript. It reads selected files from an existing repository, works with a configured model, and proposes edits in a persistent overlay. You can steer a turn, inspect the diff, resume a session and export an approved Git patch. **Forge leaves the checkout and Git index untouched.**
 
-**Status · S1 engineering pilot.** The native executable has been exercised on macOS ARM64. OpenAI-compatible inference has passed protocol checks with a local fixture. Independent live-model acceptance and Linux qualification for this executable remain open. Forge does not yet apply changes, run builds or tests, or repair failures autonomously.
+**Status · S1 engineering pilot.** The native executable has been exercised on macOS ARM64. Qwen3 4B on llama.cpp demonstrated live streaming, tool calls and guided editing. In the [budget trial](docs/evidence/standalone-live-2026-12-20/envelopes.md), Forge independently proposed a correct two-file rename under three profiles. External checks verified those proposals. The historical repair remained unsolved. Linux qualification is open. Forge does not yet apply changes, run builds or tests, or repair failures autonomously.
+
+The [S2 operator guide](docs/standalone-s2.md) covers atomic overlay edits, task plans, opt-in context planning, terminal review, offline symbol lookup and local external verification reports. Imported reports are advisory and require independent verification.
 
 ## Standalone Forge
 
@@ -63,7 +65,7 @@ git apply --check ../forge.patch
 
 Export requires an approved patch with no pending edits. Git checks whether the patch applies. You still need to apply it and independently verify the resulting code.
 
-For automation, `forge --headless --include PATH "TASK"` emits JSON. Inspect the proposal, tool outcomes, usage and verification status. A completed turn can include refused calls. See the [standalone guide](docs/standalone.md) for limits, recovery, cancellation and receipts.
+For automation, `forge --headless --include PATH "TASK"` emits JSON. Inspect the proposal, tool outcomes, usage and verification status. A completed turn can include refused calls. A failed attempt can leave a resumable `suspended_budget` task with pending edits. See the [standalone guide](docs/standalone.md) for limits, recovery, cancellation and receipts.
 
 ## Connect to Herding Sparks
 
@@ -83,6 +85,10 @@ stage=$(mktemp -d)
 HULL_STATE_DIR="$stage" hull stage-forge.ts -d :memory: -- --tests
 hull check "$stage/src"
 ```
+
+The [progress and reuse guide](docs/standalone.md#progress-and-read-reuse) explains the private evidence cache and optional `--reuse-reads` projection. [Offline replay](docs/evidence/standalone-live-2026-12-20/reuse.md) measured history bytes only.
+
+The [live comparison](docs/evidence/standalone-live-2026-12-20/matched.md) records incomplete turns and guided edits separately. The [opt-in macOS host check](docs/host-execution-contract.md) covers two JSON configuration flags. Project builds and tests still require independent execution.
 
 The [qualification record](docs/standalone.md#qualification--macos-arm64) distinguishes fixture results from live inference. Earlier [project trials](docs/project-qualification.md) used Herding Sparks on synthetic edits. Legacy experiments and broader CI still use Python. Those tools are separate from the standalone build, tests and runtime.
 

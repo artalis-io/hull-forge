@@ -46,13 +46,31 @@ Negative controls covered invalid arguments, wrong probe values, schema refusal,
 
 **Independent source review.** The reviewer verified 27 changed files against the frozen manifest (SHA-256 `059417734da07349cc09051420608a1bdf280c41ad86e71c4eba8826a96afd16`). Four findings were corrected and closed by source inspection. Each session switch now acquires its own transport and usage meter. Receipts contain ordered session segments and the top-level usage refers to the last segment. The final proposal comes from the completed session instead of a later database read. Resumed edit grants stay within the selection. Compatible discovery returns fresh model descriptors to keep the tool probe cache stable. Strict type checking, native build and actual source selection passed after correction. The synthetic campaign was paused before these fixes.
 
-**Open gate.** No independent live model or sustained network streaming performance has been qualified. Repeat the two-file assignment with an authorized local model, test steering and cancellation during generation, compare headless and interactive patch results and independently verify the work. No frontier benchmark was run.
+**Live follow-up.** The [independent llama.cpp pilot](evidence/standalone-live-2026-12-20/README.md) demonstrated guided editing. The [matched fleet comparison](evidence/standalone-live-2026-12-20/matched.md) exposed budget failures. The [profile experiment](evidence/standalone-live-2026-12-20/envelopes.md) produced one independently accepted refactor under three profiles. Independent verification is still external for software builds. No frontier benchmark was run.
+
+## Budget suspension
+
+Standalone task receipts distinguish a failed inference attempt from a persisted task. A clean tool-call, output, round or campaign limit at a recoverable boundary yields `taskOutcome: suspended_budget` and a nonzero attempt exit. Inspect the ID with `--review --resume ID` and the same model, host and selection. Partial generations do not become assistant messages. Completed tool observations, the pending overlay, undo history, objective, constraints and obligations remain in the private checkpoint. No execution grant or review approval carries over for a pending diff.
+
+Only a new operator prompt starts another attempt. Supply `--resume ID` and a continuation or use the interactive prompt. Repeat any write grants. The usual 16-turn cap still applies. Cancellation, malformed output, unconfirmed deployment, incomplete tool results and uncertain operations cannot create a budget checkpoint. A session switch or review alone makes no inference request. An experimental profile starts a fresh headless task. Continuing it is outside the matched campaign and requires separate operator authorization.
+
+A complete response with a pending change is `awaiting_approval`. A response without a pending change is `unverified` until an independent oracle evaluates it. Agent receipts alone cannot establish engineering acceptance.
+
+## Progress and read reuse
+
+The local task checkpoint retains a bounded record of distinct successful observations, repeated observations, applied overlay mutations, operator-resolved obligations and reassessment notices. `/task` and the run receipt show counters. `--review --resume ID` includes the saved counters and recent fact digests alongside separately scoped verification outcomes. Only an authorized verifier can supply test results. A model's claims, time spent and reasoning tokens never count as verification.
+
+- A fresh observation is a new query/result digest within the last 512 distinct observations. Novel text does not establish relevance. New diagnostic evidence counts even when no file changes. Three consecutive repeated observations produce an advisory strategy review at the turn boundary. This heuristic does not interrupt work, automatically request more inference or change the default turn budgets.
+- After tool authorization, an exact read may reuse its private result. Cache keys cover path, normalized range, file revision and file bytes. A maximum of 32 entries point to content-addressed blobs. Edits invalidate stale entries. Restore and resume check the current revision, and restored blobs must match their digests. As with other checkpoints, the session database must be trusted. Blobs and progress metadata are excluded from task prompts. Normal tool responses still contain the requested evidence.
+- `--reuse-reads` is an explicit per-invocation experiment. When an earlier matching read remains in the same prompt, Forge can point to that call. When the exact requested lines and revision already occur in a trusted project file message, it can return the path, first line, count, revision and any next offset. Only smaller replacements are used. Failed reads, other tool outputs, original history and compaction inputs stay intact. The model still receives the evidence. No provider prefix-cache support or savings are assumed.
+
+See the [offline measurement and capability check](evidence/standalone-live-2026-12-20/reuse.md). Reasoning controls remain disabled until a provider explicitly advertises an understood contract and a separate experiment is authorized.
 
 ## Platform findings
 
 Reviewed Hull v0.30.3 and local revision `e102c1e85129881af5a10fc2ceaf8b8d189defb8`. [Pinned source references](standalone-harness-plan.md#hull-feasibility) describe the interfaces. Native checkout reads work. Atomic replacement lacks a version condition and cannot guarantee multi-file atomicity. S2 needs a conflict contract, a per-path journal, post-write reconciliation and guarded undo before checkout application.
 
-The command broker starts children in / and restricts descendant processes on Linux and macOS. A declared single-process stdin checker is plausible. General builds remain unqualified. Preserve the hardened profile. A separate development backend should accept only an approved recipe, workspace directory, exact materialized overlay revision, environment and limits. Bind cancellation to the entire process tree. Return bounded output, truncation, timeout, signal, exit status, revision and verification scope. Label every such result **host execution without VM isolation**. This is a feasibility finding only.
+The command broker starts children in / and restricts descendant processes on Linux and macOS. The [opt-in native host checker](host-execution-contract.md) uses stdin for a narrow JSON configuration check. It runs **on the developer host without VM isolation**. General builds remain blocked pending the [Hull development execution contract](hull-development-execution.md).
 
 ## Evaluation plan
 

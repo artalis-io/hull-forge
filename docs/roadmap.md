@@ -4,12 +4,22 @@
 
 | Milestone | Gate |
 |---|---|
-| S1 · Standalone | Single native CLI, overlay, persistent task state and reviewed multi-file export with an independent local model. Protocol trial passed. Real-model gate open. |
+| S1 · Standalone | Single native CLI, overlay, persistent task state and reviewed multi-file export with an independent local model. [Live pilot](evidence/standalone-live-2026-12-20/README.md) demonstrated guided editing. [One autonomous refactor](evidence/standalone-live-2026-12-20/envelopes.md) passed external checks. Historical repair remains open. |
 | S1 parallel | [Filesystem and host execution findings](standalone.md#platform-findings). No runtime change. |
-| S2 | Controlled checkout application, conflicts, partial application and recovery |
+| S2.1 · Active | Deterministic edits. A batch changes every intended overlay file or leaves all revisions unchanged. |
+| S2.2 · Active | Persistent engineering tasks. Resume after compaction and interruption with constraints, evidence, decisions, blockers and open obligations intact. |
+| S2.3 · Active | Context planner. Demonstrate token savings with unchanged acceptance and correct invalidation on matched live tasks. Keep reuse opt-in. |
+| S2.4 · Active | Terminal experience. Make progress, steering, diffs, approval and recovery usable in daily sessions. |
+| S2.5 · Active | External verification. Bind independent diagnostics to an approved revision and demonstrate a repair followed by a fresh external check. |
+| S2.6 · Active | Repository intelligence and instructions. Measure navigation and instruction fidelity on Forge, Hull and Keel. |
+| Checkout application · deferred | Conflict detection, partial application and recovery require a separate filesystem contract. |
 | S3 · Daily engineering | Authorized host build, test, diagnosis and repair |
 | S4 · Context engineering | Demonstrate better acceptance or lower cost on paired assignments |
 | S5 | Additional providers, extensions, parallel work and routing |
+
+[Offline navigation checks](standalone-s2.md#offline-navigation-checks) cover three pinned repository samples. Live context savings, instruction adherence and daily terminal usability remain open.
+
+[S2 operator guide](standalone-s2.md) describes the initial slices. Keep checkout writes and host execution outside S2. Run the historical repair only with fresh authorization, fixed budgets and independent grading. Compare accepted tasks, interventions, usage and elapsed time. The B1 allowance was the smallest successful one on the refactor. B3 used the fewest measured tokens.
 
 See the [original assessment](standalone-harness-plan.md) for the pre-S1 baseline.
 
