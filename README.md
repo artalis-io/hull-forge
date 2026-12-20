@@ -11,10 +11,11 @@ The default `app` is a small offline demonstration with one approved fixture rea
 | `forge-hs-project-session` | Same command | Search, resume, branch and compact saved project sessions |
 | `forge-hs-project-tui` | `sh qualification/terminal.sh` | [Steer a running turn](docs/project-pilot.md#terminal-steering) in a saved session with Hull's optional TUI feature |
 | `forge-mcp` | `sh qualification/mcp.sh` | Answer read-only MCP queries about selected Hull facts, symbols and proposed changes |
+| `forge-delegate` | `sh qualification/delegate.sh` | Run one scoped worker with a deadline, request limit and token budget |
 
 ## Supervise a project
 
-Follow the [Forge MCP setup](docs/supervision.md) to prepare a private capture and connect a client over stdio. The server answers locally with bounded summaries. The [supervision roadmap](docs/roadmap.md#development-supervision-workstream) covers delegation, model routing and isolated verification.
+Follow the [Forge MCP setup](docs/supervision.md) to prepare a private capture and connect a client over stdio. The server answers locally with bounded summaries. Use [budgeted delegation](docs/delegation.md) to submit a scoped task and retrieve its proposal separately. The [supervision roadmap](docs/roadmap.md#development-supervision-workstream) covers model routing and isolated verification.
 
 ## Try it offline
 
@@ -100,6 +101,7 @@ sh qualification/project.sh
 sh qualification/hs-project.sh
 sh qualification/import.sh
 sh qualification/mcp.sh
+sh qualification/delegate.sh
 python3 qualification/architecture.py
 ```
 

@@ -33,6 +33,10 @@ export type Frame =
     | { kind: "usage", usage: Usage }
     | { kind: "finish", reason: string }
     | { kind: "done" } | Failure
+// Reserve before opening any inference stream, including provider probes.
+export interface InferenceMeter {
+    reserve(request: Request): { maxTokens: number, settle(usage: Usage): void }
+}
 export interface Stream {
     next(): Promise<Frame | null>
     close(): void

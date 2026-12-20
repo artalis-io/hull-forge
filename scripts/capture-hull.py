@@ -24,6 +24,11 @@ def agent(*args):
     if len(run.stdout) > 262144:
         raise ValueError("Hull output too large")
     data = json.loads(run.stdout)
+    if args[0] == "validate" and isinstance(data, dict):
+        error = data.get("error", "")
+        if ("unsupported file extension" in error or "needs the JavaScript frontend" in error
+                or "could not load module" in error):
+            return {"ok": None, "findings": [], "error": error}
     if not isinstance(data, dict) or (run.returncode and not (args[0] == "validate" and data.get("ok") is False)):
         raise ValueError("Hull capture failed for " + args[0])
     return data
@@ -66,10 +71,10 @@ def collect(args, files):
         by_path = {f["path"]: f["content"] for f in files}
         for path in dict.fromkeys(args.validate):
             file = Path(path)
-            if (path not in by_path or file.suffix not in (".js", ".lua") or file.is_absolute()
+            if (path not in by_path or file.suffix not in (".js", ".lua", ".ts", ".mts") or file.is_absolute()
                     or ".." in file.parts or file.resolve() != Path.cwd() / file or not file.is_file()
                     or file.stat().st_size > 32768 or file.read_bytes() != by_path[path].encode()):
-                raise ValueError("validation requires a matching imported JS or Lua file")
+                raise ValueError("validation requires a matching imported JS, TS, MTS or Lua file")
             result = agent("validate", "./" + path)
             facts["validation"].append({"path": path, "ok": result["ok"],
                                         "findings": len(result["findings"]), "error": result.get("error", "")[:512]})

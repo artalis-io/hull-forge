@@ -3,7 +3,7 @@ import { httpClient } from "hull:http-client";
 import type { HttpStream, HttpStreamOptions } from "hull:http-client";
 import { sseClient } from "hull:sse-client";
 import { Fault, check, record } from "../protocol/types.ts";
-import type { Catalog, Frame, Model, Provider, Request, Stream, Failure } from "../protocol/types.ts";
+import type { Catalog, Frame, Model, Provider, Request, Stream, Failure, InferenceMeter } from "../protocol/types.ts";
 import { waiting } from "../protocol/cancel.ts";
 import type { Cancellation } from "../protocol/cancel.ts";
 import { collect } from "./response.ts";
@@ -11,7 +11,7 @@ import { budget } from "../context/budget.ts";
 import { admission, chatBody, decode } from "./gateway.ts";
 
 export type Open = (method: string, url: string, options: HttpStreamOptions) => Promise<HttpStream>;
-type GatewayOptions = { maxOutput?: number, maxContext?: number, confirmTarget?: (served: string) => void }
+type GatewayOptions = { meter?: InferenceMeter, maxOutput?: number, maxContext?: number, confirmTarget?: (served: string) => void }
 type Inspect = (event: string, fields: Record<string, unknown>) => void;
 export class GatewayError extends Fault {
     readonly failure: Failure;
@@ -171,6 +171,10 @@ export class HerdingSparks implements Provider {
     }
 
     stream(request: Request, stop: Cancellation): Stream {
+        stop.check();
+        const reservation = this.gatewayOptions.meter?.reserve(request);
+        if (reservation) request = { ...request, maxTokens: reservation.maxTokens };
+        let settled = false;
         const body = JSON.stringify(chatBody(request));
         this.inspect("inference_start", { model: request.model, maxTokens: request.maxTokens });
         let first = true;
@@ -221,6 +225,12 @@ export class HerdingSparks implements Provider {
                     }
                 }
                 const frame = pending.shift()!;
+                if (reservation && frame.kind === "usage") {
+                    check(!settled, "duplicate_usage");
+                    reservation.settle(frame.usage);
+                    settled = true;
+                }
+                if (reservation && frame.kind === "done") check(settled, "usage_missing");
                 if (first && frame.kind === "delta" && (frame.text || frame.reasoning || frame.calls?.length)) {
                     first = false;
                     this.inspect("first_delta", { kind: frame.reasoning ? "reasoning" : frame.text ? "text" : "call" });
