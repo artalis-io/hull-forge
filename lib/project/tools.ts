@@ -109,19 +109,29 @@ function mutate(snapshot: Snapshot, p: Plan) {
     return result;
 }
 
+function batch(snapshot: Snapshot, edits: Plan[]) {
+    const staged = snapshot.copy();
+    for (const edit of edits) mutate(staged, edit);
+    const result = output({ updated: edits.map(({ path }) => ({ path, revision: staged.get(path)!.revision })) });
+    // One synchronous publication after every match, size check and result encoding succeeds.
+    snapshot.restore(staged);
+    return result;
+}
+
 type Reviewer = {
     paths: readonly string[]
     run(file: { path: string, revision: number, content: string }, id: string, stop: Cancellation): Promise<Outcome>
 }
 
-export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewer?: Reviewer) {
+export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewer?: Reviewer,
+    observations?: { run(plan: Plan, execute: () => Outcome): Outcome }, batches = false, readLines?: number) {
     check(writable.every(validPath), "invalid_write_path");
     const allowed = new Set(writable);
     const used = new Set<string>();
     const reviewPaths = new Set(reviewer?.paths);
     const delegated = new Set<string>();
     if (reviewer) check(reviewPaths.size && Array.from(reviewPaths).every(path => snapshot.get(path)), "invalid_review_path");
-    const active = projectTools(allowed.size > 0, reviewPaths);
+    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines);
     return new ToolDispatcher<Plan>({
         id: "snapshot",
         async run(p, id, stop): Promise<Outcome> {
@@ -131,7 +141,11 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
                     check(reviewer && file && reviewPaths.has(p.path), "invalid_review_path");
                     return await reviewer.run({ ...file }, id, stop);
                 }
-                return p.kind === "edit" || p.kind === "write" ? mutate(snapshot, p) : query(snapshot, p);
+                // Validate continuation against the live overlay before consulting cached pages.
+                if (p.kind === "read" && p.revision !== undefined)
+                    check(snapshot.get(p.path)?.revision === p.revision, "stale_revision");
+                const execute = () => p.edits ? batch(snapshot, p.edits) : p.kind === "edit" || p.kind === "write" ? mutate(snapshot, p) : query(snapshot, p);
+                return observations ? observations.run(p, execute) : execute();
             } catch (e) {
                 if (e instanceof Fault) return { ok: false, code: e.message };
                 throw e;
@@ -139,6 +153,7 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
         }
     }, {
         async authorize(p) {
+            if (p.edits?.some(edit => !allowed.has(edit.path))) return "deny";
             if ((p.kind === "edit" || p.kind === "write") && !allowed.has(p.path)) return "deny";
             const delegation = p.kind === "delegate_review";
             if (delegation && !reviewPaths.has(p.path)) return "deny";

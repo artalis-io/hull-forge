@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { codingTools } from "../lib/project/tools.ts";
+import { Snapshot } from "../lib/project/snapshot.ts";
+import { Stop } from "../lib/protocol/cancel.ts";
+import { newTask, updateTask, taskMessage } from "../lib/project/task.ts";
+import { exchange, externalStatus } from "../lib/verification/external.ts";
+import { options } from "../lib/standalone/options.ts";
+
+function rejects(fn: () => unknown) {
+    let refused = false;
+    try { fn(); } catch { refused = true; }
+    test.ok(refused);
+}
+
+test("edit_batch checks every grant and revision before publishing either file", async () => {
+    const s = new Snapshot(["a", "b"].map(path => ({ path, content: "x\r\nyy" })));
+    const before = JSON.stringify(s.serialize());
+    const edit = (path: string) => ({ path, revision: 1, oldText: "x", newText: "z" });
+    const a = edit("a"), b = edit("b");
+    async function run(edits: unknown[], paths = ["a","b"], enabled = true) {
+        const tools = codingTools(s, paths, undefined, undefined, enabled);
+        const ctx = { sessionId: "test", stop: new Stop(), emit() {} };
+        const call = { id: "batch", name: "edit_batch", arguments: JSON.stringify({ edits }) };
+        return (await tools.dispatch(ctx, [call], "m"))[0].result;
+    }
+    test.eq((await run([a,b], ["a","b"], false)).content, "unavailable");
+    test.eq((await run([a,b], ["a"])).content, "deny");
+    test.eq((await run([a,a])).content, "invalid_arguments");
+    test.eq((await run([a,{ ...b, revision: 2 }])).content, "stale_revision");
+    test.eq((await run([a,{ ...b, oldText: "y" }])).content, "ambiguous_match");
+    test.eq((await run([a,{ ...b, newText: "x".repeat(32768) }])).content, "snapshot_limit");
+    test.eq(JSON.stringify(s.serialize()), before);
+    test.ok(!(await run([a,b])).error);
+    for (const path of s.paths()) {
+        test.eq(s.get(path)?.revision, 2);
+        test.eq(s.get(path)?.content, "z\r\nyy");
+    }
+    rejects(() => options(["--batch-edits"], "fixture"));
+    test.ok(options(["--batch-edits","--allow-write","a"], "fixture").batches);
+});
+
+test("task steps remain separate from obligations and revision-scoped evidence", () => {
+    let task = newTask("a".repeat(64), "fix it");
+    for (const [field, value] of [["plan","inspect"],["done","1"],["blocked","need tests"],
+        ["constraint","keep ABI"],["obligation","verify"],["evidence","old result"]])
+        task = updateTask(task, field, value, "old");
+    const text = taskMessage(JSON.parse(JSON.stringify(task)), "new", 4096).content;
+    for (const part of ["inspect","need tests","keep ABI","verify"]) test.ok(text.includes(part));
+    test.ok(!text.includes("old result"));
+    rejects(() => updateTask(task, "done", "1", ""));
+    rejects(() => updateTask(task, "reopen", "0", ""));
+    task = updateTask(task, "reopen", "1", "");
+    task = updateTask(task, "unblock", "", "");
+    test.ok(!task.blocker && !task.steps![0].done && task.obligations.length === 1);
+});
+
+test("external verification correlates one untrusted report and never establishes acceptance", () => {
+    const scope = { session: "s", baseline: "a".repeat(64), overlay: "b".repeat(64) };
+    const open = exchange(undefined, scope, false, "export suite");
+    const report = { ...open.request, exit: 0, result: "passed", diagnostic: "" };
+    const cmd = "import " + JSON.stringify(report);
+    rejects(() => exchange(open, scope, true, cmd));
+    for (const key of ["session","baseline","overlay","recipe","operation","version","exit","result","extra"])
+        rejects(() => exchange(open, scope, false, "import " + JSON.stringify({ ...report, [key]: "other" })));
+    const saved = exchange(open, scope, false, cmd);
+    test.eq(externalStatus(saved, scope, false), "reported_pass");
+    rejects(() => exchange(saved, scope, false, cmd));
+    for (const key of ["session","baseline","overlay"]) {
+        const stale = { ...scope, [key]: "c".repeat(64) };
+        test.eq(externalStatus(saved, stale, false), "stale");
+        rejects(() => exchange(open, stale, false, cmd));
+    }
+    test.eq(exchange(open, scope, false, "import " + JSON.stringify({ ...report,
+        result: "interrupted", exit: null })).report?.outcome, "inconclusive");
+});

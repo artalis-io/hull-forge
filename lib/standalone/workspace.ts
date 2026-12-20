@@ -3,7 +3,7 @@ import { fs } from "hull:fs";
 import { encoding } from "hull:encoding";
 import { crypto } from "hull:crypto";
 import { check } from "../protocol/types.ts";
-import { validPath } from "../project/snapshot.ts";
+import { validPath, fileLimit, snapshotLimits } from "../project/snapshot.ts";
 
 const source = /\.(?:[cm]?[jt]sx?|lua|[ch]|cpp|hpp|cc|go|rs|lean|md|txt|py|sh|toml|css|html|java|swift)$/i;
 const excluded = new Set(["node_modules", "vendor", "target", "dist", "build", "__pycache__"]);
@@ -31,7 +31,8 @@ export function capture(roots: string[], writable: string[]) {
         }
         check(info.type === "file", "not_regular");
         if (entries.has(path)) return;
-        check(entries.size < 256 && info.size <= 32768 && total + info.size <= 262144, "narrow_selection");
+        check(entries.size < snapshotLimits.files && info.size <= fileLimit(path) &&
+            total + info.size <= snapshotLimits.bytes, "narrow_selection");
         const bytes = fs.read(path);
         const text = encoding.utf8.decode(bytes);
         check(text !== null && !text.includes("\0") && bytes.byteLength === info.size, "invalid_text");

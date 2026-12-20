@@ -68,3 +68,39 @@ test("plain text is never a successful structured response", async () => {
     try { await provider.checkSchema(new Stop()); } catch (e) { refused = (e as Error).message === "schema_unverified"; }
     test.ok(refused);
 });
+
+test("repeated discovery of an unchanged compatible catalog qualifies exactly once", async () => {
+    const meter = new RunUsage(), stop = new Stop();
+    const provider = new Compatible(origin, request.model, 8192, 512,
+        async () => stream(true), { meter });
+    const first = await provider.discover(stop, request.model);
+    const second = await provider.discover(stop, request.model);
+    const third = await provider.discover(stop, request.model);
+    test.eq(meter.report().requests, 1);
+    test.eq(first.models[0].tools, "yes");
+    test.eq(second.models[0].tools, "yes");
+    test.eq(third.models[0].tools, "yes");
+    test.eq(third.models[0].id, request.model);
+    test.eq(third.models[0].context_length, 8192);
+});
+
+test("meter retains its reservation on missing or inconsistent terminal framing", async () => {
+    const finish = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n';
+    const report = "data: " + JSON.stringify({ choices: [], usage }) + "\n\n";
+    const done = "data: [DONE]\n\n";
+    const delta = 'data: {"choices":[{"delta":{"content":"late"}}]}\n\n';
+    for (let body of [finish + report, finish + report + report + done,
+        report + finish + done, finish + report + delta + done, finish + done]) {
+        const meter = new RunUsage(), stop = new Stop();
+        const provider = new Compatible(origin, request.model, 8192, 512, async () => ({
+            status: 200, headers: { "content-type": "text/event-stream" },
+            async readText() { const data = body; body = ""; return data || null; }, close() {}
+        } as unknown as HttpStream), { meter });
+        let refused = false;
+        try { refused = "failure" in await collect(provider.stream(request, stop), stop, () => {}, 1, 512); }
+        catch { refused = true; }
+        test.ok(refused);
+        test.eq(meter.report().requests, 1);
+        test.eq(meter.report().unreported, 1);
+    }
+});

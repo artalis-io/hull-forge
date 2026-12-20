@@ -33,7 +33,7 @@ type Authorizer<P> = {
         stop: Cancellation): Promise<string | Grant>
 }
 
-export class ToolDispatcher<P extends { path: string }> implements Dispatch {
+export class ToolDispatcher<P extends { path: string, paths?: string[] }> implements Dispatch {
     private tools = new Map<string, Tool<P>>();
     private backend: Runner<P>;
     private policy: Authorizer<P>;
@@ -76,11 +76,12 @@ export class ToolDispatcher<P extends { path: string }> implements Dispatch {
             if (!tool) return deny("unavailable");
             const plan = tool.plan(call.arguments);
             if (!plan) return deny("invalid_arguments");
-            log("approval_requested", { path: plan.path });
+            const scope = plan.paths ? { paths: plan.paths.slice() } : { path: plan.path };
+            log("approval_requested", scope);
             const grant = await this.policy.authorize({ ...plan, operationId,
                 sessionId: ctx.sessionId, turn: ctx.turn, backend: this.backend.id }, stop);
             if (typeof grant === "string") return deny(grant);
-            log("authorized", { expiresAt: grant.expiresAt, path: plan.path });
+            log("authorized", { expiresAt: grant.expiresAt, ...scope });
             const reason = grant.consume();
             if (reason) return deny(reason);
             log("started");

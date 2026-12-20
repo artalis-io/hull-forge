@@ -54,7 +54,11 @@ export function decode(data: string): Frame[] {
         const { prompt_tokens, completion_tokens, total_tokens } = doc.usage;
         for (const n of [prompt_tokens, completion_tokens, total_tokens])
             check(n === undefined || (typeof n === "number" && Number.isSafeInteger(n) && n >= 0));
-        frames.push({ kind: "usage", usage: { prompt_tokens, completion_tokens, total_tokens } as
+        const details = doc.usage.completion_tokens_details;
+        const reasoning = record(details) ? details.reasoning_tokens : undefined;
+        const extra = typeof reasoning === "number" && Number.isSafeInteger(reasoning) && reasoning >= 0 &&
+            typeof completion_tokens === "number" && reasoning <= completion_tokens ? { reasoning_tokens: reasoning } : {};
+        frames.push({ kind: "usage", usage: { prompt_tokens, completion_tokens, total_tokens, ...extra } as
             Extract<Frame, {kind:"usage"}>["usage"] });
     }
     check(doc.choices.length || doc.usage != null);

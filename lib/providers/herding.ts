@@ -13,6 +13,21 @@ function tokenLimit(n: unknown) {
     return n;
 }
 
+// Presence is discovery evidence only. Never copy arbitrary provider metadata into requests.
+function reasoningFields(model: Record<string, unknown>) {
+    const found = new Set<string>();
+    for (const field of ["reasoning", "reasoning_effort", "reasoning_budget", "reasoning_budget_tokens",
+        "max_reasoning_tokens", "thinking", "thinking_budget", "enable_thinking", "supports_reasoning"]) {
+        if (Object.hasOwn(model, field)) found.add(field);
+        for (const group of ["capabilities", "supported_parameters", "parameters", "features"]) {
+            const values = model[group];
+            if (record(values) && Object.hasOwn(values, field) || Array.isArray(values) && values.includes(field))
+                found.add(group + "." + field);
+        }
+    }
+    return [...found];
+}
+
 export function catalogFrom(list: unknown, key: unknown): Catalog {
     check(record(list) && Array.isArray(list.data) && record(key) && record(key.limits), "invalid_catalog");
     const l = key.limits;
@@ -24,7 +39,7 @@ export function catalogFrom(list: unknown, key: unknown): Catalog {
         check(m.hs_serves === undefined || (typeof m.hs_serves === "string" &&
             /^[\w./:@-]{1,160}$/.test(m.hs_serves)), "invalid_model");
         check(m.hs_route === undefined || m.hs_route === "auto" || m.hs_route === "cloud", "invalid_route");
-        return { id: m.id, tools: "unknown", context_length: tokenLimit(m.context_length),
+        return { id: m.id, tools: "unknown", reasoningFields: reasoningFields(m), context_length: tokenLimit(m.context_length),
             max_model_len: tokenLimit(m.max_model_len), model_context: tokenLimit(m.model_context),
             max_prompt_tokens: tokenLimit(m.max_prompt_tokens), max_completion_tokens: tokenLimit(m.max_completion_tokens),
             hs_route: m.hs_route, hs_serves: typeof m.hs_serves === "string" ? m.hs_serves : undefined };

@@ -2,6 +2,13 @@
 import { encoding } from "hull:encoding";
 import { check, record } from "../protocol/types.ts";
 
+export const snapshotLimits = Object.freeze({ files: 256, bytes: 262144, source: 32768, guidance: 65536 });
+export const guidanceNames = Object.freeze(["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD", "AGENT.md"]);
+
+export function fileLimit(path: string) {
+    return guidanceNames.includes(path.slice(path.lastIndexOf("/") + 1)) ? snapshotLimits.guidance : snapshotLimits.source;
+}
+
 export function bytes(s: string) { return encoding.utf8.encode(s).length; }
 export function validPath(path: string) {
     return typeof path === "string" && path.length <= 256 && !/[\\\x00-\x1f\x7f:]/.test(path)
@@ -17,7 +24,7 @@ export class Snapshot {
     private revisions = new Map<string, number>();
 
     constructor(files: unknown) {
-        check(Array.isArray(files) && files.length <= 256, "invalid_snapshot");
+        check(Array.isArray(files) && files.length <= snapshotLimits.files, "invalid_snapshot");
         for (const f of files) {
             check(record(f) && typeof f.path === "string" && typeof f.content === "string"
                 && !this.files.has(f.path), "invalid_file");
@@ -85,12 +92,12 @@ export class Snapshot {
         const old = this.get(path);
         check((old?.revision ?? 0) === expected, "stale_revision");
         if (!old) {
-            check(this.files.size < 256, "file_limit");
+            check(this.files.size < snapshotLimits.files, "file_limit");
             check(!this.paths().some(p => p.startsWith(path + "/") || path.startsWith(p + "/")), "path_conflict");
         }
         const length = bytes(content);
         const size = this.size + length - bytes(old?.content ?? "");
-        check(length <= 32768 && size <= 262144, "snapshot_limit");
+        check(length <= fileLimit(path) && size <= snapshotLimits.bytes, "snapshot_limit");
         const revision = this.nextRevision(path);
         this.revisions.set(path, revision);
         this.files.set(path, Object.freeze({ path, content, revision }));

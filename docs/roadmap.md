@@ -2,14 +2,41 @@
 
 **Standalone track active.** The owner approved [S1](standalone.md) including persistent task state, compatible inference and feasibility review. The [enterprise checkpoint](resumption.md) at `f32743d` remains paused. No native broker integration, frontier benchmark, publication or automatic review delegation.
 
+## Standalone hardening
+
+H1–H4 are active in Forge. [Initial hardening results](standalone-hardening.md) include native navigation checks and measured read-page costs. Keep execution budgets unchanged, planning and reuse opt-in and live optimization campaigns deferred. [S2 review](evidence/standalone-live-2026-12-20/s2-review.md) and [matched results](evidence/standalone-live-2026-12-20/s2-matched.md) are the baseline. Hull development execution remains the upstream dependency for the autonomous repair trial.
+
+| Priority | Workstream | Acceptance gate |
+|---|---|---|
+| P0 | H1 · Architecture | Audit dependencies, remove duplicated limits and isolate navigation from inference and storage. |
+| P0 | H2 · Large instructions | Resolve scoped guidance, inspect sections, preserve mandatory text and refuse insufficient budgets explicitly. |
+| P0 | H3 · Repository intelligence | Qualify definitions, references, caller hints, dependencies and impact against pinned TypeScript, JavaScript and C samples. |
+| P0 | H4 · Tool-result economics | Bound retrieval, preserve revision and continuation semantics and measure bytes on identical reads. |
+| P1 | H5 · Terminal | Qualify keyboard navigation, review, recovery, status and session browsing in daily use. |
+| P1 | H6 · Reliability | Exercise 100 turns, compaction, interruption, migration, replay and resource bounds. |
+| P1 | H7 · External verification | Demonstrate a revision-bound failure, explicit repair handoff and independent recheck with no implicit execution grant. |
+| P2 | H8 · Linux | Build and exercise the standalone binary on ARM64 and x86-64. |
+
+## Product milestones
+
 | Milestone | Gate |
 |---|---|
-| S1 · Standalone | Single native CLI, overlay, persistent task state and reviewed multi-file export with an independent local model. Protocol trial passed. Real-model gate open. |
+| S1 · Standalone | Single native CLI, overlay, persistent task state and reviewed multi-file export with an independent local model. [Live pilot](evidence/standalone-live-2026-12-20/README.md) demonstrated guided editing. [One autonomous refactor](evidence/standalone-live-2026-12-20/envelopes.md) passed external checks. Historical repair remains open. |
 | S1 parallel | [Filesystem and host execution findings](standalone.md#platform-findings). No runtime change. |
-| S2 | Controlled checkout application, conflicts, partial application and recovery |
+| S2.1 · Active | Deterministic edits. A batch changes every intended overlay file or leaves all revisions unchanged. |
+| S2.2 · Active | Persistent engineering tasks. Resume after compaction and interruption with constraints, evidence, decisions, blockers and open obligations intact. |
+| S2.3 · Active | Context planner. Demonstrate token savings with unchanged acceptance and correct invalidation on matched live tasks. Keep reuse opt-in. |
+| S2.4 · Active | Terminal experience. Make progress, steering, diffs, approval and recovery usable in daily sessions. |
+| S2.5 · Active | External verification. Bind independent diagnostics to an approved revision and demonstrate a repair followed by a fresh external check. |
+| S2.6 · Active | Repository intelligence and instructions. Measure navigation and instruction fidelity on Forge, Hull and Keel. |
+| Checkout application · deferred | Conflict detection, partial application and recovery require a separate filesystem contract. |
 | S3 · Daily engineering | Authorized host build, test, diagnosis and repair |
 | S4 · Context engineering | Demonstrate better acceptance or lower cost on paired assignments |
 | S5 | Additional providers, extensions, parallel work and routing |
+
+[Offline navigation checks](standalone-s2.md#offline-navigation-checks) cover three pinned repository samples. The [fixed-history replay](evidence/standalone-live-2026-12-20/s2-replay.md) reduced serialized bytes, while the paired live run consumed more tokens. Instruction adherence and daily terminal usability remain open.
+
+[S2 operator guide](standalone-s2.md) describes the initial slices. Keep checkout writes and host execution outside S2. Run the historical repair only with fresh authorization, fixed budgets and independent grading. Compare accepted tasks, interventions, usage and elapsed time. The B1 allowance was the smallest successful one on the refactor. B3 used the fewest measured tokens.
 
 See the [original assessment](standalone-harness-plan.md) for the pre-S1 baseline.
 

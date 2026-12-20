@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { budgetBoundary } from "../sessions/recovery.ts";
+import { exchange, externalStatus } from "../verification/external.ts";
+import type { Exchange } from "../verification/external.ts";
 import { updateTask } from "./task.ts";
 import type { TaskState } from "./task.ts";
+import { inspect } from "./inspection.ts";
 import { review } from "./review.ts";
 import { progress } from "./events.ts";
 import type { Progress } from "./events.ts";
 import type { State } from "../protocol/types.ts";
 import { check, Fault } from "../protocol/types.ts";
 import type { Stop } from "../protocol/cancel.ts";
-import type { SessionStore, StartSession } from "./ports.ts";
+import type { Checkpoint, SessionStore, StartSession } from "./ports.ts";
 import { Changes } from "./changes.ts";
 import { changedLines } from "./lines.ts";
 import { navigate } from "./navigation.ts";
-import { toolNames } from "./input.ts";
+import { inspections, toolNames } from "./input.ts";
 import { expandPrompt } from "../resources/prompts.ts";
 
 export type LiveTurn = (run: (observe: (event: Progress) => void) => Promise<State>,
@@ -20,7 +24,7 @@ export type LiveTurn = (run: (observe: (event: Progress) => void) => Promise<Sta
 type Console = {
     live?: LiveTurn
     tasks?: boolean
-    continuation?: string
+    continuation?: string | ((saved: Checkpoint) => string)
     selected?(id: string): void
     selectedPaths?: readonly string[]
     read(): string | null
@@ -42,7 +46,7 @@ export async function interactiveProject(start: StartSession, model: string, inp
 
 async function session(start: StartSession, model: string, input: Record<string, unknown>,
     writable: string[], stop: Stop, ui: Console, store?: SessionStore, resume = false, switched = false): Promise<
-    { result: ReturnType<typeof review>, rc: number, proposal: ReturnType<typeof review>, pending: number } | { store: SessionStore, writable: string[] }
+    { progress?: Record<string, number | string>, result: ReturnType<typeof review>, suspended: boolean, rc: number, proposal: ReturnType<typeof review>, pending: number } | { store: SessionStore, writable: string[] }
 > {
     const prior = resume ? store?.read() : undefined;
     if (store) ui.selected?.(store.id);
@@ -54,7 +58,7 @@ async function session(start: StartSession, model: string, input: Record<string,
         if (observe) pendingDisplay.push([label, value]);
         else ui.show(label, value);
     }
-    const { prepared, agent, journal, target, select, enqueue } = start(input, writable, e => {
+    const { prepared, agent, journal, target, select, enqueue, observations, contextPlan } = start(input, writable, e => {
         if (observe) {
             const item = progress(e);
             if (item) observe(item);
@@ -67,14 +71,17 @@ async function session(start: StartSession, model: string, input: Record<string,
     }, prior, switched);
     const { original, snapshot, context, catalog } = prepared;
     const changes = new Changes(original, snapshot, prior);
+    let external = prior?.input.external as Exchange | undefined;
     let notice = prior?.notice ?? "";
-    function save() {
+    let suspended = prior?.events.findLast(e => e.type === "state")?.suspended === true;
+    function save(events = journal.history()) {
         if (!store) return;
         store.save({ input: { files: input.files, prompt: input.prompt, context: input.context,
-            task: ui.tasks ? input.task : undefined },
-            target: target()!, events: journal.history(), ...changes.serialize(), notice });
+            external, task: ui.tasks ? input.task : undefined, observations: observations?.save() },
+            target: target()!, events, ...changes.serialize(), notice });
     }
     let rc = 0;
+    let notices = observations?.summary().reassessments ?? 0;
     const defaults = select();
     let enabled = defaults;
     async function turn(prompt: string) {
@@ -92,22 +99,55 @@ async function session(start: StartSession, model: string, input: Record<string,
             observe = undefined;
             for (const [label, value] of pendingDisplay.splice(0)) ui.show(label, value);
             notice = "";
-            if (state !== "completed") { rc = stop.cancelled ? 130 : 1; return; }
+            suspended = false;
+            if (state !== "completed") {
+                rc = stop.cancelled ? 130 : 1;
+                if (state === "failed" && !stop.cancelled && ui.tasks && store && target()) {
+                    const events = journal.history();
+                    const end = events.at(-1);
+                    if (end?.type === "state" && budgetBoundary(events)) {
+                        changes.complete(before);
+                        end.suspended = true;
+                        notice = "Prior attempt exhausted its budget. Check the current overlay before continuing.\n";
+                        save(events);
+                        suspended = true;
+                        ui.show("Budget suspended", { id: store.id, reason: end.code });
+                    }
+                }
+                return;
+            }
             if (enabled !== defaults) { select(); enabled = defaults; }
             const pending = changes.complete(before);
             if (pending) ui.show("Pending files · /diff to review", pending);
             save();
-        } finally { active = false; }
+        } finally {
+            active = false;
+            const summary = observations?.summary();
+            if (summary && summary.reassessments > notices) {
+                notices = summary.reassessments;
+                ui.show("Reassess strategy", "Three consecutive repeated observations. Review the current diff and remaining obligations before continuing.");
+            }
+        }
     }
 
-    const commands = "/tools /skills /prompts /diff /approve /reject /undo /session /compact /quit" + (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
+    function displayDiff(patch: ReturnType<typeof review>["patch"]) {
+        for (const { path, before, after } of patch) {
+            const { removed, added, ...range } = changedLines(before ?? "", after);
+            ui.show(before === null ? "Create" : "Modify", { path, ...range });
+            for (const line of removed) ui.show("-", line);
+            for (const line of added) ui.show("+", line);
+        }
+    }
+
+    const commands = "/tools /skills /prompts /diff /approve /reject /undo /session /compact /quit" + (ui.tasks ? " /status /context /diff PATH /" + inspections.join(" /") : "") + (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
     ui.show("Project", { id: store?.id, model, mapped: context.mapped, automatic: context.automatic, omitted: context.omitted, writable });
     ui.show("Commands", commands);
-    if (ui.tasks) ui.show("Task", "/task /objective /constraint /decision /evidence /obligation /resolve NUMBER");
+    if (ui.tasks) ui.show("Task", "/task /objective /constraint /decision /evidence /obligation /resolve NUMBER /plan [STEP] /done N /reopen N /blocked REASON /unblock /progress /verify [export RECIPE | import JSON]");
     if (!prior) await turn(prepared.prompt);
     else {
         ui.show("Resumed", { id: store?.id, pendingTurns: changes.pendingTurns });
-        if (ui.continuation && !switched) await turn(ui.continuation);
+        if (ui.continuation && !switched)
+            await turn(typeof ui.continuation === "string" ? ui.continuation : ui.continuation(prior));
     }
     while (!rc && !stop.cancelled) {
         const line = ui.read();
@@ -131,14 +171,68 @@ async function session(start: StartSession, model: string, input: Record<string,
                 continue;
             }
         }
-        if (ui.tasks && /^\/(task|objective|constraint|decision|evidence|obligation|resolve)(?:\s|$)/.test(text)) {
+        if (ui.tasks && text === "/context") {
+            const c = prepared.context;
+            ui.show("Project context", { guidance: c.guidance, automatic: c.automatic, omitted: c.omitted, mapped: c.mapped,
+                estimatedTokens: c.estimatedTokens, plan: contextPlan?.() ?? "disabled" });
+            continue;
+        }
+        const command = text.split(/\s/, 1)[0];
+        const query = ui.tasks && inspections.find(name => command === "/" + name);
+        if (query) {
+            try { ui.show("Overlay " + query, inspect(snapshot, query, text.slice(query.length + 1).trim())); }
+            catch (e) { ui.show("Inspection refused", e instanceof Fault ? e.message : "invalid_query"); }
+            continue;
+        }
+        if (ui.tasks && text === "/status") {
             const task = input.task as TaskState;
-            const field = text.split(/\s/)[0].slice(1);
-            if (field !== "task") {
-                try { input.task = updateTask(task, field, text.slice(field.length + 1).trim(), review(original, snapshot).digest); }
-                catch (e) { ui.show("Task update refused", e instanceof Fault ? e.message : "invalid_note"); continue; }
+            const pending = changes.preview().patch;
+            const approved = changes.result();
+            ui.show("Session", { id: store?.id, model, turnsLeft: agent.remainingTurns, suspended,
+                blocker: task.blocker, next: task.steps?.find(step => !step.done)?.text,
+                obligations: task.obligations.length, approvedFiles: approved.patch.length,
+                external: externalStatus(external, { session: store?.id ?? "", baseline: task.baseline,
+                    overlay: approved.digest }, !!pending.length) });
+            for (const { path, before, after } of pending) {
+                const delta = changedLines(before ?? "", after);
+                ui.show("Pending span", { path, first: delta.firstChangedLine,
+                    beforeLines: delta.removed.length, afterLines: delta.added.length });
+            }
+            if (pending.length) ui.show("Review all files", "/diff then /approve");
+            continue;
+        }
+        if (ui.tasks && /^\/diff\s/.test(text)) {
+            const path = text.slice(6).trim();
+            const file = changes.preview().patch.find(item => item.path === path);
+            if (file) displayDiff([file]);
+            ui.show(file ? "Preview only" : "No pending edit for this path", "Use /diff to review all files");
+            continue;
+        }
+        if (ui.tasks && /^\/verify(?:\s|$)/.test(text)) {
+            const scope = { session: store?.id ?? "", baseline: (input.task as TaskState).baseline,
+                overlay: changes.result().digest };
+            const pending = changes.pendingTurns > 0;
+            if (text !== "/verify") {
+                try { external = exchange(external, scope, pending, text.slice(8).trim()); }
+                catch (e) { ui.show("Verification refused", e instanceof Fault ? e.message : "invalid_report"); continue; }
                 save();
             }
+            ui.show("External verification (untrusted)", { status: externalStatus(external, scope, pending), ...external });
+            continue;
+        }
+        if (ui.tasks && /^\/(task|objective|constraint|decision|evidence|obligation|resolve|plan|done|reopen|blocked|unblock|progress)(?:\s|$)/.test(text)) {
+            const task = input.task as TaskState;
+            const field = text.split(/\s/)[0].slice(1);
+            if (field !== "task" && field !== "progress" && text !== "/plan") {
+                try { input.task = updateTask(task, field, text.slice(field.length + 1).trim(), review(original, snapshot).digest); }
+                catch (e) { ui.show("Task update refused", e instanceof Fault ? e.message : "invalid_note"); continue; }
+                if (field === "resolve") observations?.resolve(task.obligations[Number(text.slice(field.length + 1).trim()) - 1]);
+                save();
+            }
+            const current = input.task as TaskState;
+            ui.show("Progress", { ...observations?.summary(), suspended, pending: changes.pendingTurns,
+                revision: review(original, snapshot).digest, blocker: current.blocker,
+                steps: current.steps?.map((step, i) => ({ number: i + 1, ...step })) });
             ui.show("Task state", input.task);
             continue;
         }
@@ -176,12 +270,7 @@ async function session(start: StartSession, model: string, input: Record<string,
             break;
         case "/diff": {
             const diff = changes.inspect();
-            for (const { path, before, after } of diff.patch) {
-                const { removed, added, ...range } = changedLines(before ?? "", after);
-                ui.show(before === null ? "Create" : "Modify", { path, ...range });
-                for (const line of removed) ui.show("-", line);
-                for (const line of added) ui.show("+", line);
-            }
+            displayDiff(diff.patch);
             ui.show("Pending patch", { files: diff.patch.length, digest: diff.digest });
             break;
         }
@@ -213,6 +302,6 @@ async function session(start: StartSession, model: string, input: Record<string,
         }
     }
     if (changes.pendingTurns) ui.show(store ? "Saved pending turns" : "Discarding unapproved turns", changes.pendingTurns);
-    return { rc: stop.cancelled ? 130 : rc, result: changes.result(),
+    return { progress: observations?.summary(), suspended, rc: stop.cancelled ? 130 : rc, result: changes.result(),
         proposal: review(original, snapshot), pending: changes.pendingTurns };
 }

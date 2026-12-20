@@ -7,6 +7,7 @@ import { Fault } from "../protocol/types.ts";
 // Only the active turn owns raw mode. Idle review stays in the line console.
 export const liveTurn: LiveTurn = async (run, enqueue, stop) => {
     let draft = "", status = "Preparing", feedback = "", output = "";
+    let completed = 0, refused = 0;
     function draw() {
         const { cols, rows } = tui.size();
         const width = Math.max(1, cols - 2);
@@ -14,6 +15,7 @@ export const liveTurn: LiveTurn = async (run, enqueue, stop) => {
         if (rows < 6 || cols < 24) tui.print(1, 1, "Resize terminal");
         else {
             tui.print(1, 1, ("Forge  /  " + printable(status)).slice(0, width));
+            tui.print(1, 2, ("Tools completed " + completed + "  refused/failed " + refused).slice(0, width));
             const lines = printable(output).split("\n").flatMap(line => {
                 const chunks = [];
                 for (let i = 0; i < line.length; i += width) chunks.push(line.slice(i, i + width));
@@ -47,7 +49,11 @@ export const liveTurn: LiveTurn = async (run, enqueue, stop) => {
         const pending = run(event => {
             if (event.type === "text") output = (output + event.delta).slice(-4096);
             if (event.type === "state") status = event.state;
-            if (event.type === "operation") status = event.name + " " + event.phase;
+            if (event.type === "operation") {
+                status = event.name + " " + event.phase;
+                if (event.phase === "completed") completed++;
+                if (event.phase === "denied" || event.phase === "failed") refused++;
+            }
         }).finally(() => { done = true; });
         try {
             let dirty = true;

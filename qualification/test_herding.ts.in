@@ -349,3 +349,13 @@ test("no tools skips qualification and suppresses skill advertisements", async (
     test.eq(bodies.length, 1);
     test.ok(!JSON.parse(bodies[0]).tools && !bodies[0].includes("hidden-marker"));
 });
+test("reasoning capability hints never forward arbitrary catalog fields or enable controls", () => {
+    const list = catalogFrom({ data: [{ id: "local", supported_parameters: ["reasoning_effort","secret-marker"],
+        capabilities: { thinking_budget: "secret-marker" }, enable_thinking: false }] }, key);
+    const fields = list.models[0].reasoningFields ?? [];
+    test.ok(fields.includes("supported_parameters.reasoning_effort"));
+    test.ok(fields.includes("capabilities.thinking_budget"));
+    test.ok(fields.includes("enable_thinking"));
+    test.ok(!JSON.stringify(list).includes("secret-marker"));
+    test.eq(catalogFrom(models, key).models[0].reasoningFields?.length, 0);
+});

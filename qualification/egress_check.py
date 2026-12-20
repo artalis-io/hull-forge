@@ -4,7 +4,7 @@ import re
 
 # An allowlist makes newly added runtime modules unavailable until reviewed.
 local = {"app", "crypto", "db", "encoding", "fs", "sse-client", "time", "tui", "uuid"}
-trusted = {"live.ts", "project/cli.ts", "delegation/cli.ts", "supervisor/cli.ts", "review-attribution.ts.in"}
+trusted = {"live.ts", "project/cli.ts", "delegation/cli.ts", "supervisor/cli.ts", "review-attribution.ts.in", "forge.ts.in"}
 declaration = re.compile(r"""(?m)^\s*(import|export)\s+(?:(type)\s+)?(?:\{[\w\s,]*\}\s+from\s+)?["']([\w./:@-]+)["']\s*;""")
 
 
@@ -20,6 +20,19 @@ def inspect(name, source):
         return ""
 
     rest = declaration.sub(edge, source)
+    # Restrict exceptions to the specific CLI literals and anchored source-query
+    # grammar. Keep scanning surrounding code, computed access and all module edges.
+    literals = {
+        "standalone/options.ts": '"--repair-from"',
+        "verification/external.ts": '"import "',
+        "test_envelopes.ts.in": '"/verify import "',
+        "project/interactive.ts": ' | import JSON]"',
+    }
+    if name in literals:
+        rest = rest.replace(literals[name], '""')
+    if name == "project/inspection.ts":
+        rest = rest.replace(r'^\s*(?:import|export)\b', '')
+        rest = rest.replace(r'^\s*(?:import\s*|(?:import|export)\s+', '')
     if re.search(r"""\b(?:import|require|fetch|WebSocket|XMLHttpRequest|EventSource|Deno|Bun|globalThis|eval|Function)\b|\bfrom\s*["']|\bexport\s*\*""", rest):
         raise ValueError(f"Unsupported module syntax or runtime capability in {name}")
     for mod in re.findall(r'["\']hull/([\w.-]+)@', source):
@@ -28,6 +41,8 @@ def inspect(name, source):
 
 
 def check(root, edges, closures):
+    if "hull:fs" in closures["project/cli.ts"]:
+        raise ValueError("Snapshot CLI must not load a filesystem adapter")
     for path in root.rglob("*.ts"):
         inspect(path.relative_to(root).as_posix(), path.read_text())
     for path in [root.parent / "app.ts", *(root.parent / "qualification").glob("*.ts.in")]:
@@ -52,6 +67,16 @@ def check(root, edges, closures):
 
 
 def controls():
+    for name, literal in [("standalone/options.ts", '"--repair-from"'),
+                          ("verification/external.ts", '"import "'),
+                          ("test_envelopes.ts.in", '"/verify import "')]:
+        inspect(name, "const label = " + literal)
+        for suffix in ['; import("hull:http-client")', '; fetch(url)']:
+            try:
+                inspect(name, "const label = " + literal + suffix)
+            except ValueError:
+                continue
+            raise AssertionError(name + suffix)
     for source in ['import { httpClient } from "hull:http-client";', 'import { net } from "hull:net";',
                    'export * from "hull:http-client";', 'import("hull:http-client")', 'fetch(url)',
                    'import x from "node:https";', 'import { unknown } from "hull:future";',

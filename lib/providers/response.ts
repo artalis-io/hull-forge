@@ -48,7 +48,14 @@ export async function collect(stream: Stream, stop: Cancellation,
                 for (const fragment of f.calls ?? []) {
                     partial = true;
                     const i = fragment.index;
-                    check(Number.isSafeInteger(i) && i >= 0 && i < maxCalls, "call_limit");
+                    check(Number.isSafeInteger(i) && i >= 0, "invalid_call_index");
+                    if (i >= maxCalls) {
+                        // Only the next consecutive slot establishes exhaustion. A malformed
+                        // or sparse index alone must not authorize a budget checkpoint.
+                        check(i === maxCalls && calls.length === maxCalls &&
+                            Array.from(calls).every(Boolean), "invalid_call_index");
+                        throw new Fault("call_limit");
+                    }
                     const call = calls[i] ??= { id: "", name: "", arguments: "" };
                     if (fragment.id !== undefined) {
                         check(!call.id && typeof fragment.id === "string" && identifier.test(fragment.id));

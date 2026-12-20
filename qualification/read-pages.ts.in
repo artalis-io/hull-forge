@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Offline measurement of the actual serialized tool results on pinned files.
+import { app } from "hull:app";
+import { fs } from "hull:fs";
+import { encoding } from "hull:encoding";
+import { check } from "./lib/protocol/types.ts";
+import { Stop } from "./lib/protocol/cancel.ts";
+import { Snapshot } from "./lib/project/snapshot.ts";
+import { codingTools } from "./lib/project/tools.ts";
+import { lines } from "./lib/project/lines.ts";
+
+app.manifest({ modules: ["hull/fs@1","hull/encoding@1"], fs: {read:["samples/"]} });
+
+async function measure(path: string, start: number, cap?: number) {
+    const content = encoding.utf8.decode(fs.read("samples/" + path))!;
+    const tools = codingTools(new Snapshot([{path,content}]), [], undefined, undefined, false, cap);
+    const ctx = { sessionId:"measurement", stop:new Stop(), emit(){} };
+    const collected: string[] = [];
+    let offset = start, requests = 0, bytes = 0, first = 0;
+    while (offset) {
+        const id = String(++requests);
+        const args = {path,offset,revision: cap && requests > 1 ? 1 : undefined};
+        const call = { id, name:"read", arguments:JSON.stringify(args) };
+        const { result } = (await tools.dispatch(ctx, [call], id))[0];
+        check(!result.error, "read_failed");
+        bytes += encoding.utf8.encode(result.content).length;
+        if (requests === 1) first = bytes;
+        const page = JSON.parse(result.content);
+        check(page.revision === 1 && (!page.next_offset || page.next_offset === offset + page.lines.length &&
+            page.next_offset > offset), "invalid_page");
+        collected.push(...page.lines);
+        offset = page.next_offset;
+    }
+    check(JSON.stringify(collected) === JSON.stringify(lines(content).slice(start - 1)), "incomplete");
+    return { requests, first, bytes };
+}
+
+app.main(async ctx => {
+    for (const [path, start] of [["context.ts",42],["app.js",124],["allocator.c",18]] as const) {
+        const control = await measure(path, start);
+        const bounded = await measure(path, start, 12);
+        ctx.stdout.write(JSON.stringify({path,start,control,bounded}) + "\n");
+    }
+    return 0;
+});

@@ -5,7 +5,7 @@ type Source = { path: string, content: string }
 type Definition = { path: string, line: number, kind: string, name: string, params?: string[] }
 type Sites = Map<string, number>
 
-function codeLines(text: string) {
+export function codeLines(text: string) {
     // Preserve positions while masking comments, strings and template literals.
     return text.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\r\n])*"?|'(?:\\[\s\S]|[^'\\\r\n])*'?|\x60(?:\\[\s\S]|[^\x60\\])*\x60?/g,
         part => part.replace(/[^\r\n]/g, " ")).split(/\r\n?|\n/);

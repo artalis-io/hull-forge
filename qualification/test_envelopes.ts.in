@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { db } from "hull:db";
+import type { HttpStream } from "hull:http-client";
+import { projectLauncher } from "../lib/project/gateway.ts";
+import { interactiveProject } from "../lib/project/interactive.ts";
+import { ProjectStore } from "../lib/project/store.ts";
+import { newTask } from "../lib/project/task.ts";
+import { Stop } from "../lib/protocol/cancel.ts";
+import type { Open } from "../lib/providers/herding.ts";
+import { experiment } from "../lib/standalone/experiment.ts";
+import { RunUsage } from "../lib/standalone/usage.ts";
+import { recover } from "../lib/sessions/recovery.ts";
+
+function rejects(fn: () => unknown) {
+    let rejected = false;
+    try { fn(); } catch { rejected = true; }
+    test.ok(rejected);
+}
+
+test("experiment charges missing streams, settles once and stops at every bound", () => {
+    const sql = db.default();
+    const run = experiment(sql, "B3", "local");
+    const meter = new RunUsage(run);
+    const request = { model: "local", messages: [], tools: [], maxTokens: 512 };
+    const limits = { max_prompt_tokens: 131072 };
+    meter.confirmLimits({ ...limits, id: "local", tools: "unknown" }, limits);
+    rejects(() => meter.confirmLimits({ id: "local", tools: "unknown" }, limits));
+    meter.reserve(request);
+    const second = meter.reserve(request);
+    second.settle({ prompt_tokens: 75, completion_tokens: 25 });
+    rejects(() => second.settle({ prompt_tokens: 0, completion_tokens: 0 }));
+    const remaining = run.balance();
+    test.eq(remaining.tokens, 1500000 - 131072 - 512 - 100);
+    test.eq(remaining.calls, 198);
+    rejects(() => experiment(sql, "B0", "other").balance());
+    for (const [tokens, calls, ends] of [[131583, 1, remaining.ends], [1500000, 0, remaining.ends], [1500000, 200, 1]]) {
+        sql.exec("UPDATE forge_experiment_v1 SET tokens=?,calls=?,ends=?", [tokens, calls, ends]);
+        rejects(() => meter.reserve(request));
+        test.eq(run.balance().calls, calls);
+    }
+});
+
+function response(body: string) {
+    return { status: 200, headers: { "content-type": "text/event-stream" },
+        async readText() { const text = body; body = ""; return text || null; },
+        close() {}
+    } as unknown as HttpStream;
+}
+function stream(delta: unknown, finish: string) {
+    const part = (delta: unknown, finish_reason: string | null) =>
+        "data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + "\n\n";
+    return response(part(delta, null) + part({}, finish) + "data: [DONE]\n\n");
+}
+
+for (const reason of ["call_limit", "output_exhausted"]) {
+    test("suspension retains pending edits without dispatching partial output on resume: " + reason, async () => {
+        const input = { prompt: "update a", files: [{ path: "a", content: "base" }] };
+        const store = () => new ProjectStore(db.default(), reason, "fixture", "local");
+        const requests: string[] = [];
+        const open: Open = async (_, url, opts) => {
+            if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":8192}]}');
+            if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+            const call = (index: number, name: string, args: unknown) => stream({ tool_calls: [
+                { index, id: name, function: { name, arguments: JSON.stringify(args) } }
+            ] }, "tool_calls");
+            const body = String(opts.body);
+            if (JSON.parse(body).tools[0].function.name === "echo") return call(0, "echo", { value: "violet" });
+            requests.push(body);
+            if (requests.length === 1) return call(0, "write", { path: "a", revision: 1, content: "pending" });
+            if (requests.length === 2) return reason === "call_limit" ? stream({
+                tool_calls: Array.from({ length: 8 }, (_, index) => ({ index, id: "partial" + index,
+                    function: { name: "read", arguments: '{"path":"partial-marker"}' } }))
+            }, "tool_calls") : stream({ content: "partial-marker" }, "length");
+            return stream({ content: "complete" }, "stop");
+        };
+        const ui = { tasks: true, read: () => null, show() {} };
+        const start = () => projectLauncher("example.invalid", "local", open);
+        const first = await interactiveProject(start(), "local", input, ["a"], new Stop(), ui, store());
+        test.eq(first.rc, 1);
+        test.ok(first.suspended);
+        test.eq(first.result.patch.length, 0);
+        const saved = store().read();
+        test.eq(saved.working.files[0].content, "pending");
+        test.eq(saved.undo.length, 1);
+        test.ok(!recover(saved.events).completed && recover(saved.events).suspended);
+        const end = saved.events.at(-1)!;
+        rejects(() => recover([...saved.events.slice(0, -1), { ...end, type: "state", state: "cancelled", suspended: true }]));
+        const inspect = await interactiveProject(start(), "local", input, [], new Stop(), ui, store(), true);
+        test.ok(inspect.suspended);
+        test.eq(requests.length, 2);
+        const next = await interactiveProject(start(), "local", input, [], new Stop(),
+            { ...ui, continuation: "continue with another attempt" }, store(), true);
+        test.ok(!next.suspended && next.rc === 0);
+        test.eq(requests.length, 3);
+        test.ok(requests[2].includes("pending") && !requests[2].includes("partial-marker"));
+        test.eq(next.result.patch.length, 0);
+        test.eq(next.pending, 1);
+        test.eq(recover(store().read().events).turn, 2);
+    });
+}
+test("reopened task reuses authorized reads without adding private evidence records to prompts", async () => {
+    const input = { prompt: "inspect a", files: [{ path: "a", content: "unchanged" }],
+        task: newTask("a".repeat(64), "inspect a") };
+    const store = () => new ProjectStore(db.default(), "read-reuse", "fixture", "local");
+    let requests = 0;
+    const outgoing: string[] = [];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":8192}]}');
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+        const body = String(opts.body);
+        outgoing.push(body);
+        const probe = JSON.parse(body).tools[0].function.name === "echo";
+        if (!probe && ++requests % 2 === 0) return stream({content:"done"}, "stop");
+        return stream({tool_calls:[{index:0, id:"r"+requests,
+            function:{ name:probe ? "echo":"read", arguments:probe ? '{"value":"violet"}' : '{"path":"a"}' }}]},
+            "tool_calls");
+    };
+    const run = (resume: boolean) => interactiveProject(projectLauncher("example.invalid", "local", open,
+        {taskWindow:8192}), "local", input, [], new Stop(), {
+            tasks:true, read:()=>null, show(){}, continuation:resume ? "check again" : undefined
+        }, store(), resume);
+    test.eq((await run(false)).progress?.cacheHits, 0);
+    const resumed = await run(true);
+    test.eq(resumed.progress?.cacheHits, 1);
+    test.eq(resumed.progress?.observations, 1);
+    test.ok(!outgoing.some(body => body.includes("cacheHits") || body.includes("blobs")));
+});
+
+test("S2 session reopens a reviewed batch and keeps imported diagnostics out of inference", async () => {
+    const input = { prompt: "update", context: { selected: ["a"] },
+        files: ["a","b"].map(path => ({ path, content: "x" })),
+        task: newTask("a".repeat(64), "update") };
+    const store = () => new ProjectStore(db.default(), "s2-session", "fixture", "local");
+    const bodies: string[] = [];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":8192}]}');
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+        const body = String(opts.body);
+        const probe = JSON.parse(body).tools?.[0]?.function.name === "echo";
+        if (!probe) bodies.push(body);
+        if (!probe && bodies.length > 1) return stream({content:"done"}, "stop");
+        const edits = ["a","b"].map(path => ({path, revision:1, oldText:"x", newText:"y"}));
+        return stream({tool_calls:[{index:0, id:"op", function:{ name:probe ? "echo":"edit_batch",
+            arguments: JSON.stringify(probe ? {value:"violet"} : {edits}) }}]}, "tool_calls");
+    };
+    const run = (commands: string[], resume = false) => interactiveProject(
+        projectLauncher("example.invalid", "local", open, {taskWindow:8192, batches:true, planner:true, reuse:true}),
+        "local", input, ["a","b"], new Stop(), {
+            tasks:true, read:()=>commands.shift() ?? null, show(){}
+        }, store(), resume);
+    const preview = await run(["/verify export tests","/plan confirm behavior","/blocked await check",
+        "/status","/context","/locate y","/diff a","/approve"]);
+    const sourceVisible = (body: string) => JSON.parse(body).messages.some((m: { content?: string }) =>
+        m.content?.startsWith('{"guidance":false,'));
+    test.ok(sourceVisible(bodies[0]));
+    test.ok(!sourceVisible(bodies[1]));
+    test.eq(preview.result.patch.length, 0);
+    test.eq(preview.pending, 1);
+    const first = await run(["/diff","/approve"], true);
+    test.eq(first.result.patch.length, 2);
+    test.ok(!store().read().input.external);
+    await run(["/verify export tests"], true);
+    const { request } = store().read().input.external as {request:Record<string,string>};
+    test.eq(request.overlay, first.result.digest);
+    await run(["/verify import " + JSON.stringify({...request, exit:1, result:"failed",
+        diagnostic:"LOCAL_ONLY_DIAGNOSTIC"}), "/unblock", "/done 1", "/compact"], true);
+    test.ok(store().read().events.some(e => e.type === "compaction"));
+    test.ok(store().read().events.some(e => e.type === "operation" && e.phase === "authorized" && e.paths?.join() === "a,b"));
+    await run(["inspect again"], true);
+    test.eq(bodies.length, 4);
+    test.ok(bodies[3].includes("confirm behavior") && !bodies[3].includes("await check"));
+    test.ok(!bodies.some(body => body.includes("LOCAL_ONLY_DIAGNOSTIC") || body.includes(request.operation)));
+    test.ok(JSON.stringify(store().read().input.external).includes("reported_failure"));
+});

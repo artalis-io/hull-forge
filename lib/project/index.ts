@@ -2,6 +2,20 @@
 import { resourcePath } from "../resources/catalog.ts";
 import type { Snapshot } from "./snapshot.ts";
 
+import { guidanceNames } from "./snapshot.ts";
+
+// Only directories and guidance present in the selected snapshot are visible.
+export function instructionsFor(snapshot: Snapshot, directory: string) {
+    const paths: string[] = [];
+    let prefix = "";
+    for (const part of ["", ...(directory === "." ? [] : directory.split("/"))]) {
+        if (part) prefix += part + "/";
+        const name = guidanceNames.find(name => snapshot.get(prefix + name));
+        if (name) paths.push(prefix + name);
+    }
+    return paths;
+}
+
 function terms(text: string) {
     return new Set(text.toLowerCase().match(/[a-z0-9_]{2,64}/g) ?? []);
 }

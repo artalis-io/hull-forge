@@ -1,0 +1,26 @@
+[
+  {
+    "task": "explain",
+    "workspace": "f469180",
+    "baseline": "f208f0df33fcca0daa24f4a4119fe85c9bc4b7f20ff955fd084a98291696917e",
+    "headlessArguments": "--context 16384 --output 1536 --include lib/project/changes.ts --include lib/project/interactive.ts --include lib/project/review.ts 'Explain what /diff and /approve guarantee, and what happens to pending edits and review authority across resume. Give exact one-based file and line numbers for the definition of Changes.approve and its caller. Use the tools to verify references. Be concise.'"
+  },
+  {
+    "task": "diagnose",
+    "workspace": "pre-review",
+    "baseline": "c720f0f002d0cefefbc9f80b89a4939d33c28ea911e3b51adb995487b6016383",
+    "headlessArguments": "--context 16384 --output 1536 --include lib/providers/chat.ts --include lib/providers/compatible.ts 'Diagnose why the second discovery of an unchanged compatible model sends an unexpected extra echo probe. Read the implementation and explain the cause, timing and smallest safe fix in 150 words.'"
+  },
+  {
+    "task": "fix",
+    "workspace": "pre-review",
+    "baseline": "c720f0f002d0cefefbc9f80b89a4939d33c28ea911e3b51adb995487b6016383",
+    "headlessArguments": "--context 16384 --output 1536 --include lib/providers/chat.ts --include lib/providers/compatible.ts --allow-write lib/providers/compatible.ts --constraint 'Keep tool qualification and all deployment checks intact.' 'Fix the redundant second tool probe on repeated discovery of an unchanged compatible catalog. Make a minimal edit only in lib/providers/compatible.ts, preserve types, inspect the edited result and summarize.'"
+  },
+  {
+    "task": "refactor-serial",
+    "workspace": "f469180",
+    "baseline": "66060f16a9406373e7af282d8b3450589f26b23feefd586ce73b6e6f3ed57bf4",
+    "headlessArguments": "--context 16384 --output 1536 --include lib/project/lines.ts --include lib/project/tools.ts --allow-write lib/project/lines.ts --allow-write lib/project/tools.ts --constraint \"Preserve exact line splitting behavior.\" 'Rename the exported function lines to splitLines in lib/project/lines.ts and update all its imports and calls in both selected files. Do not rename changedLines or other identifiers. Use edit tool calls now at current revision 1. Do not just describe the edits.'"
+  }
+]
