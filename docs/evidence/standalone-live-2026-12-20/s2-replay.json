@@ -1,0 +1,90 @@
+[
+  {
+    "task": "fix",
+    "arm": "planned",
+    "requests": 5,
+    "probeBytes": 398,
+    "original": 87184,
+    "duplicateOnly": 87184,
+    "reuseOnly": 78056,
+    "planningOnly": 78299,
+    "combined": 78299
+  },
+  {
+    "task": "fix",
+    "arm": "control",
+    "requests": 7,
+    "probeBytes": 398,
+    "original": 114810,
+    "duplicateOnly": 114810,
+    "reuseOnly": 112528,
+    "planningOnly": 102371,
+    "combined": 102371
+  },
+  {
+    "task": "refactor-serial",
+    "arm": "control",
+    "requests": 7,
+    "probeBytes": 398,
+    "original": 91887,
+    "duplicateOnly": 91887,
+    "reuseOnly": 86127,
+    "planningOnly": 81602,
+    "combined": 80642
+  },
+  {
+    "task": "refactor-serial",
+    "arm": "planned",
+    "requests": 10,
+    "probeBytes": 398,
+    "original": 158659,
+    "duplicateOnly": 158659,
+    "reuseOnly": 142339,
+    "planningOnly": 146317,
+    "combined": 141517
+  },
+  {
+    "task": "explain",
+    "arm": "planned",
+    "requests": 10,
+    "probeBytes": 398,
+    "original": 285407,
+    "duplicateOnly": 285407,
+    "reuseOnly": 236861,
+    "planningOnly": 241017,
+    "combined": 241017
+  },
+  {
+    "task": "explain",
+    "arm": "control",
+    "requests": 2,
+    "probeBytes": 398,
+    "original": 24568,
+    "duplicateOnly": 24568,
+    "reuseOnly": 19174,
+    "planningOnly": 15690,
+    "combined": 15690
+  },
+  {
+    "task": "diagnose",
+    "arm": "control",
+    "requests": 4,
+    "probeBytes": 398,
+    "original": 52583,
+    "duplicateOnly": 52583,
+    "reuseOnly": 52583,
+    "planningOnly": 46259,
+    "combined": 46259
+  },
+  {
+    "task": "diagnose",
+    "arm": "planned",
+    "requests": 4,
+    "probeBytes": 398,
+    "original": 44489,
+    "duplicateOnly": 44489,
+    "reuseOnly": 39925,
+    "planningOnly": 38165,
+    "combined": 38165
+  }
+]

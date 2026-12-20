@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Offline replay of the eight single-turn B1 histories. Never execute recorded tools.
+import { app } from "hull:app";
+import { fs } from "hull:fs";
+import { encoding } from "hull:encoding";
+import { digest } from "./lib/disclosure/policy.ts";
+import { chatBody } from "./lib/providers/gateway.ts";
+import { check } from "./lib/protocol/types.ts";
+import type { Call, Message, Request, SessionEvent } from "./lib/protocol/types.ts";
+import { prepare } from "./lib/project/prepare.ts";
+import { projectTools } from "./lib/project/registry.ts";
+import { planContext } from "./lib/project/planner.ts";
+import { reuseReads } from "./lib/project/reuse.ts";
+import { review } from "./lib/project/review.ts";
+import { taskMessage } from "./lib/project/task.ts";
+import type { TaskState } from "./lib/project/task.ts";
+import type { Snapshot } from "./lib/project/snapshot.ts";
+
+app.manifest({ modules: ["hull/fs@1", "hull/encoding@1", "hull/crypto@1"],
+    fs: {read:["events.json", "runs.jsonl"]} });
+
+type Row = { run: string, payload: string, receipts: string };
+type Run = { runId: string, task: string, arm: string, requested: string, baseline: string,
+    usage: {requests: number}, planContext: boolean, reuseReads: boolean };
+type Receipt = { bodyDigest: string, bytes: number };
+const size = (body: string) => encoding.utf8.encode(body).length;
+
+function verify(body: string, receipt: Receipt, index: number) {
+    check(receipt && size(body) === receipt.bytes && digest(body) === receipt.bodyDigest,
+        "receipt_mismatch_" + index);
+}
+
+// Only the rename sessions made successful mutations, all unique exact replacements.
+function applyEdit(snapshot: Snapshot, call: Call, writable: string[], result: string) {
+    const { path, oldText, newText, revision } = JSON.parse(call.arguments);
+    const file = snapshot.get(path);
+    check(call.name === "edit" && writable.includes(path) && file && file.revision === revision &&
+        typeof oldText === "string" && oldText && typeof newText === "string", "unsupported_edit");
+    const at = file.content.indexOf(oldText);
+    check(at >= 0 && file.content.lastIndexOf(oldText) === at, "bad_match");
+    snapshot.put(path, file.content.slice(0, at) + newText + file.content.slice(at + oldText.length), revision);
+    check(snapshot.get(path)?.revision === JSON.parse(result).revision, "bad_revision");
+}
+
+function replay(row: Row, run: Run) {
+    const { input, events, working } = JSON.parse(row.payload);
+    const task: TaskState = input.task;
+    const receipts: Receipt[] = JSON.parse(row.receipts).map((text: string) => JSON.parse(text));
+    const planned = run.arm === "planned";
+    check(run.planContext === planned && run.reuseReads === planned && run.baseline === task.baseline &&
+        digest(JSON.stringify(input.files)) === run.baseline && receipts.length === run.usage.requests, "wrong_run");
+    const writable = run.task === "fix" ? ["lib/providers/compatible.ts"] :
+        run.task === "refactor-serial" ? ["lib/project/lines.ts", "lib/project/tools.ts"] : [];
+    const { original, snapshot, context, prompt } = prepare(input, writable);
+    const scoped = prepare(input, writable, undefined, true).context;
+    check(JSON.stringify(scoped.messages) === JSON.stringify(context.messages), "guidance_changed");
+    const tools = projectTools(!!writable.length, new Set()).map(t => t.schema);
+    const probe = chatBody({ model:run.requested, maxTokens:512, tools:[{ name:"echo",description:"Return the input.",
+        parameters:{type:"object",properties:{value:{type:"string"}},required:["value"]} }],
+        messages:[{role:"user", content:'Call echo exactly once with value "violet". No other output.'}] });
+    verify(JSON.stringify(probe), receipts[0], 0);
+    const history: Message[] = [];
+    const calls = new Map<string, Call>();
+    let count = 0;
+    const totals = { original:0, duplicateOnly:0, reuseOnly:0, planningOnly:0, combined:0 };
+    for (const event of events as SessionEvent[]) {
+        check(event.turn === 1 && event.type !== "compaction", "unsupported_history");
+        if (event.type === "message") {
+            const m = event.message;
+            if (m.role === "assistant") for (const call of m.calls) calls.set(call.id, call);
+            if (m.role === "tool" && !m.error) {
+                const call = calls.get(m.callId);
+                check(call, "missing_call");
+                if (!["read","find","ls","grep"].includes(call.name)) applyEdit(snapshot, call, writable, m.content);
+            }
+            history.push(m);
+        }
+        if (event.type !== "request") continue;
+        const note = taskMessage(task, review(original, snapshot).digest, 16384);
+        const base = context.messages;
+        const selected = planContext(base, snapshot, context.automatic, prompt).messages;
+        const render = (project: Message[], tail: Message[]) => {
+            const request: Request = { model:event.model, maxTokens:event.maxTokens, tools,
+                messages:[...project, note, ...tail] };
+            return JSON.stringify(chatBody(request));
+        };
+        const before = render(base, history);
+        const after = render(selected, reuseReads(history, selected));
+        count++;
+        verify(planned ? after : before, receipts[count], count);
+        totals.original += size(before);
+        totals.duplicateOnly += size(render(base, reuseReads(history)));
+        totals.reuseOnly += size(render(base, reuseReads(history, base)));
+        totals.planningOnly += size(render(selected, history));
+        totals.combined += size(after);
+    }
+    check(count + 1 === receipts.length && JSON.stringify(snapshot.serialize()) === JSON.stringify(working),
+        "reconstruction_incomplete");
+    return { task:run.task, arm:run.arm, requests:count, probeBytes:receipts[0].bytes, ...totals };
+}
+
+app.main(ctx => {
+    const rows: Row[] = JSON.parse(encoding.utf8.decode(fs.read("events.json"))!);
+    const runs: Run[] = encoding.utf8.decode(fs.read("runs.jsonl"))!.trim().split("\n").map(line => JSON.parse(line));
+    check(rows.length === 8 && runs.length === 8 && new Set(rows.map(r => r.run)).size === 8, "wrong_campaign");
+    const results = rows.map(row => {
+        const run = runs.find(r => r.runId === row.run);
+        check(run, "unknown_run");
+        return replay(row, run);
+    });
+    ctx.stdout.write(JSON.stringify(results, null, 2) + "\n");
+    return 0;
+});
