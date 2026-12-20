@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { check } from "./lib/protocol/types.ts";
+import { decode } from "./lib/preview/input.ts";
+import { evaluate } from "./lib/evaluation/paired.ts";
+import { symbolBaseline } from "./lib/evaluation/symbols.ts";
+import { select } from "./lib/routing/selector.ts";
+
+app.manifest({ modules: [] });
+
+app.main(ctx => {
+    try {
+        const mode = ctx.args[0];
+        check(ctx.args.length === 1 && (mode === "--preview" || mode === "--evaluate"), "invalid_mode");
+        const raw = ctx.stdin.read(4194304);
+        check(raw && !ctx.stdin.read(1), "invalid_input");
+        const { now, policy, requirements, fixtures, workers, manifest } = decode(JSON.parse(raw));
+        const candidates = evaluate(fixtures, workers, manifest.profile, policy.baseline, policy.objective);
+        const decision = select(requirements, policy, { ...manifest, candidates }, now);
+        const report = mode === "--preview" ? decision : {
+            manifest, baseline: policy.baseline, objective: policy.objective, candidates, decision,
+            symbols: manifest.profile.task === "locate" ? symbolBaseline(fixtures) : undefined
+        };
+        ctx.stdout.write(JSON.stringify(report) + "\n");
+        return 0;
+    } catch {
+        ctx.stderr.write("Invalid routing input or options\n");
+        return 2;
+    }
+});
