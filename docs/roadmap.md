@@ -4,6 +4,26 @@
 
 The [saved project pilot](project-pilot.md#saved-coding-sessions) now has [synthetic live qualification](project-qualification.md) on macOS ARM64. The full crash matrix and isolated job gates remain open.
 
+## Development supervision workstream
+
+**Goal** — A supervising model should be able to choose a task, inspect just enough evidence, delegate a bounded change, and decide whether to accept the result. Forge owns the workflow and project state. The supervisor can run in Codex, Claude Code or another MCP client. The inference provider for a worker is a separate choice.
+
+This implementation order fits within the existing P0–P7 release gates. The first two steps can run entirely offline. [Setup and protocol examples](supervision.md) cover the current implementation.
+
+| Order | Deliverable | Acceptance gate |
+|---|---|---|
+| 1 · Hull adapter | An operator captures selected Hull project facts and a source snapshot. Keep application loading outside the server. | Exercise real Hull output, refuse unsupported validation targets and project only selected fields. Track captured, empty and unavailable evidence separately. |
+| 2 · Forge MCP server | A native stdio server offers compact project status, planning evidence, Hull facts and proposed change summaries. | Negotiate with an MCP client, bound every response, reject ungranted operations and stale patches, and verify that no model call or checkout mutation occurs. |
+| 3 · Budgeted delegation | Give one worker an explicit task, file subset, tool grants and a deadline. Use the existing turn controller for steering and cancellation. Return a proposed patch reference, usage and unresolved questions. | Record task IDs and idempotency keys. Exercise duplicate delivery, cancellation, child failure and budget exhaustion. Count supervisor and worker tokens separately. Never let a worker expand its scope or approve its patch. |
+| 4 · Model routing | Select an operator-approved provider and deployment using capability, disclosure policy, measured cost and a task-specific quality threshold. | Replay the same tasks against a fixed baseline. Require approval before changing destinations. Publish pass rate, retries, latency, input and output tokens and cost per accepted task. Disable routing where savings or quality are unproven. |
+| 5 · Hull-VM verification | Bind a P3 disposable build or test job to the proposed snapshot digest. Return bounded diagnostics and artifact references. | Require the [job acceptance evidence](jobs-v1.md) and real runner qualification. Reject stale evidence. No host execution fallback. Keep final review independent of verification. |
+
+**Dependencies.** Steps 1 and 2 share a versioned capture contract. Step 3 requires a separate execution profile and a nonblocking control channel. The current read-only server cannot accept live steering during a blocking request. Step 4 depends on measured step 3 usage. Runner qualification can proceed independently. Connect step 5 to step 3 through task IDs and snapshot digests, independently of model routing.
+
+**Evaluation.** Start with three fixed tasks — locate a cross-file caller, explain a Hull route, and assess a proposed change. Compare whole-snapshot prompting with the compact workflow on identical inputs. Record tool schema bytes, result bytes, model-reported tokens, calls, correct locations and missed changes. Include capture and retry costs. A smaller serialized response alone cannot establish lower inference cost.
+
+**Local evidence, 20 December 2026.** Steps 1 and 2 have working read-only implementations. On macOS ARM64 with Hull 0.30.3, the [SDK check](../qualification/mcp-sdk.sh) used Python MCP 1.30.0 and protocol 2025-11-25. For the `projectContext` lookup in `lib/project`, the 82,801-byte importer output produced a 259-byte first planning result with the correct definition and caller. The test excluded protocol framing and model usage. Steps 3–5 remain planned.
+
 ## Decision record and open questions
 
 | Decision | Recommendation | Consequence |

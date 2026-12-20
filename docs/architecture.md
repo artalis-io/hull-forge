@@ -2,6 +2,12 @@
 
 P0 approved. This document describes the target architecture. The implemented P1 subset and tested limitations are in [P1 qualification](p1-qualification.md). [Source pins](p0-report.md#source-baseline) apply throughout. Hull runs the TypeScript application outside every guest. Hull's build pipeline erases types and selects the JS runtime. Use erasable syntax, explicit type imports and runtime validation at every I/O boundary. No Lua application, Node compatibility APIs, external JS runtime or direct Keel bindings. Use standard promises, async iteration, JSON and typed arrays where supported.
 
+## Read-only supervision
+
+The [supervision profile](supervision.md) splits operator capture, evidence queries and MCP transport. The operator runs a fixed set of Hull commands against a trusted project. Only the executable entry point reads the resulting file. The capture decoder projects approved fields and checks proposal integrity. The service reuses project ranking and diff logic without importing gateway, storage, execution or terminal adapters. The MCP server owns JSON-RPC lifecycle and framing. A separate tool registry selects operations from the captured evidence.
+
+Keep worker execution in a distinct profile. A future supervisor may request a scoped task through an authenticated controller. Neither MCP discovery nor project data can grant that authority.
+
 ## Implemented project boundaries
 
 The [harness review](harness-review.md#architecture-review) describes the current implementation and remaining couplings. `lib/resources/` parses inert snapshot resources. `project/prepare.ts` combines the catalog, prompt and selected context. `project/ports.ts` defines the session factory and storage interfaces. The project CLI selects the gateway and storage adapters. Tools and interactive review share line comparison. Approval and undo live in `project/changes.ts`. Git export goes through offline approval.

@@ -264,6 +264,33 @@ The tree lists branches in depth order with parent IDs and fork turns. The selec
 
 Forge seals a turn when the next one completes. This includes any approvals, undo operations or compaction before that next turn. Older databases only have the latest workspace for each session. Their earlier turns remain unavailable. Each branch can reach 16 turns including inherited turns and a maximum depth of 64. Historical checkpoints and the message index consume additional disk space. There is no automatic expiration.
 
+## Terminal steering
+
+The separate terminal profile uses the saved project database. Keep stdin and stdout attached to a terminal. Install the optional Hull feature once, then build and test with a simulated gateway.
+
+```sh
+hull feature install tui
+sh qualification/terminal.sh
+```
+
+To resume an existing session, set the original `HSCLI_API_HOST`, `PROJECT_DB` and `MODEL_ID`. This example prompts for the gateway key with echo off. Sending a prompt makes a live request.
+
+```sh
+./forge-hs-project-tui --hull-d "$PROJECT_DB" --send-snapshot "$MODEL_ID" \
+  --interactive --resume work --allow-write src/a.ts
+```
+
+Type a prompt at the normal command line. During generation, the terminal shows the latest assistant output and accepts these keys.
+
+| Input | Effect |
+|---|---|
+| Type a correction and press Enter | Queue literal steering text for the next model round. This cannot undo a tool call already in progress. |
+| `/follow TEXT` and Enter | Queue another instruction for when the agent would otherwise finish. |
+| Escape | Clear the draft. Unsubmitted text is discarded when the turn ends. |
+| Ctrl+C | Cancel the active turn and exit. Resume from the last successful checkpoint. |
+
+The combined queue holds up to 16 messages. Each message can contain up to 8,192 characters. Wait for the normal command line before using `/diff`, `/approve` or session commands. Steering cannot grant permissions. Terminal output contains control sequences and may include private content. Use the ordinary saved executable for piped imports, large snapshots and clean JSON output.
+
 ## Review and approve offline
 
 Both project profiles return a `patch` array with exact before and after text and a SHA-256 `digest` over the ordered changes. A null before value denotes creation. An empty patch needs no approval. Inspect the complete patch using a trusted viewer, including every path. Record the digest from the reviewed output independently. To decline, discard the proposal.

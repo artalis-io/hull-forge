@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { fs } from "hull:fs";
+import { encoding } from "hull:encoding";
+import { check } from "./lib/protocol/types.ts";
+import { capture } from "./lib/supervision/capture.ts";
+import { supervision } from "./lib/supervision/service.ts";
+import { toolsFor } from "./lib/mcp/tools.ts";
+import { server } from "./lib/mcp/server.ts";
+
+app.manifest({
+    modules: ["hull/fs@1", "hull/encoding@1", "hull/crypto@1"],
+    fs: { read: ["forge-supervision.json"] }
+});
+
+function load() {
+    const path = "forge-supervision.json";
+    const info = fs.stat(path);
+    check(info?.type === "file" && info.size <= 2097152, "invalid_capture");
+    const data = fs.read(path);
+    check(data.byteLength <= 2097152, "invalid_capture");
+    const text = encoding.utf8.decode(data);
+    check(text, "invalid_capture");
+    return server(toolsFor(supervision(capture(JSON.parse(text)))));
+}
+
+app.main(ctx => {
+    let handle;
+    try { handle = load(); }
+    catch {
+        ctx.stderr.write("Invalid or missing forge-supervision.json\n");
+        return 2;
+    }
+    while (!ctx.signal.aborted) {
+        const line = ctx.stdin.read();
+        if (line === null) break;
+        const response = handle(line);
+        if (response) {
+            ctx.stdout.write(JSON.stringify(response) + "\n");
+            ctx.stdout.flush();
+        }
+    }
+    return 0;
+});

@@ -4,6 +4,7 @@ import { browse } from "./navigation.ts";
 import { ProjectStore } from "./store.ts";
 import { Stop } from "../protocol/cancel.ts";
 import { check, Fault, record } from "../protocol/types.ts";
+import type { LiveTurn } from "./interactive.ts";
 import { interactiveProject } from "./interactive.ts";
 import { printable } from "../interactive.ts";
 import { projectLauncher, projectTurn } from "./gateway.ts";
@@ -11,7 +12,7 @@ import { readInput, projectOptions } from "./input.ts";
 import { bytes } from "./snapshot.ts";
 import { openTurn, proposal } from "./client.ts";
 
-export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.DbConnection) {
+export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.DbConnection, live?: LiveTurn) {
     const stop = new Stop();
     const streaming = ctx.args[0] === "--send-snapshot" && ctx.args[2] === "--events";
     ctx.signal.onabort = () => stop.cancel();
@@ -32,15 +33,17 @@ export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.
         const store = sql ? new ProjectStore(sql, args[2], host, model) : undefined;
         const options = projectOptions(args.slice(sql ? 3 : interactive || streaming ? 1 : 0), true);
         const { writable } = options;
-        const key = ctx.stdin.readSecret()?.trim();
+        const key = ctx.stdin.readSecret(live ? "Gateway key> " : undefined)?.trim();
         check(key, "missing_key");
         if (interactive) {
+            if (live && !resume) { ctx.stderr.write("Snapshot JSON> "); ctx.stderr.flush(); }
             const line = resume ? "{}" : ctx.stdin.read();
             check(line && bytes(line) <= 1048576, "invalid_input");
             const input = JSON.parse(line);
             check(record(input), "invalid_input");
             const { result, rc } = await interactiveProject(projectLauncher(host, key, model, open, options), model,
                 input, writable, stop, {
+                    live,
                     read() {
                         ctx.stderr.write("> ");
                         ctx.stderr.flush();

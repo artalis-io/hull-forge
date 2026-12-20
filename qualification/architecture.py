@@ -48,6 +48,11 @@ def restrict(prefix, *allowed):
 
 
 pure = ("protocol/", "hull:encoding")
+restrict("mcp/server.ts", *pure)
+evidence = ("supervision/", "project/index.ts", "project/symbols.ts", "project/lines.ts",
+            "project/review.ts", "project/snapshot.ts", "resources/catalog.ts", "hull:crypto")
+restrict("supervision/", *pure, *evidence)
+restrict("mcp/tools.ts", *pure, *evidence, "mcp/server.ts")
 restrict("resources/", *pure, "resources/")
 restrict("tools/dispatcher.ts", *pure, "tools/contracts.ts")
 restrict("project/lines.ts", *pure)
@@ -62,6 +67,9 @@ for dep in closures["project/reviewer.ts"]:
 restrict("project/navigation.ts", *pure, "project/checkpoints.ts", "project/input.ts", "project/snapshot.ts",
          "project/changes.ts", "project/review.ts", "hull:crypto")
 restrict("project/events.ts", *pure)
+for name, deps in closures.items():
+    if name != "project/terminal.ts" and "hull:tui" in deps:
+        raise SystemExit(f"Terminal dependency outside terminal adapter: {name}")
 for dep in closures["project/interactive.ts"] | closures["project/client.ts"]:
     if dep in {"project/gateway.ts", "project/store.ts", "project/tools.ts", "project/export.ts",
                "providers/herding.ts", "hull:db", "hull:http-client", "hull:fs"}:
