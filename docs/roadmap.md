@@ -1,10 +1,12 @@
 # Roadmap and review gate
 
+**Maintenance mode.** The [signed checkpoint and resumption criteria](resumption.md) take precedence over all plans below. Resume only on explicit owner instruction.
+
 **Current state** · P0 approved. [P1 pilot](p1-qualification.md) qualified on macOS ARM64. [P2](p2-qualification.md) adds native Linux and single-family live qualification. The [P3 disposable job contract](jobs-v1.md) is agreed. Process-backend jobs are available upstream. Native guest qualification remains pending. No upstream change, release, merge or tag is authorized by this plan.
 
 The [saved project pilot](project-pilot.md#saved-coding-sessions) now has [synthetic live qualification](project-qualification.md) on macOS ARM64. The full crash matrix and isolated job gates remain open.
 
-## Broker-only execution takes priority
+## Broker-only execution gates · paused
 
 The [signed Level 1 receipt](evidence/mediation-review-2026-12-20/qualification.md) records the scope accepted for M1–M5 at `a3ac11d`. Freeze nonessential Forge features until the broker-only profile is qualified. Automatic review delegation stays disabled. Frontier benchmarking remains deferred.
 
@@ -12,8 +14,8 @@ The [signed Level 1 receipt](evidence/mediation-review-2026-12-20/qualification.
 |---|---|
 | L2.1 · [Capability contract](inference-capability.md) | [Independent review](evidence/inference-contract-2026-12-20/README.md) passed for the offline specification. Accepted within the offline scope. |
 | L2.2 · [Independent broker](hull-inference-broker.md) | Offline core accepted. First upstream dependency is Hull-authenticated application and instance identity. Production record and credential sources remain pending. |
-| L2.3 · Restricted profile | Authenticated Hull channel, no direct provider access or keys in Forge |
-| L2.4 · Platform qualification | Independent native evidence of permitted broker traffic and denied direct communication |
+| L2.3 · [Restricted profile proposal](hull-execution-identity.md) | Bind application, artifact, instance and granting authority to a Hull-authenticated channel. [Admission and recovery](admission-recovery.md) are modeled offline. Design accepted. Native integration is paused. |
+| L2.4 · [Platform qualification](native-qualification.md) | Independent native evidence of permitted broker traffic and denied direct communication |
 | L2.5 · Hull-VM | Signed native offline jobs on both Linux architectures |
 | L2.6–L2.7 · Composition and confidentiality | Establish runtime correspondence and define the end-to-end observation model before broader claims |
 

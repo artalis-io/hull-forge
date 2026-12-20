@@ -1,0 +1,44 @@
+# L2.3–L2.5 qualification matrix and Forge-only work
+
+**Release gate.** Complete the native rows with a controlled receiver before any real inference provider. A simulated channel, an application claim of confinement or a passing abstract model cannot close a native row. Do not send customer data. Frontier benchmarking remains deferred.
+
+[Execution identity proposal](hull-execution-identity.md) · [Admission and recovery](admission-recovery.md) · [Signed offline baseline](hull-inference-broker.md)
+
+## Work available without upstream changes
+
+Keep the feature freeze. Prioritize repeatable evidence for the existing behavior.
+
+1. **Crash and concurrency qualification.** Extend the offline fixture with deterministic synchronization points before and after each durable transition. Use an independent recording process whose observations survive broker termination. Compare its request IDs and body digests with a read-only ledger snapshot. Repeat contention under injected delays, startup contention and cancellation.
+2. **Runtime correspondence.** Translate sanitized fixture traces into the reference state machine. Reject illegal transitions, stale grants and omitted charges. Keep positive traces and deliberately inconsistent controls. The finite design check is available now. Automated comparison of runtime traces remains open.
+3. **Policy parity and disclosure inventory.** Reuse the same synthetic job against local and externally labeled recording targets. Verify that only authorized projections leave. Exercise tools, retries, error handling and status separately, with bounded refusal evidence. No external inference needed.
+4. **Standalone reliability.** Qualify larger multi-file snapshots, interrupted saved sessions, compaction, stale approvals and reproducible Git export under existing tools. Use an offline provider and a fixed fixture corpus. Separate patch correctness from tool-loop completion. These tests can proceed without adding product functionality.
+
+## Preconditions and oracles
+
+Record exact revisions, build and image identities, target OS and architecture, profile, grant revision and non-secret test IDs. Use an independent receiver, a broker ledger reader and platform lifecycle events. Keep a chronological trace of decisions, queue wait, reservation, budget admission, dispatch, observed receipt, response persistence and restart. Inject failures on both sides of each transaction boundary. Preserve evidence of zero sends as well as sends. Use separate synthetic stores per scenario. Repeating an operation must use the original store. No credential values in evidence.
+
+| ID | Exercise | Required result | Baseline and dependency |
+|---|---|---|---|
+| I1 | Same account, unrelated apps. Same app, different builds. Same build, simultaneous instances. Same instance, wrong issuer or audience. | Only the exact admitted tuple can act. An upgrade requires fresh admission. | Account, app and instance simulated. Artifact and authority require Hull. |
+| I2 | Load-time request, missing manifest, incompatible runtime, degraded profile, unverified artifact or unavailable peer | No activated capability or external send. Terminate startup on an unsupported required profile. | Native Hull gate |
+| I3 | Exit, abnormal termination, channel disconnect, instance restart and reassignment of an old process identifier | Old handles and queued calls cannot dispatch. New instance receives no old grant. Race results agree with the recorded handoff order. | Channel loss simulated. Native process lifetime pending. |
+| A1 | Queue behind a blocked admission. Revoke, expire at the exact boundary, replace policy or end the instance. Repeat while waiting for a storage lock. | Zero late handoffs. No debit before admission. Preserve a committed debit if the handoff is later suppressed. | Model plus offline revocation evidence. Native lifecycle pending. |
+| A2 | Concurrent duplicate requests across processes, different grants for the same job, distinct jobs contending for the last unit | At most one handoff per job, no overspend. Matching IDs and digests for every observed send. | Offline SQLite passed. Repeat with independent native receiver. |
+| A3 | Missing credential, target mismatch, source substitution, wrong status origin, altered approval or malformed reply | No unapproved sends. No client-visible credential. Failed reply correlation yields unknown. | Partial offline evidence. Trusted source and vault pending. |
+| C1 | Kill broker before and after reservation, before commit and after commit before handoff | No startup replay. Reserved rows do not imply a charge. An admitted row survives with one charge even when no receiver saw it. | Offline failed-write checks. Process-crash campaign pending. |
+| C2 | Kill during transfer, after receiver records request, after headers and before confirmation | Zero or one receiver observation. One charge, unconfirmed until independently reconciled. No automatic replay. | Simulated lost response passed. Native interruptions pending. |
+| C3 | Kill after durable confirmation before returning result. Restart broker, client or both. | Original authorized owner can inspect a durable confirmation. Fresh instances cannot reclaim it. No additional attempt. | Offline restart evidence. Native binding pending. |
+| C4 | Restart with unavailable, corrupt, missing or rolled-back state. Interrupt power during persistence. | No automatic initialization or admission until the trusted ledger generation and quota are reconciled. | Missing table tested offline. Durability and rollback controls pending. |
+| D1 | Match local and external policies using two controlled receivers. Repeat on denial, errors, revocation and expiry. | Identical policy checks, receipts and charges under equivalent grants. Wrong recipient gets zero requests. | Forge-only synthetic parity possible. Native destinations pending. |
+| D2 | Seed prompts, tool results, summaries, persisted errors and provider errors with separate synthetic markers. Exercise retries and terminal projections. | V1 refuses unsupported classes. Only the exact authorized enum envelope reaches the receiver. No hidden retries, credential echo or raw error text. Every admitted or blocked operation is accounted for. | Some Level 1 controls exist. Full broker inventory pending. |
+| D3 | Repeat status requests across grants and source jobs, including adaptive requests and uncertain delivery. | Source and job limits hold across restarts. Observe frequency, timing and omissions separately. No inference of semantic confidentiality. | Offline source allowance passed. Observation policy remains open. |
+| P1 | Restricted client and tools request direct communication, credential access or service administration. Then complete one allowed operation. | Independent platform evidence of denial and one broker-mediated success. No provider key accessible to workload. Broker failure closes service. | Native Linux x86-64 and ARM64 separately, macOS ARM64 separately |
+| V1 | Offline build and test in signed guests. Confirm absence of inherited authority, handle untrusted guest output and interrupt cleanup. | No guest egress or broker access. Only trusted, independently attributable runner events can qualify for release. Fenced or unknown jobs stay unresolved. | Hull-VM native guest mode. Separate L2.5 gate. |
+
+## Standalone harness assessment
+
+At signed commit `77b0bcc`, Forge owns the agent loop, tool selection and approvals, session persistence, steering, context preparation and reviewed patch export. It can run without Codex, Claude Code, an MCP supervisor or Hull-VM. Hull builds the executable. The default `app` is a scripted demo. The [project profiles](project-pilot.md) use a model through an approved Herding Sparks gateway for live reasoning. Existing gateway profiles still receive credentials directly and retain Level 1 network authority.
+
+On macOS ARM64 the coordinator reran the signed tree's smoke, project, simulated project gateway, terminal, delegation, supervision and broker scripts offline. These covered relocated execution, a scoped edit, review, saved-session reopen, branching, undo, compaction, steering, cancellation and Git patch checks. [Earlier live project trials](project-qualification.md) used synthetic one-line edits. They do not establish large-repository reliability or a broker-only live deployment.
+
+The current scope is a standalone **snapshot-based coding pilot**. It lacks arbitrary shell execution, direct checkout writes and a qualified isolated build/test loop. External preparation and application of a Git patch remain operator steps. A successful status projection cannot establish useful frontier reasoning. That would require a separately authorized task and response contract, further disclosure review and explicit live authorization.
