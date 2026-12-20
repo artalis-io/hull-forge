@@ -48,6 +48,13 @@ def restrict(prefix, *allowed):
 
 
 pure = ("protocol/", "hull:encoding")
+restrict("routing/", "routing/")
+restrict("evaluation/", "evaluation/", "routing/contracts.ts", "project/symbols.ts")
+restrict("preview/", "preview/", "protocol/", "routing/contracts.ts", "evaluation/", "project/symbols.ts")
+for name, deps in closures.items():
+    if not name.startswith(("routing/", "evaluation/", "preview/")):
+        if any(dep.startswith(("routing/", "evaluation/", "preview/")) for dep in deps):
+            raise SystemExit(f"Offline routing dependency outside preview: {name}")
 restrict("delegation/contracts.ts", *pure)
 restrict("delegation/ledger.ts", *pure, "delegation/contracts.ts")
 restrict("delegation/budget.ts", *pure, "context/budget.ts", "delegation/contracts.ts")
