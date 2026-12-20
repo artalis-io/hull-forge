@@ -5,7 +5,7 @@ import { HerdingSparks } from "../providers/herding.ts";
 import type { Open } from "../providers/herding.ts";
 import { MemoryJournal } from "../sessions/journal.ts";
 import { check } from "../protocol/types.ts";
-import type { SessionEvent } from "../protocol/types.ts";
+import type { SessionEvent, InferenceMeter } from "../protocol/types.ts";
 import type { Stop } from "../protocol/cancel.ts";
 import { reviewFile } from "./reviewer.ts";
 import { projectTools } from "./registry.ts";
@@ -14,14 +14,14 @@ import { Snapshot } from "./snapshot.ts";
 import type { Checkpoint, StartSession } from "./ports.ts";
 import { prepare } from "./prepare.ts";
 
-export type Options = { tools?: string[], reviewFiles?: string[] }
+export type Options = { meter?: InferenceMeter, tools?: string[], reviewFiles?: string[] }
 
 export function projectLauncher(host: string, key: string, model: string, open?: Open, options: Options = {}): StartSession {
     return (input, writable, notify, prior, switched) => {
         let grants = options;
         if (switched) {
             const allowed = new Set(projectTools(writable.length > 0, new Set()).map(tool => tool.schema.name));
-            grants = { tools: options.tools?.filter(name => allowed.has(name)) };
+            grants = { meter: options.meter, tools: options.tools?.filter(name => allowed.has(name)) };
         }
         return projectSession(host, key, model, input, writable, open, grants, notify, prior);
     };
@@ -35,6 +35,7 @@ function projectSession(host: string, key: string, model: string, input: Record<
     const { snapshot, context } = prepared;
     let target = prior?.target;
     const provider = new HerdingSparks(host, key, options.tools?.length !== 0, undefined, open, {
+        meter: options.meter,
         confirmTarget(served) {
             check(target === undefined || target === served, "deployment_changed");
             target = served;

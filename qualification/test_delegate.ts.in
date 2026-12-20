@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { db } from "hull:db";
+import type { HttpStream } from "hull:http-client";
+import type { Open } from "../lib/providers/herding.ts";
+import { task } from "../lib/delegation/task.ts";
+import { delegation } from "../lib/delegation/worker.ts";
+import { TaskLedger } from "../lib/delegation/ledger.ts";
+import { projectLauncher } from "../lib/project/gateway.ts";
+
+const policy = { host: "example.invalid", model: "local", paths: ["a"], writable: [], tools: [],
+    budget: { requests: 3, tokens: 4096, timeoutMs: 2000 } };
+const input = (id: string) => ({ taskId: id, idempotencyKey: "key_" + id, prompt: "explain",
+    files: [{ path: "a", content: "public" }, { path: "b", content: "private-body" }] });
+function response(body: string) {
+    return { status: 200, headers: { "content-type": "text/event-stream" },
+        async readText() { const text = body; body = ""; return text || null; },
+        close() {}
+    } as unknown as HttpStream;
+}
+function start(id: string, tokens = 4096, usage = 40, command?: "cancel" | "steer" | "retry" | "failure") {
+    const job = task(input(id), { ...policy, budget: { ...policy.budget, tokens } });
+    const requests: string[] = [];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":8192}]}');
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+        requests.push(String(opts.body));
+        if (command === "failure") return response("data: malformed\n\n");
+        if (command === "retry" && requests.length === 1)
+            return Object.assign(response('{"error":{"code":"queue_full"}}'), { status: 429 });
+        const event = (doc: unknown) => "data: " + JSON.stringify(doc) + "\n\n";
+        return response(event({choices: [{index: 0, delta: {content: "reply"}, finish_reason: "stop"}]}) +
+            (usage ? event({choices: [], usage: {prompt_tokens: usage, completion_tokens: 2}}) : "") + "data: [DONE]\n\n");
+    };
+    const worker = delegation(job, new TaskLedger(db.default()), meter =>
+        projectLauncher(job.host, "test-only", job.model, open, {tools: job.tools, meter}), undefined, e => {
+        if (e.type === "text" && requests.length === 1) {
+            if (command === "cancel") worker.send({type: "cancel"});
+            if (command === "steer") worker.send({type: "steer", text: "focus on totals"});
+        }
+    });
+    return { worker, requests };
+}
+
+test("worker counts model usage across steering and excludes out-of-scope bodies", async () => {
+    const { worker, requests } = start("steer", 4096, 40, "steer");
+    const result = await worker.run();
+    test.eq(result.status, "completed");
+    test.eq(result.usage?.worker.total, 84);
+    test.eq(result.usage?.supervisor, null);
+    test.ok(requests[1].includes("focus on totals") && !requests.join("").includes("private-body"));
+});
+
+test("cancelled worker and deadline leave no proposal, concurrent claims do not restart", async () => {
+    const {worker} = start("cancel", 4096, 40, "cancel");
+    const pending = worker.run();
+    test.eq((await worker.run()).status, "running");
+    const report = await pending;
+    test.eq(report.status, "cancelled");
+    test.ok(!report.proposal);
+    const job = task(input("deadline"), {...policy, budget: {...policy.budget, timeoutMs: 30}});
+    const blocked: Open = async () => new Promise<HttpStream>(() => {});
+    const timed = delegation(job, new TaskLedger(db.default()), meter =>
+        projectLauncher(job.host, "test-only", job.model, blocked, {tools: [], meter}));
+    test.eq((await timed.run()).error, "deadline_exceeded");
+});
+
+test("enforce admission, cap output and abort on unaccounted or excessive actual tokens", async () => {
+    const tiny = start("tiny", 1);
+    test.eq((await tiny.worker.run()).error, "token_budget_exhausted");
+    test.eq(tiny.requests.length, 0);
+    const capped = start("cap", 400);
+    test.eq((await capped.worker.run()).status, "completed");
+    test.ok(JSON.parse(capped.requests[0]).max_tokens < 400);
+    test.eq((await start("missing", 4096, 0).worker.run()).error, "usage_missing");
+    const over = await start("over", 4096, 5000).worker.run();
+    test.eq(over.error, "token_budget_exhausted");
+    test.eq(over.usage?.worker.total, 5002);
+    test.ok(!over.proposal);
+});
+
+test("task data cannot grant extra paths or nested workers", () => {
+    let rejected = 0;
+    try { task({...input("extra"), tools: ["write"]}, policy); } catch { rejected++; }
+    try { task(input("nested"), {...policy, tools: ["delegate_review"]}); } catch { rejected++; }
+    try { task(input("escape"), {...policy, writable: ["b"]}); } catch { rejected++; }
+    test.eq(rejected, 3);
+});
+
+test("admission retry keeps the original reservation and provider failure is terminal", async () => {
+    const retry = start("retry", 4096, 40, "retry");
+    const result = await retry.worker.run();
+    test.eq(result.status, "completed");
+    test.eq(result.usage?.worker.requests, 2);
+    test.ok((result.usage?.worker.reserved ?? 0) > 0);
+    const failed = start("bad_provider", 4096, 40, "failure");
+    const failure = await failed.worker.run();
+    test.eq(failure.status, "failed");
+    test.ok(!failure.proposal);
+    test.eq((await failed.worker.run()).status, "failed");
+    test.eq(failed.requests.length, 1);
+});
+
+test("abandoned claims stay blocked after reopening", async () => {
+    const job = task(input("abandoned"), policy);
+    new TaskLedger(db.default()).claim(job);
+    const next = new TaskLedger(db.default());
+    test.eq(next.status(job.id).status, "running");
+    const blocked = delegation(job, next, () => { throw new Error("already claimed"); });
+    test.eq((await blocked.run()).status, "running");
+});

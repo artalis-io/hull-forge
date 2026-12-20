@@ -48,6 +48,11 @@ def restrict(prefix, *allowed):
 
 
 pure = ("protocol/", "hull:encoding")
+restrict("delegation/contracts.ts", *pure)
+restrict("delegation/ledger.ts", *pure, "delegation/contracts.ts")
+restrict("delegation/budget.ts", *pure, "context/budget.ts", "delegation/contracts.ts")
+restrict("delegation/task.ts", *pure, "project/registry.ts", "project/snapshot.ts", "tools/dispatcher.ts", "tools/contracts.ts",
+         "delegation/budget.ts", "delegation/contracts.ts", "context/budget.ts", "hull:crypto")
 restrict("mcp/server.ts", *pure)
 evidence = ("supervision/", "project/index.ts", "project/symbols.ts", "project/lines.ts",
             "project/review.ts", "project/snapshot.ts", "resources/catalog.ts", "hull:crypto")
@@ -70,8 +75,9 @@ restrict("project/events.ts", *pure)
 for name, deps in closures.items():
     if name != "project/terminal.ts" and "hull:tui" in deps:
         raise SystemExit(f"Terminal dependency outside terminal adapter: {name}")
-for dep in closures["project/interactive.ts"] | closures["project/client.ts"]:
-    if dep in {"project/gateway.ts", "project/store.ts", "project/tools.ts", "project/export.ts",
+for dep in (closures["project/interactive.ts"] | closures["project/client.ts"] |
+            closures["delegation/worker.ts"]):
+    if dep in {"delegation/ledger.ts", "project/gateway.ts", "project/store.ts", "project/tools.ts", "project/export.ts",
                "providers/herding.ts", "hull:db", "hull:http-client", "hull:fs"}:
         raise SystemExit(f"Project workflow reaches concrete adapter {dep}")
 print(f"PASS static dependency boundaries and cycle check across {len(edges)} modules")

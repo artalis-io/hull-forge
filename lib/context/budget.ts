@@ -25,12 +25,16 @@ export function capacity(model: Model, key: KeyLimits, requested: number, ceilin
         least(window, model.max_prompt_tokens, key.max_prompt_tokens)) };
 }
 
+export function initialEstimate(messages: Message[], tools: Schema[]) {
+    return Math.ceil(JSON.stringify({ messages, tools }).length / 4) + 32;
+}
+
 // psi uses the last measured response plus a heuristic tail. Only the gateway can count the templated prompt.
 export function estimate(model: Model, messages: Message[], tools: Schema[], last?: Anchor) {
     const valid = last && last.model === model.id && last.schemas === JSON.stringify(tools);
     return valid
         ? last.tokens + Math.ceil(JSON.stringify(messages.slice(last.count)).length / 4) + 32
-        : Math.ceil(JSON.stringify({ messages, tools }).length / 4) + 32;
+        : initialEstimate(messages, tools);
 }
 
 export function budget(model: Model, key: KeyLimits, messages: Message[], tools: Schema[], requested: number,
