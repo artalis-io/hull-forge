@@ -22,7 +22,7 @@ This implementation order fits within the existing P0–P7 release gates. The fi
 
 **Evaluation.** Start with three fixed tasks — locate a cross-file caller, explain a Hull route, and assess a proposed change. Compare whole-snapshot prompting with the compact workflow on identical inputs. Record tool schema bytes, result bytes, model-reported tokens, calls, correct locations and missed changes. Include capture and retry costs. A smaller serialized response alone cannot establish lower inference cost.
 
-**Local evidence, 20 December 2026.** Steps 1 and 2 have working read-only implementations. On macOS ARM64 with Hull 0.30.3, the [SDK check](../qualification/mcp-sdk.sh) used Python MCP 1.30.0 and protocol 2025-11-25. For the `projectContext` lookup in `lib/project`, the 82,801-byte importer output produced a 259-byte first planning result with the correct definition and caller. The test excluded protocol framing and model usage. Steps 3–5 remain planned.
+**Local evidence, 20 December 2026.** Steps 1 and 2 have working read-only implementations. On macOS ARM64 with Hull 0.30.3, the [SDK check](../qualification/mcp-sdk.sh) used Python MCP 1.30.0 and protocol 2025-11-25. For the `projectContext` lookup in `lib/project`, the 82,801-byte importer output produced a 259-byte first planning result with the correct definition and caller. The test excluded protocol framing and model usage. [Step 3](delegation.md) now runs a single worker through a separate CLI or embedded controller. Simulated streams cover probe and retry accounting, scope, steering, cancellation, timeout, replay and withheld proposals. Live cost and quality measurements remain open. Steps 4 and 5 remain planned.
 
 ## Decision record and open questions
 

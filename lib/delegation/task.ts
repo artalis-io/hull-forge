@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { crypto } from "hull:crypto";
+import { encoding } from "hull:encoding";
+import { check, record } from "../protocol/types.ts";
+import { Snapshot } from "../project/snapshot.ts";
+import { projectTools } from "../project/registry.ts";
+import { limits } from "./budget.ts";
+import type { Limits } from "./budget.ts";
+
+export type Policy = {
+    host: string, model: string, paths: string[], writable: string[], tools: string[], budget: Limits
+}
+
+export function identifier(value: unknown) {
+    check(typeof value === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(value), "invalid_task_id");
+    return value;
+}
+
+function count(n: unknown): n is number {
+    return typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+}
+
+function distinct(values: string[], max: number) {
+    check(values.length <= max && new Set(values).size === values.length, "invalid_scope");
+    return [...values].sort();
+}
+
+export function task(input: Record<string, unknown>, policy: Policy) {
+    check(Object.keys(input).every(k => ["taskId", "idempotencyKey", "prompt", "files", "supervisorUsage"].includes(k)),
+        "unexpected_task_field");
+    const id = identifier(input.taskId), key = identifier(input.idempotencyKey);
+    const prompt = input.prompt;
+    check(typeof prompt === "string" && prompt.trim() && prompt.length <= 7680, "invalid_task");
+    const source = new Snapshot(input.files);
+    const paths = distinct(policy.paths, 16), writable = distinct(policy.writable, 16);
+    check(paths.length && writable.every(path => paths.includes(path)), "invalid_scope");
+    const files = paths.map(path => {
+        const file = source.get(path);
+        check(file, "missing_file");
+        return { path, content: file.content };
+    });
+    const tools = distinct(policy.tools, 6);
+    const available = projectTools(!!writable.length, new Set()).map(t => t.schema.name);
+    check(tools.every(tool => available.includes(tool)), "invalid_worker_tool");
+    const { host, model } = policy;
+    check(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host) && /^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(model),
+        "invalid_destination");
+    const budget = limits(policy.budget.tokens, policy.budget.requests, policy.budget.timeoutMs);
+    let supervisor = null;
+    if (input.supervisorUsage !== undefined) {
+        const usage = input.supervisorUsage;
+        check(record(usage) && count(usage.input) && count(usage.output), "invalid_supervisor_usage");
+        supervisor = { input: usage.input, output: usage.output };
+    }
+    const request = { files, context: { selected: paths, instructions: false, tokens: 2048 },
+        prompt: "Complete this scoped task. Never claim approval. End with a JSON object containing a summary string " +
+            "and a questions array of unresolved questions.\n" + prompt };
+    const encoded = JSON.stringify([1, host, model, request, writable, tools, budget, supervisor]);
+    const fingerprint = encoding.hex.encode(crypto.sha256(encoded));
+    return { id, key, fingerprint, model, host, request, writable, tools, budget, supervisor };
+}
+
+export type Task = ReturnType<typeof task>;

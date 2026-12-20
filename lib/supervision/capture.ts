@@ -27,9 +27,9 @@ function project(topic: string, row: unknown, snapshot: Snapshot) {
         return { task: text(row.task, 48), text: text(row.text, 1536), truncated: row.truncated };
     case "validation": {
         const path = text(row.path, 256);
-        check(snapshot.get(path) && /\.(js|lua)$/.test(path) && typeof row.ok === "boolean" &&
+        check(snapshot.get(path) && /\.(js|lua|ts|mts)$/.test(path) && (typeof row.ok === "boolean" || row.ok === null) &&
             typeof row.findings === "number" && Number.isSafeInteger(row.findings) && row.findings >= 0, "invalid_capture");
-        return { path, ok: row.ok, findings: row.findings, error: text(row.error, 1024) };
+        return { path, ok: row.ok, supported: row.ok !== null, findings: row.findings, error: text(row.error, 1024) };
     }
     default: throw new Fault("invalid_capture");
     }

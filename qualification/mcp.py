@@ -49,6 +49,10 @@ assert limited[3]["error"]["code"] == -32602
 
 source = 'function add(n) { return n + 1; } // private-body\n'
 files = [{"path": "math.js", "content": source}, {"path": "use.ts", "content": "add(4);"}]
+for name, text in [("typed.ts", 'import { app } from "hull:app"; const n: number = 1;'),
+                   ("bad.mts", "enum Example { One }"), ("imports.js", 'import { app } from "hull:app";')]:
+    Path(name).write_text(text)
+    files.append({"path": name, "content": text})
 Path("math.js").write_text(source)
 Path("app.lua").write_text('app.manifest({modules={"hull/http-server@1"}})\napp.get("/total", function(req, res) res:text("ok") end)\n')
 Path("request").write_text(json.dumps({"prompt": "private-prompt", "files": files}))
@@ -59,7 +63,8 @@ operator = [sys.executable, capture, "--snapshot", "request", "--proposal", "pro
 bad = subprocess.run(operator + ["--validate", "use.ts"], capture_output=True)
 assert bad.returncode and not bad.stdout
 bundle = subprocess.check_output(operator + ["--manifest", "--routes", "--errors", "--context", "build",
-                                             "--validate", "math.js"])
+                                             "--validate", "math.js", "--validate", "typed.ts",
+                                             "--validate", "bad.mts", "--validate", "imports.js"])
 assert b"private-prompt" not in bundle and b"private-answer" not in bundle
 data.write_bytes(bundle)
 responses = run(["{", message("tools/list", {}, 9)] + start + [
@@ -75,7 +80,15 @@ assert len(responses[3]["result"]["tools"]) == 4
 assert responses[4]["result"] == {}
 assert payload(responses[5])["changes"] == 1
 assert payload(responses[6])["items"] == [{"method": "GET", "pattern": "/total"}]
-assert payload(responses[7])["items"][0]["ok"] is True
+plain, typed, enum, imports = payload(responses[7])["items"]
+assert plain["ok"] is True
+assert typed["ok"] is (True if typed["supported"] else None)
+assert imports["ok"] is (True if imports["supported"] else None)
+if enum["supported"]:
+    assert enum["ok"] is False and "ts.unsupported" in enum["error"]
+else:
+    assert enum["ok"] is None
+print("PASS Hull validation support for TS and JS imports", typed["supported"], imports["supported"])
 assert payload(responses[8])["symbols"]["items"][0]["possibleCallers"] == [["use.ts", 1]]
 assert payload(responses[9])["digest"] == digest and payload(responses[9])["items"][0]["removedLines"] == 1
 assert all(r["result"]["isError"] for r in responses[10:13])

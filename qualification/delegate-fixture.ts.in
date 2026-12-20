@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { db } from "hull:db";
+import type { HttpStream } from "hull:http-client";
+import { workerCli } from "./lib/delegation/cli.ts";
+
+app.manifest({
+    modules: ["hull/db@1", "hull/encoding@1", "hull/crypto@1", "hull/time@1", "hull/http-client@1", "hull/sse-client@1"],
+    env: ["HSCLI_API_HOST"]
+});
+
+let n = 0;
+app.main(ctx => workerCli(ctx, db.default(), async (_, url, opts) => {
+    ctx.stderr.write("gateway\n");
+    let body: string;
+    if (url.endsWith("/models")) body = '{"data":[{"id":"local","context_length":8192}]}';
+    else if (url.endsWith("/hs/key")) body = '{"limits":{"max_tokens":512}}';
+    else {
+        const request = String(opts.body);
+        if (request.includes("private-body") || request.includes("secret.js")) throw new Error("scope");
+        const call = (name: string, args: unknown) => ({ tool_calls: [{ index: 0, id: name,
+            function: { name, arguments: JSON.stringify(args) } }] });
+        const delta = n === 0 ? call("echo", { value: "violet" }) : n === 1 ?
+            call("write", {path: "a.ts", content: "updated", revision: 1}) :
+            { content: JSON.stringify({ summary: "Changed a.ts", questions: ["Which tests?"] }) };
+        const finish_reason = n++ < 2 ? "tool_calls" : "stop";
+        const event = (doc: unknown) => "data: " + JSON.stringify(doc) + "\n\n";
+        body = event({choices: [{index: 0, delta, finish_reason}]}) +
+            event({choices: [], usage: { prompt_tokens: 70, completion_tokens: 5, total_tokens: 75 }}) + "data: [DONE]\n\n";
+    }
+    return { status: 200, headers: { "content-type": "text/event-stream" },
+        async readText() { const text = body; body = ""; return text || null; },
+        close() {}
+    } as unknown as HttpStream;
+}));

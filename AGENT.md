@@ -11,6 +11,7 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Project context and snapshot tools | `lib/project/`, `qualification/project.ts.in`, `tests/test_project.ts` |
 | Checkpoint contracts, recovery and SQLite | `lib/project/checkpoints.ts`, `lib/project/history.ts`, `lib/project/store.ts` |
 | Saved session navigation | `lib/project/navigation.ts`, `qualification/hs-project-session.ts.in` |
+| Worker scope, accounting and replay | `lib/delegation/`, `qualification/delegate.sh`, `docs/delegation.md` |
 | Hull capture and bounded evidence | `scripts/capture-hull.py`, `lib/supervision/` |
 | MCP transport and tools | `lib/mcp/`, `qualification/mcp.ts.in`, `qualification/mcp.sh` |
 | Operator import | `scripts/import-project.py` |
@@ -52,6 +53,7 @@ sh qualification/project.sh
 sh qualification/hs-project.sh
 sh qualification/import.sh
 sh qualification/mcp.sh
+sh qualification/delegate.sh
 python3 qualification/architecture.py
 git diff --check
 ```

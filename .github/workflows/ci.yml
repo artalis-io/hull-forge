@@ -44,5 +44,7 @@ jobs:
         run: sh qualification/import.sh
       - name: Hull capture and read-only Forge MCP server
         run: sh qualification/mcp.sh
+      - name: Budgeted delegation with simulated streams
+        run: sh qualification/delegate.sh
       - name: Module dependency boundaries
         run: python3 qualification/architecture.py

@@ -42,7 +42,7 @@ The operator selects each input explicitly. The capture script runs a fixed set 
 | `--errors` | Available reload and type diagnostic summaries. Messages can include sensitive excerpts. An empty list does not prove a successful build. |
 | `--context build` | A minimal task guide capped at 768 characters with a truncation flag. Repeat for other tasks listed by `hull agent context --list`. |
 | `--snapshot request.json` | File count, ranked paths and lexical JS/TS symbol hints. Prompt and resource settings are dropped. |
-| `--validate path.js` | Validation status, finding count and any error for an imported file matching the checkout. Repeat for other JS or Lua files. Hull 0.30.3 rejects TypeScript here. |
+| `--validate path.js` | Validation status, finding count and any error for an imported file matching the checkout. Repeat for JS, Lua, TS or MTS. Hull 0.30.3 lacks TypeScript validation and can fail to load JS imports. Forge reports those limitations with `supported: false` and `ok: null`. Builds with [Hull #1335](https://github.com/artalis-io/hull/pull/1335) check single-file syntax and sandbox rules with placeholder imports. Check types and imported names separately. |
 | `--proposal proposal.json` | Change summaries and digest from an existing Forge proposal for the same snapshot. Requires `--snapshot`. No answer or patch body is returned. |
 
 Captures use version 1 and are limited to 2 MiB. Source retains the [snapshot limits](project-pilot.md#calls-and-limits). The server checks each proposed before-value and the digest at startup. This establishes consistency with the captured files. It grants no write permission and cannot establish authorship, operator approval, test success or checkout freshness.
@@ -60,7 +60,7 @@ The [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/b
 
 Missing inputs remove the corresponding tools from discovery. Every tool returns JSON in one MCP text item. Pages contain at most 12 entries and a zero-based `next` offset or null. Use `symbols.next` for planning. An oversized entry yields an omission marker. Result text is capped at 4,096 JavaScript string units. The server rejects request lines longer than 65,536 units after reading them. Protocol errors use JSON-RPC errors. Tool argument failures use `isError`.
 
-There is no arbitrary command, source read, model launch, live test, patch approval or write endpoint. An MCP client cannot activate further Hull commands by passing arguments. The server does not depend on Hull's own MCP server.
+There is no arbitrary command, source read, model launch, live test, patch approval or write endpoint. Use the separate [delegation profile](delegation.md) to run a worker and explicitly import a resulting proposal for review. An MCP client cannot activate further Hull commands by passing arguments. The server does not depend on Hull's own MCP server.
 
 ## Qualification
 

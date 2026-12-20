@@ -8,6 +8,12 @@ The [supervision profile](supervision.md) splits operator capture, evidence quer
 
 Keep worker execution in a distinct profile. A future supervisor may request a scoped task through an authenticated controller. Neither MCP discovery nor project data can grant that authority.
 
+## Delegated execution
+
+The [worker profile](delegation.md) assembles the gateway and SQLite ledger at the CLI boundary. Task preparation copies only operator-selected files and checks allowed tools against the trusted registry. The controller claims an identity before launching one turn. It depends on a ledger interface and a session factory. A single conditional update publishes the report and optional proposal. Failed or interrupted work never publishes a patch.
+
+The inference meter reserves each stream at the provider boundary so a tool probe or retry cannot escape the allowance. The provider reports usage through the meter interface. Only the budget module owns aggregate accounting. The worker cannot invoke the approval or export commands.
+
 ## Implemented project boundaries
 
 The [harness review](harness-review.md#architecture-review) describes the current implementation and remaining couplings. `lib/resources/` parses inert snapshot resources. `project/prepare.ts` combines the catalog, prompt and selected context. `project/ports.ts` defines the session factory and storage interfaces. The project CLI selects the gateway and storage adapters. Tools and interactive review share line comparison. Approval and undo live in `project/changes.ts`. Git export goes through offline approval.
