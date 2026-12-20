@@ -48,5 +48,7 @@ jobs:
         run: sh qualification/delegate.sh
       - name: Offline worker routing
         run: sh qualification/route.sh
+      - name: Persistent supervision and delegation costs
+        run: sh qualification/work.sh
       - name: Module dependency boundaries
         run: python3 qualification/architecture.py

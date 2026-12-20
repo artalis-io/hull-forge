@@ -35,6 +35,7 @@ export function delegation(job: Task, ledger: Ledger, launch: (meter: InferenceM
     async function run(): Promise<Report> {
         const previous = ledger.claim(job);
         if (previous) return previous;
+        const startedAt = Date.now();
         const meter = new WorkerBudget(job.budget);
         let expired = false, active = true;
         void hull.sleep(job.budget.timeoutMs).then(() => {
@@ -66,6 +67,8 @@ export function delegation(job: Task, ledger: Ledger, launch: (meter: InferenceM
             active = false;
             turn = undefined;
         }
+        result.startedAt = startedAt;
+        result.elapsedMs = Date.now() - startedAt;
         result.usage = { supervisor: job.supervisor, worker: meter.report() };
         ledger.finish(job, result, artifact);
         return result;
