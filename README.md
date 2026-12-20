@@ -15,7 +15,7 @@ The default `app` is a small offline demonstration with one approved fixture rea
 
 ## Supervise a project
 
-Follow the [Forge MCP setup](docs/supervision.md) to prepare a private capture and connect a client over stdio. The server answers locally with bounded summaries. Use [budgeted delegation](docs/delegation.md) to submit a scoped task and retrieve its proposal separately. The [supervision roadmap](docs/roadmap.md#development-supervision-workstream) covers model routing and isolated verification.
+Follow the [Forge MCP setup](docs/supervision.md) to prepare a private capture and connect a client over stdio. The server answers locally with bounded summaries. Use [budgeted delegation](docs/delegation.md) to submit a scoped task and retrieve its proposal separately. Use the [offline routing preview](docs/model-routing.md) to compare recorded worker outcomes without inference. The [supervision roadmap](docs/roadmap.md#development-supervision-workstream) covers model routing and isolated verification.
 
 ## Try it offline
 

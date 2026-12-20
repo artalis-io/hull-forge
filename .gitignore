@@ -13,3 +13,5 @@
 /forge-mcp
 /forge-supervision.json
 /forge-delegate
+/forge-route
+__pycache__/

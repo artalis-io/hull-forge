@@ -46,5 +46,7 @@ jobs:
         run: sh qualification/mcp.sh
       - name: Budgeted delegation with simulated streams
         run: sh qualification/delegate.sh
+      - name: Offline worker routing
+        run: sh qualification/route.sh
       - name: Module dependency boundaries
         run: python3 qualification/architecture.py
