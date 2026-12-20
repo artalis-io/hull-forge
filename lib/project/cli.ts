@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { run } from "../standalone/cli.ts";
-import { operator, standalone } from "../egress/profiles.ts";
+import { operator } from "../egress/profiles.ts";
 import type { Open } from "../providers/herding.ts";
 import { browse } from "./navigation.ts";
 import { ProjectStore } from "./store.ts";
@@ -13,11 +12,6 @@ import { projectLauncher, projectTurn } from "./gateway.ts";
 import { readInput, projectOptions } from "./input.ts";
 import { bytes } from "./snapshot.ts";
 import { openTurn, proposal } from "./client.ts";
-
-// Both CLI profiles compose the same mandatory transport here.
-export function standaloneCli(ctx: Hull.MainContext, sql: Hull.DbConnection, live: LiveTurn) {
-    return run(ctx, sql, live, standalone);
-}
 
 export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.DbConnection, live?: LiveTurn) {
     const stop = new Stop();
