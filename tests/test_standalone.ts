@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { completeCapture, configVerdict } from "../lib/verification/config.ts";
 import { authorizeDisclosure, loopback } from "../lib/disclosure/kernel.ts";
 import type { Release, ReleasePolicy } from "../lib/disclosure/kernel.ts";
 import { newTask, taskMessage, updateTask } from "../lib/project/task.ts";
@@ -58,4 +59,35 @@ test("usage reports unresolved calls separately and refuses duplicate settlement
     rejects(() => first.settle({ prompt_tokens: 1, completion_tokens: 1 }));
     test.eq(usage.report().input, 10);
     test.eq(usage.report().unreported, 1);
+});
+
+test("host check requires both literal flags and agrees with converter", () => {
+    const good = '{"compilerOptions":{"strict":true,"noEmit":true}}';
+    const bad = '{"compilerOptions":{"strict":"true","noEmit":true}}';
+    test.eq(configVerdict(good, good), "passed");
+    test.eq(configVerdict(bad, bad), "failed");
+    test.eq(configVerdict(good, bad), "inconclusive");
+    test.eq(configVerdict(good, ""), "inconclusive");
+    test.eq(configVerdict("{}", "{}"), "inconclusive");
+});
+
+test("host check requires a complete, quiet conversion", () => {
+    const facts = { status: 0, signal: null, timedOut: false, idleTimedOut: false, stdoutTruncated: false,
+        stderrTruncated: false, stdoutLength: 20, stderrLength: 0 };
+    test.ok(completeCapture(facts, 20, 0));
+    test.ok(!completeCapture(facts, 19, 0));
+    test.ok(!completeCapture({ ...facts, stderrLength: 1 }, 20, 0));
+    test.ok(!completeCapture({ ...facts, stderrLength: 1 }, 20, 1));
+    for (const flag of ["timedOut", "idleTimedOut", "stdoutTruncated", "stderrTruncated"])
+        test.ok(!completeCapture({ ...facts, [flag]: true }, 20, 0));
+});
+
+test("repair is single-file, explicitly writable and cannot carry arbitrary prompts", () => {
+    const args = ["--repair-from", "a".repeat(64), "--include", "tsconfig.json", "--headless"];
+    rejects(() => options(args, "fixture"));
+    args.push("--allow-write", "tsconfig.json");
+    test.ok(options(args, "fixture").repairFrom);
+    rejects(() => options([...args, "override"], "fixture"));
+    rejects(() => options([...args, "--include", "other"], "fixture"));
+    rejects(() => options([...args, "--resume", "existing"], "fixture"));
 });

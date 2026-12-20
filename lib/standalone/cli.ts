@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { claimRepair } from "../verification/repair.ts";
 import { crypto } from "hull:crypto";
 import { Fault, check } from "../protocol/types.ts";
 import { Stop } from "../protocol/cancel.ts";
@@ -69,7 +70,8 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         }
         const key = local ? "" : ctx.stdin.readSecret("Provider key> ")?.trim();
         check(local || key, "missing_key");
-        let prompt = opt.prompt;
+        let prompt = opt.repairFrom
+            ? claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content) : opt.prompt;
         if (!resume && !prompt && !opt.probe) {
             display("Task> ");
             prompt = ctx.stdin.read()?.trim() ?? "";
@@ -126,6 +128,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const { tools, errors: toolErrors, meter } = segments[segments.length - 1];
         const receipt = { version: 1, id, runId,
             segments: segments.map(s => ({ id: s.id, usage: s.meter.report(), tools: s.tools, toolErrors: s.errors })), baseline, provider, host, model, elapsedMs: Date.now() - started,
+            repairFrom: opt.repairFrom || undefined,
             exit: code, error: error || undefined, status: code === 130 ? "cancelled" : code ? "failed" :
                 toolErrors ? "completed_with_tool_errors" : "completed", toolErrors,
             usage: meter.report(), verification: "not_run", applied: false, approvedDigest: outcome.result.digest,

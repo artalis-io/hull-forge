@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Developer-only test. Run in two separate processes with a fresh private test database.
+import { app } from "hull:app";
+import { db } from "hull:db";
+import { claimRepair } from "./lib/verification/repair.ts";
+import { ledger } from "./lib/verification/ledger.ts";
+import { check, Fault } from "./lib/protocol/types.ts";
+import { capture } from "./lib/standalone/workspace.ts";
+import { Changes } from "./lib/project/changes.ts";
+import { Snapshot } from "./lib/project/snapshot.ts";
+import { ProjectStore } from "./lib/project/store.ts";
+import { MemoryJournal } from "./lib/sessions/journal.ts";
+import { freezeConfig } from "./lib/verification/input.ts";
+
+app.manifest({
+    state: { name: "forge-controls" }, databases: { named: { default: "@state/controls.db" } },
+    modules: ["hull/db@1", "hull/crypto@1", "hull/encoding@1", "hull/fs@1"],
+    fs: { read: ["tsconfig.json"] }, env: ["PWD"]
+});
+
+function refuses(code: string, operation: () => unknown) {
+    try { operation(); }
+    catch (e) { if (e instanceof Fault && e.message === code) return; throw e; }
+    throw Error("expected refusal " + code);
+}
+
+app.main(ctx => {
+    const sql = db.default();
+    const [mode, id] = ctx.args;
+    if (mode === "claim") {
+        check(!sql.query("SELECT name FROM sqlite_master WHERE name LIKE 'forge_%'").length, "fresh_database_required");
+        const log = ledger(sql);
+        const expired = log.plan("{}");
+        sql.exec("UPDATE forge_host_v1 SET expires=0 WHERE id=?", [expired]);
+        refuses("expired_or_consumed", () => log.claim(expired, "{}"));
+        const planned = log.plan("{}");
+        refuses("stale_intent", () => log.claim(planned, "changed"));
+        log.claim(planned, "{}");
+        ctx.stdout.write(planned + "\n");
+        return 0;
+    }
+    check(mode === "reopen" && id, "expected_reopen");
+    const log = ledger(sql);
+    check(log.receipt(id).phase === "uncertain" && !log.receipt(id).result, "lost_claim");
+    refuses("expired_or_consumed", () => log.claim(id, "{}"));
+    const path = "tsconfig.json";
+    const { files, baseline } = capture([path], []);
+    const current = freezeConfig(ctx, sql, []);
+    const intent = JSON.stringify({recipe: "strict-noemit-v1", scope: current.scope});
+    const operation = log.plan(intent);
+    const claim = () => claimRepair(sql, operation, "session", ctx.env.PWD, baseline, current.input);
+    refuses("no_current_failure", claim);
+    log.claim(operation, intent);
+    refuses("no_current_failure", claim);
+    log.finish(operation, { verdict: "failed", diagnostic: "private-marker" });
+    refuses("no_current_failure", () => claimRepair(sql, operation, "session", ctx.env.PWD, baseline, "stale"));
+    check(!claim().includes("private-marker"), "diagnostic_disclosure");
+    refuses("repair_already_claimed", claim);
+    const origin = JSON.stringify(["forge-v1", ctx.env.PWD, baseline, "compatible", ""]);
+    const store = new ProjectStore(sql, "control", origin, "fixture");
+    const base = new Snapshot(files), working = base.copy();
+    const changes = new Changes(base, working);
+    const before = changes.begin();
+    const updated = '{"compilerOptions":{"strict":true,"noEmit":true}}';
+    working.put(path, updated, 1);
+    check(changes.complete(before), "expected_change");
+    const journal = new MemoryJournal("project", Date.now);
+    journal.append(1, 0, { type: "state", state: "preparing" });
+    journal.append(1, 0, { type: "message", message: { role: "user", content: "config control" } });
+    journal.append(1, 1, { type: "message", message: { role: "assistant", content: "done", calls: [], finish: "stop" } });
+    journal.append(1, 1, { type: "state", state: "completed" });
+    const save = () => store.save({ ...changes.serialize(), input: {files}, events: journal.history(),
+        target: "fixture", notice: "" });
+    save();
+    const freeze = () => freezeConfig(ctx, sql, ["--resume", "control", "--model", "fixture"]);
+    refuses("pending_edits", freeze);
+    changes.inspect();
+    check(changes.approve([path]).status === "approved", "approval_failed");
+    save();
+    check(freeze().input === updated && freeze().scope.baseline === baseline, "wrong_overlay");
+    ctx.stdout.write("PASS restart, expiry, stale intent, pending and approved overlays\n");
+    return 0;
+});

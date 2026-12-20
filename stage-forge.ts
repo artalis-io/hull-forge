@@ -7,7 +7,7 @@ import { encoding } from "hull:encoding";
 app.manifest({
     state: { name: "forge-stage" }, env: ["HULL_STATE_DIR"],
     modules: ["hull/fs@1", "hull/encoding@1"],
-    fs: { read: ["lib/", "qualification/", "@state/src/"], write: ["@state/src/"] }
+    fs: { read: ["lib/", "host/", "qualification/", "@state/src/"], write: ["@state/src/"] }
 });
 
 function resolve(parent: string, spec: string) {
@@ -26,12 +26,23 @@ function resolve(parent: string, spec: string) {
 app.main(ctx => {
     if (!ctx.env.HULL_STATE_DIR || (fs.stat("@state/src") && fs.list("@state/src").length))
         throw Error("Set HULL_STATE_DIR to a fresh temporary directory");
+    const controls = ctx.args.includes("--host-controls");
+    const host = controls || ctx.args.includes("--host-check");
+    const allowed = new Set(["app", "db", "fs", "crypto", "encoding", "time"]);
     const seen = new Set<string>();
     function stage(input: string, output: string) {
         if (seen.has(output)) return;
         seen.add(output);
         const source = encoding.utf8.decode(fs.read(input));
         if (source === null) throw Error(input);
+        if (host) {
+            // Keep the entire checker's dependency closure offline. Only its entry can launch.
+            for (const match of source.matchAll(/["']hull[:/]([\w-]+)/g)) {
+                if (!allowed.has(match[1]) && !(output === "app.ts" && !controls && match[1] === "exec"))
+                    throw Error("Unexpected host module in " + input);
+            }
+            if (/\bhosts\s*:|\bimport\s*\(/.test(source)) throw Error("Unexpected host authority in " + input);
+        }
         // Follow Forge's static named imports and re-exports, including type dependencies.
         const edges = /^(?:import|export)\s+(?:type\s+)?\{[^}]*\}\s+from\s+["']([^"']+)["']/gm;
         for (const match of source.matchAll(edges)) {
@@ -42,7 +53,10 @@ app.main(ctx => {
         }
         fs.write("@state/src/" + output, source, { private: true });
     }
-    stage("qualification/forge.ts.in", "app.ts");
+    if (host) {
+        if (ctx.args.length !== 1) throw Error("host profile must be selected alone");
+        stage(controls ? "host/controls.ts.in" : "host/check.ts.in", "app.ts");
+    } else stage("qualification/forge.ts.in", "app.ts");
     if (ctx.args.includes("--tests")) {
         for (const name of ["compatible", "disclosure", "herding", "hs_project"])
             stage("qualification/test_" + name + ".ts.in", "tests/test_" + name + ".ts");
