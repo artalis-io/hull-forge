@@ -60,7 +60,7 @@ assert summary["label"] == "project-only" and summary["origin"] == "worker"
 audit = run("--receipts flow change")["receipts"]
 assert len(audit) == 3 and all(r["status"] == "200" and len(r["bodyDigest"]) == 64 for r in audit)
 assert len({r["bodyDigest"] for r in audit}) == 3
-assert all(r["version"] == 2 and r["policyRevision"] == 1 and r["origin"] == "worker-session"
+assert all(r["version"] == 3 and r["policyRevision"] == 1 and r["origin"] == "worker-session"
            and r["classification"] == "project-only" and r["purpose"] == "worker-inference" for r in audit)
 assert "Changed a.ts" not in json.dumps(audit) and "fix a" not in json.dumps(audit)
 assert summary["value"]["summary"] == "Changed a.ts" and "patch" not in summary["value"]
@@ -81,3 +81,8 @@ run(cmd.replace("flow change 7", "other reuse 2"), job, "worker_conflict", live=
 run("--cancel other reuse 2")
 run(cmd.replace("flow change 7", "other reuse 3"), job, "not_running", live=True)
 print("PASS supervisor allocation, persistent evidence budget, bound delegation, replay and compact results")
+
+for _ in range(2):
+    assert run("--revoke example.invalid local") == dict(revoked=True, host="example.invalid", model="local", revision=1)
+assert run("--receipts flow change")["receipts"] == audit
+print("PASS idempotent destination revocation preserves historical receipts")

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { operator } from "../egress/profiles.ts";
 import type { Open } from "../providers/herding.ts";
 import { browse } from "./navigation.ts";
 import { ProjectStore } from "./store.ts";
@@ -35,13 +36,14 @@ export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.
         const { writable } = options;
         const key = ctx.stdin.readSecret(live ? "Gateway key> " : undefined)?.trim();
         check(key, "missing_key");
+        const transport = operator("project", host, key, [model], open);
         if (interactive) {
             if (live && !resume) { ctx.stderr.write("Snapshot JSON> "); ctx.stderr.flush(); }
             const line = resume ? "{}" : ctx.stdin.read();
             check(line && bytes(line) <= 1048576, "invalid_input");
             const input = JSON.parse(line);
             check(record(input), "invalid_input");
-            const { result, rc } = await interactiveProject(projectLauncher(host, key, model, open, options), model,
+            const { result, rc } = await interactiveProject(projectLauncher(host, model, transport, options), model,
                 input, writable, stop, {
                     live,
                     read() {
@@ -65,7 +67,7 @@ export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.
         const input = readInput(ctx);
         void hull.sleep(180000).then(() => stop.cancel());
         if (streaming) {
-            const turn = openTurn(projectLauncher(host, key, model, open, options), model, input, writable, stop);
+            const turn = openTurn(projectLauncher(host, model, transport, options), model, input, writable, stop);
             let outputFailed = false;
             turn.subscribe(0, event => {
                 try {
@@ -80,7 +82,7 @@ export async function projectCli(ctx: Hull.MainContext, open?: Open, sql?: Hull.
             if (outputFailed) return 1;
             return outcome.type === "result" ? 0 : stop.cancelled ? 130 : 1;
         }
-        const result = await projectTurn(host, key, model, input, writable, stop, open, options);
+        const result = await projectTurn(host, model, input, writable, stop, transport, options);
         ctx.stdout.write(JSON.stringify(proposal(result)) + "\n");
         return 0;
     } catch (e) {

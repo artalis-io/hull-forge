@@ -2,7 +2,7 @@
 import { check, Fault } from "../protocol/types.ts";
 import { history } from "./history.ts";
 import { receipts } from "../disclosure/receipts.ts";
-import { audited } from "../providers/disclosure.ts";
+import { scoped } from "../egress/profiles.ts";
 import { Stop } from "../protocol/cancel.ts";
 import { command, count } from "../workflow/commands.ts";
 import { identifier } from "../workflow/plan.ts";
@@ -23,6 +23,13 @@ export async function supervise(ctx: Hull.MainContext, sql: Hull.DbConnection, o
     ctx.signal.onabort = () => stop.cancel();
     try {
         const [action, flow, id, revision, model, ...args] = ctx.args;
+        if (action === "--revoke") {
+            check(ctx.args.length === 3 && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(flow) &&
+                /^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(id), "invalid_destination");
+            receipts(sql, "@policy", "revocation").revoke(flow, id, 1);
+            ctx.stdout.write(JSON.stringify({ revoked: true, host: flow, model: id, revision: 1 }) + "\n");
+            return 0;
+        }
         if (action === "--history") {
             check(ctx.args.length === 3, "invalid_options");
             const rows = history(sql, identifier(flow), identifier(id)).list();
@@ -64,10 +71,9 @@ export async function supervise(ctx: Hull.MainContext, sql: Hull.DbConnection, o
                 check(key, "missing_key");
                 const job = task(readInput(ctx), policy);
                 check(job.id === step.worker, "worker_mismatch");
-                const transport = audited({ revision: 1, host, model, fingerprint: job.fingerprint, scope: "scoped-worker", session: job.fingerprint },
-                    receipts(sql, flow, id).reserve, open);
+                const transport = scoped(job, key, receipts(sql, flow, id), open);
                 const worker = delegation(job, binding.bind(ledger, p.revision), meter =>
-                    projectLauncher(host, key, model, transport, { tools: job.tools, maxOutput: job.maxOutput, meter }), stop);
+                    projectLauncher(host, model, transport, { tools: job.tools, maxOutput: job.maxOutput, meter }), stop);
                 const report = await worker.run();
                 ctx.stdout.write(JSON.stringify({ taskId: report.taskId, status: report.status, error: report.error }) + "\n");
                 return report.status === "completed" ? 0 : report.status === "cancelled" ? 130 : 1;

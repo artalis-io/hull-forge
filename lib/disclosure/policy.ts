@@ -16,7 +16,7 @@ export function frontierStatus(status: unknown) {
 }
 
 export type Grant = ReleasePolicy & (
-    { scope: "scoped-worker", session: string } |
+    { scope: "operator" | "scoped-worker", session: string } |
     { scope: "status-only", approvedBody: string }
 )
 
@@ -39,6 +39,9 @@ export function authorize(grant: Grant, url: string, body: unknown) {
         check(grant.approvedBody === body && projection(body, request.model, request.max_tokens), "disclosure_denied");
         release = { ...target, origin: "status-projection", provenance: digest(grant.approvedBody),
             classification: "terminal-status", purpose: "progress" };
+    } else if (grant.scope === "operator") {
+        release = { ...target, origin: "operator-session", provenance: grant.session,
+            classification: "project-only", purpose: "session-inference" };
     } else {
         release = { ...target, origin: "worker-session", provenance: grant.session,
             classification: "project-only", purpose: "worker-inference" };
@@ -46,7 +49,7 @@ export function authorize(grant: Grant, url: string, body: unknown) {
     const decision = authorizeDisclosure(release, grant);
     check(decision.allow, "disclosure_denied");
     return {
-        version: 2, policyRevision: grant.revision, host: grant.host, model: grant.model, grant: grant.fingerprint,
+        version: 3, policyRevision: grant.revision, host: grant.host, model: grant.model, grant: grant.fingerprint,
         scope: grant.scope, reason: decision.reason, origin: release.origin, classification: release.classification,
         purpose: release.purpose, bodyDigest, bytes: encoding.utf8.encode(body).length,
         messages: request.messages.map((m: unknown) => digest(JSON.stringify(m))),

@@ -51,7 +51,7 @@ function harness(streams: Array<() => HttpStream>, tools = false, backend = new 
     let approved = 0;
     const journal = new MemoryJournal("hs", () => 1);
     const open: Open = async (method, url, opts) => {
-        if (opts.headers?.Authorization !== "Bearer test-only" || !opts.maxBytes || !opts.lifeMs)
+        if (opts.headers !== undefined)
             throw Error("request invariant");
         if (url.endsWith("/models")) return response(JSON.stringify(models));
         if (url.endsWith("/hs/key")) return response(JSON.stringify(key));
@@ -59,7 +59,7 @@ function harness(streams: Array<() => HttpStream>, tools = false, backend = new 
         bodies.push(String(opts.body));
         return streams.shift()!();
     };
-    const provider = new HerdingSparks("example.invalid", "test-only", tools, undefined, open);
+    const provider = new HerdingSparks("example.invalid", tools, undefined, open);
     const dispatch = new Dispatcher(backend, new Policy(() => 1, async () => {
         approved++;
         return { scope: "once", expiresAt: 50 };
@@ -197,7 +197,7 @@ test("HS cancellation during tool execution leaves uncertain outcome and no cont
 test("HS rejects a late response after cancellation before headers", async () => {
     const stop = new Stop();
     let closed = 0;
-    const provider = new HerdingSparks("example.invalid", "test-only", false, undefined, async () => {
+    const provider = new HerdingSparks("example.invalid", false, undefined, async () => {
         stop.cancel();
         return response(answer, 200, 1, "text/event-stream", () => { closed++; });
     });
@@ -212,7 +212,7 @@ test("HS rejects a late response after cancellation before headers", async () =>
 test("HS probe obeys explicit context ceiling before sending inference", async () => {
     const stop = new Stop();
     let posts = 0;
-    const provider = new HerdingSparks("example.invalid", "test-only", true, undefined, async (method, url) => {
+    const provider = new HerdingSparks("example.invalid", true, undefined, async (method, url) => {
         if (method === "POST") posts++;
         return response(JSON.stringify(url.endsWith("/models") ? models : key));
     }, { maxContext: 32 });
@@ -265,7 +265,7 @@ test("HS project sends scoped context after probe and stages only permitted edit
             bodies.push(String(opts.body));
             return response(streams.shift()!);
         };
-        const result = await projectTurn("example.invalid", "test-only", "local", {
+        const result = await projectTurn("example.invalid", "local", {
             files: [{ path: "AGENTS.md", content: "guidance-marker" }, { path: "a.ts", content: "old" }],
             prompt: "Update a.ts", context: { auto: 1 }
         }, allow ? ["a.ts"] : [], new Stop(), open);
@@ -290,7 +290,7 @@ test("HS project failed probe sends no project content", async () => {
     };
     let rejected = false;
     try {
-        await projectTurn("example.invalid", "test-only", "local", { files: [], prompt: "private-marker" },
+        await projectTurn("example.invalid", "local", { files: [], prompt: "private-marker" },
             [], new Stop(), open);
     } catch { rejected = true; }
     test.ok(rejected);
@@ -315,7 +315,7 @@ test("HS delegation uses the current file only and returns findings as correlate
         bodies.push(String(opts.body));
         return response(streams.shift()!);
     };
-    const result = await projectTurn("example.invalid", "test-only", "local", {
+    const result = await projectTurn("example.invalid", "local", {
         prompt: "parent-only", files: [{ path: "a", content: "initial" }, { path: "b", content: "other-file" },
             { path: "AGENTS.md", content: "private-guidance" }], context: { selected: ["b"] }
     }, ["a"], new Stop(), open, { tools: ["write", "delegate_review"], reviewFiles: ["a"] });
@@ -343,7 +343,7 @@ test("no tools skips qualification and suppresses skill advertisements", async (
         bodies.push(String(opts.body));
         return response(answer);
     };
-    await projectTurn("example.invalid", "test-only", "local", { prompt: "test", context: { skills: true },
+    await projectTurn("example.invalid", "local", { prompt: "test", context: { skills: true },
         files: [{ path: ".pi/skills/demo/SKILL.md", content: "---\ndescription: hidden-marker\n---\nBody" }]
     }, [], new Stop(), open, { tools: [] });
     test.eq(bodies.length, 1);

@@ -32,7 +32,7 @@ function start(id: string, tokens = 4096, usage = 40, command?: "cancel" | "stee
             (usage ? event({choices: [], usage: {prompt_tokens: usage, completion_tokens: 2}}) : "") + "data: [DONE]\n\n");
     };
     const worker = delegation(job, new TaskLedger(db.default()), meter =>
-        projectLauncher(job.host, "test-only", job.model, open, {tools: job.tools, meter}), undefined, e => {
+        projectLauncher(job.host, job.model, open, {tools: job.tools, meter}), undefined, e => {
         if (e.type === "text" && requests.length === 1) {
             if (command === "cancel") worker.send({type: "cancel"});
             if (command === "steer") worker.send({type: "steer", text: "focus on totals"});
@@ -60,7 +60,7 @@ test("cancelled worker and deadline leave no proposal, concurrent claims do not 
     const job = task(input("deadline"), {...policy, budget: {...policy.budget, timeoutMs: 30}});
     const blocked: Open = async () => new Promise<HttpStream>(() => {});
     const timed = delegation(job, new TaskLedger(db.default()), meter =>
-        projectLauncher(job.host, "test-only", job.model, blocked, {tools: [], meter}));
+        projectLauncher(job.host, job.model, blocked, {tools: [], meter}));
     test.eq((await timed.run()).error, "deadline_exceeded");
 });
 
@@ -142,7 +142,7 @@ test("typed review receipts preserve terminal outcomes across restart and replay
                 '\n\ndata: {"choices":[],"usage":{"prompt_tokens":70,"completion_tokens":12}}\n\ndata: [DONE]\n\n');
         };
         const worker = delegation(job, new TaskLedger(db.default()), meter =>
-            projectLauncher(job.host, "test-only", job.model, open, {tools: [], maxOutput: job.maxOutput, meter}),
+            projectLauncher(job.host, job.model, open, {tools: [], maxOutput: job.maxOutput, meter}),
             undefined, event => { if (variant === "cancel" && event.type === "text") worker.send({type: "cancel"}); });
         const report = await worker.run();
         const expected = variant === "invalid" ? "invalid_output" : ["length", "context"].includes(variant) ? "budget_exhausted" :

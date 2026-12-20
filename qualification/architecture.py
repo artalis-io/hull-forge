@@ -3,6 +3,7 @@
 """Check static TypeScript module edges, including type-only dependencies."""
 from pathlib import Path
 import re
+import egress_check
 
 root = Path(__file__).resolve().parents[1] / "lib"
 edges = {}
@@ -105,3 +106,7 @@ for dep in (closures["project/interactive.ts"] | closures["project/client.ts"] |
                "providers/herding.ts", "hull:db", "hull:http-client", "hull:fs"}:
         raise SystemExit(f"Project workflow reaches concrete adapter {dep}")
 print(f"PASS static dependency boundaries and cycle check across {len(edges)} modules")
+
+egress_check.controls()
+egress_check.check(root, edges.copy(), closures)
+print("PASS network capability allowlist, provider separation and entry profiles")

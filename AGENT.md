@@ -15,7 +15,7 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Supervisor entry and step budgets | `lib/supervisor/`, `qualification/supervise.ts.in`, [guide](docs/supervisor.md) |
 | Allocation and incremental evidence | `lib/allocation/`, `lib/supervision/`, `tests/test_supervision.ts` |
 | Workflow progress and cost comparison | `lib/workflow/`, `lib/economics/`, `qualification/work.ts.in`, [guide](docs/workflows.md) |
-| Disclosure decisions and transport audit | `lib/disclosure/`, `lib/providers/disclosure.ts`, [limits](docs/disclosure.md) |
+| Disclosure decisions and transport audit | `lib/disclosure/`, `lib/egress/`, [limits](docs/disclosure.md) |
 | Typed reviews and output defaults | `lib/delegation/review.ts`, `lib/delegation/output.ts`, `tests/test_release.ts` |
 | Worker scope, accounting and replay | `lib/delegation/`, `qualification/delegate.sh`, `docs/delegation.md` |
 | Hull capture and bounded evidence | `scripts/capture-hull.py`, `lib/supervision/` |
@@ -64,6 +64,8 @@ sh qualification/route.sh
 sh qualification/work.sh
 sh qualification/supervise.sh
 python3 qualification/architecture.py
+python3 qualification/mediation.py
+sh qualification/prove-disclosure.sh
 git diff --check
 ```
 

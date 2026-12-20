@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { operator } from "./egress/profiles.ts";
 import { time } from "hull:time";
 import { uuid } from "hull:uuid";
 import type { Open } from "./providers/herding.ts";
@@ -76,8 +77,10 @@ export async function live(ctx: Hull.MainContext, persistent?: Persistent, open?
         if (opts.interactive) ui = terminal(ctx);
         const host = ctx.env.HSCLI_API_HOST ?? "";
         let saved: ReturnType<Persistent> | undefined;
-        const gateway = new HerdingSparks(host, ctx.stdin.readSecret(ui ? "Gateway key: " : undefined)?.trim() ?? "",
-            opts.tools, log, open, { maxOutput: opts.maxOutput, maxContext: opts.maxContext,
+        const key = ctx.stdin.readSecret(ui ? "Gateway key: " : undefined)?.trim() ?? "";
+        const models = opts.interactive ? [opts.interactive] : opts.turns.map(t => t.model);
+        const transport = operator("conversation", host, key, models, open);
+        const gateway = new HerdingSparks(host, opts.tools, log, transport, { maxOutput: opts.maxOutput, maxContext: opts.maxContext,
                 confirmTarget: served => saved?.confirmTarget(served) });
         const deadline = time.clock() + opts.duration;
         void hull.sleep(opts.duration).then(() => {

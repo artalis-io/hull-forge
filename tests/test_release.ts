@@ -52,3 +52,20 @@ test("reviews require explicit completion, bounded findings and scoped line numb
     test.eq(outputLimit("locate"), 512);
     test.eq(outputLimit("review", 700), 700);
 });
+
+test("all finite origin, scope, classification and purpose combinations match the release model", () => {
+    const fingerprint = "c".repeat(64);
+    const scopes = ["operator", "scoped-worker", "status-only"] as const;
+    const origins = ["operator-session", "worker-session", "status-projection"] as const;
+    const purposes = ["session-inference", "worker-inference", "progress"] as const;
+    for (const scope of scopes) for (const origin of origins) for (const purpose of purposes)
+        for (const classification of ["project-only", "terminal-status", "unknown"] as const) {
+            const policy: ReleasePolicy = { host: "recording.invalid", model: "fixture", revision: 1, scope, fingerprint };
+            const input = { destination: "https://recording.invalid/v1/chat/completions", model: policy.model,
+                provenance: fingerprint, bodyDigest: fingerprint, origin, purpose, classification };
+            const k = scopes.indexOf(scope);
+            const expected = k === origins.indexOf(origin) && k === purposes.indexOf(purpose) &&
+                classification === (k === 2 ? "terminal-status" : "project-only");
+            test.eq(authorizeDisclosure(input as Release, policy).allow, expected);
+        }
+});

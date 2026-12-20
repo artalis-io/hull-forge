@@ -57,6 +57,8 @@ The commands and flags in this section use the fixture profile. The [project pro
 
 Build the separate network-enabled executable with `./qualification/herding.sh`. This runs simulated gateway tests and a missing-key check offline. The default `app` retains its offline manifest.
 
+Every live inference profile writes [disclosure receipts](docs/disclosure.md) to SQLite. Use `--hull-d FILE` before application arguments to select a private database and share its revocations across profiles. Use a directly addressed model. A different advertised deployment is refused. These application checks assume a trusted gateway. Platform isolation and general confidentiality remain unqualified.
+
 For live requests, set `HSCLI_API_HOST` to an approved lowercase DNS hostname without a scheme, port or path. Set `KEY_FILE` to a protected key file outside the checkout. The client reads the key from standard input and uses HTTPS on port 443. Live requests can incur charges.
 
 ```sh
@@ -89,7 +91,7 @@ Both gateway executables accept `--auto-compact` in interactive and batch modes.
 
 ### Save gateway conversations
 
-Build `forge-hs-session` with `sh qualification/hs-session.sh`. This opt-in profile binds each conversation to one gateway hostname, requested model and advertised deployment. It stores plaintext prompts, answers and tool results. Review the [persistence instructions](docs/session-pilot.md#saved-gateway-conversations) before using it. The original `forge-hs` remains in memory.
+Build `forge-hs-session` with `sh qualification/hs-session.sh`. This opt-in profile binds each conversation to one gateway hostname, requested model and advertised deployment. It stores plaintext prompts, answers and tool results. Review the [persistence instructions](docs/session-pilot.md#saved-gateway-conversations) before using it. The original `forge-hs` keeps conversation history in memory.
 
 ## Verify a checkout
 

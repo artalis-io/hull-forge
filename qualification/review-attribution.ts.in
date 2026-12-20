@@ -6,11 +6,13 @@ import { task } from "./lib/delegation/task.ts";
 import { WorkerBudget } from "./lib/delegation/budget.ts";
 import { brief } from "./lib/delegation/summary.ts";
 import { projectTurn } from "./lib/project/gateway.ts";
-import { audited } from "./lib/providers/disclosure.ts";
-import type { Receipt } from "./lib/disclosure/policy.ts";
+import { crypto } from "hull:crypto";
+import { db } from "hull:db";
+import { scoped } from "./lib/egress/profiles.ts";
+import { receipts } from "./lib/disclosure/receipts.ts";
 
 app.manifest({
-    modules: ["hull/encoding@1", "hull/crypto@1", "hull/time@1", "hull/http-client@1", "hull/sse-client@1"],
+    modules: ["hull/db@1", "hull/encoding@1", "hull/crypto@1", "hull/time@1", "hull/http-client@1", "hull/sse-client@1"],
     env: ["HSCLI_API_HOST"], hosts: ["$HSCLI_API_HOST"]
 });
 
@@ -27,7 +29,7 @@ app.main(async ctx => {
     const key = ctx.stdin.readSecret()?.trim(), host = ctx.env.HSCLI_API_HOST;
     const stop = new Stop();
     ctx.signal.onabort = () => stop.cancel();
-    const attempts: Receipt[] = [];
+    const log = receipts(db.default(), "@diagnostic", crypto.randomToken(24));
     const maxOutput = ctx.args[0] === "--extended" ? 2048 : 1024;
     const budget = { tokens: maxOutput + 1024, requests: 1, timeoutMs: 45000 };
     const meter = new WorkerBudget(budget);
@@ -37,12 +39,9 @@ app.main(async ctx => {
         const model = "qwen38-flash-fp4l-sm121-tp1";
         const job = task(input.job, { host, model, tools: [], paths: ["valid.ts"], writable: [],
             maxOutput, budget });
-        const open = audited({ revision: 1, host, model, scope: "scoped-worker", session: job.fingerprint, fingerprint: job.fingerprint }, receipt => {
-            attempts.push(receipt);
-            return () => {};
-        });
+        const open = scoped(job, key, log);
         void hull.sleep(45000).then(() => stop.cancel());
-        const result = await projectTurn(host, key, model, job.request, [], stop, open, { tools: [], meter, maxOutput });
+        const result = await projectTurn(host, model, job.request, [], stop, open, { tools: [], meter, maxOutput });
         const answer = parse(result.answer);
         const fields = record(answer) ? answer.summary : answer;
         const before = grade(typeof fields === "string" ? parse(fields) : fields, input.expected as string[]);
@@ -51,11 +50,11 @@ app.main(async ctx => {
         const format = Array.isArray(answer) ? "array" : Array.isArray(fields) ? "nested_array" :
             typeof fields === "string" ? "string" : "other";
         ctx.stdout.write(JSON.stringify({ before, after, format, truncated: compact.truncated,
-            omitted: result.context.omitted.length, usage: meter.report(), attempts }) + "\n");
+            omitted: result.context.omitted.length, usage: meter.report(), attempts: log.list() }) + "\n");
         return 0;
     } catch (e) {
         ctx.stdout.write(JSON.stringify({ error: e instanceof Fault ? e.message : "trial_failed",
-            usage: meter.report(), attempts }) + "\n");
+            usage: meter.report(), attempts: log.list() }) + "\n");
         return 1;
     }
 });

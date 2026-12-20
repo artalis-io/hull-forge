@@ -16,25 +16,25 @@ import { prepare } from "./prepare.ts";
 
 export type Options = { maxOutput?: number, meter?: InferenceMeter, tools?: string[], reviewFiles?: string[] }
 
-export function projectLauncher(host: string, key: string, model: string, open?: Open, options: Options = {}): StartSession {
+export function projectLauncher(host: string, model: string, open: Open, options: Options = {}): StartSession {
     return (input, writable, notify, prior, switched) => {
         let grants = options;
         if (switched) {
             const allowed = new Set(projectTools(writable.length > 0, new Set()).map(tool => tool.schema.name));
             grants = { maxOutput: options.maxOutput, meter: options.meter, tools: options.tools?.filter(name => allowed.has(name)) };
         }
-        return projectSession(host, key, model, input, writable, open, grants, notify, prior);
+        return projectSession(host, model, input, writable, open, grants, notify, prior);
     };
 }
 
-function projectSession(host: string, key: string, model: string, input: Record<string, unknown>,
-    writable: string[], open?: Open, options: Options = {}, notify?: (event: SessionEvent) => void, prior?: Checkpoint) {
+function projectSession(host: string, model: string, input: Record<string, unknown>,
+    writable: string[], open: Open, options: Options = {}, notify?: (event: SessionEvent) => void, prior?: Checkpoint) {
     check(/^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(model) && !("calls" in input), "invalid_project_turn");
     const prepared = prepare(input, writable, options.tools);
     if (prior) prepared.snapshot = Snapshot.load(prior.working);
     const { snapshot, context } = prepared;
     let target = prior?.target;
-    const provider = new HerdingSparks(host, key, options.tools?.length !== 0, undefined, open, {
+    const provider = new HerdingSparks(host, options.tools?.length !== 0, undefined, open, {
         meter: options.meter,
         confirmTarget(served) {
             check(target === undefined || target === served, "deployment_changed");
@@ -60,8 +60,8 @@ function projectSession(host: string, key: string, model: string, input: Record<
         enqueue: (kind: "steering" | "follow", text: string) => agent.queue.add(kind, text) };
 }
 
-export async function projectTurn(host: string, key: string, model: string, input: Record<string, unknown>,
-    writable: string[], stop: Stop, open?: Open, options: Options = {}) {
-    const { prepared, agent, journal } = projectSession(host, key, model, input, writable, open, options);
+export async function projectTurn(host: string, model: string, input: Record<string, unknown>,
+    writable: string[], stop: Stop, open: Open, options: Options = {}) {
+    const { prepared, agent, journal } = projectSession(host, model, input, writable, open, options);
     return runTurn({ prepared, agent, journal }, model, stop);
 }

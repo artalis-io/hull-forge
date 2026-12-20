@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { scoped } from "../egress/profiles.ts";
+import { receipts } from "../disclosure/receipts.ts";
 import { Stop } from "../protocol/cancel.ts";
 import { check, Fault } from "../protocol/types.ts";
 import { projectLauncher } from "../project/gateway.ts";
@@ -31,8 +33,9 @@ export async function workerCli(ctx: Hull.MainContext, db: Hull.DbConnection, op
         const key = ctx.stdin.readSecret()?.trim();
         check(key, "missing_key");
         const job = task(readInput(ctx), policy);
+        const transport = scoped(job, key, receipts(db, "@worker", job.id), open);
         const worker = delegation(job, ledger, meter =>
-            projectLauncher(host, key, model, open, { tools: job.tools, maxOutput: job.maxOutput, meter }), stop);
+            projectLauncher(host, model, transport, { tools: job.tools, maxOutput: job.maxOutput, meter }), stop);
         const report = await worker.run();
         ctx.stdout.write(JSON.stringify(report) + "\n");
         return report.status === "completed" ? 0 : report.status === "cancelled" ? 130 : 1;

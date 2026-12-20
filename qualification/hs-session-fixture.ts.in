@@ -6,7 +6,7 @@ import { savedConversation } from "./lib/sessions/gateway.ts";
 import type { Open } from "./lib/providers/herding.ts";
 
 app.manifest({
-    modules: ["hull/db@1", "hull/fs@1", "hull/encoding@1", "hull/time@1", "hull/uuid@1",
+    modules: ["hull/crypto@1", "hull/db@1", "hull/fs@1", "hull/encoding@1", "hull/time@1", "hull/uuid@1",
         "hull/http-client@1", "hull/sse-client@1"],
     env: ["HSCLI_API_HOST", "TEST_DEPLOYMENT"],
     fs: { read: ["fixtures/read.txt"] }
@@ -25,7 +25,7 @@ app.main(ctx => {
     const open: Open = async (method, url, opts) => {
         ctx.stdout.write(JSON.stringify({ simulated: method }) + "\n");
         if (url.endsWith("/models")) return response(JSON.stringify({ data: [
-            { id: "local", hs_serves: ctx.env.TEST_DEPLOYMENT ?? "served", context_length: 8192 }
+            { id: "local", hs_serves: ctx.env.TEST_DEPLOYMENT ?? "local", context_length: 8192 }
         ] }));
         if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512},"principal":"private-identity"}');
         const { messages } = JSON.parse(String(opts.body));

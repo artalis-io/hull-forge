@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { httpClient } from "hull:http-client";
 import type { HttpStream, HttpStreamOptions } from "hull:http-client";
 import { sseClient } from "hull:sse-client";
 import { Fault, check, record } from "../protocol/types.ts";
@@ -10,7 +9,7 @@ import { collect } from "./response.ts";
 import { budget } from "../context/budget.ts";
 import { admission, chatBody, decode } from "./gateway.ts";
 
-export type Open = (method: string, url: string, options: HttpStreamOptions) => Promise<HttpStream>;
+export type Open = (method: string, url: string, options: HttpStreamOptions, deployment?: string) => Promise<HttpStream>;
 type GatewayOptions = { meter?: InferenceMeter, maxOutput?: number, maxContext?: number, confirmTarget?: (served: string) => void }
 type Inspect = (event: string, fields: Record<string, unknown>) => void;
 export class GatewayError extends Fault {
@@ -72,35 +71,28 @@ async function rejection(response: HttpStream, stop: Cancellation) {
 
 export class HerdingSparks implements Provider {
     private host: string;
-    private key: string;
     private open: Open;
     private inspect: Inspect;
     private probeTools: boolean;
     private gatewayOptions: GatewayOptions;
     private expected = new Map<string, string>();
-    constructor(host: string, key: string, probeTools = false, inspect: Inspect = () => {},
-        open: Open = (method, url, opts) => httpClient.async.stream(method, url, opts),
+    constructor(host: string, probeTools = false, inspect: Inspect = () => {},
+        open: Open,
         gatewayOptions: GatewayOptions = {}) {
         check(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host), "invalid_host");
-        check(/^[!-~]{1,512}$/.test(key), "missing_key");
         this.host = host;
-        this.key = key;
+        check(open, "missing_transport");
         this.open = open;
         this.inspect = inspect;
         this.probeTools = probeTools;
         this.gatewayOptions = gatewayOptions;
     }
 
-    private async connect(path: string, stop: Cancellation, body?: string) {
+    private async connect(path: string, stop: Cancellation, body?: string, deployment?: string) {
         stop.check();
-        const options = {
-            headers: { Authorization: "Bearer " + this.key, Accept: body ? "text/event-stream" : "application/json",
-                "Content-Type": "application/json" },
-            body, timeoutMs: 20000, idleTimeoutMs: 30000, lifeMs: 120000,
-            maxBytes: body ? 4 * 1024 * 1024 : 256 * 1024, bufferBytes: 65536
-        };
+        const options = { body };
         try {
-            const response = await this.open(body ? "POST" : "GET", "https://" + this.host + "/v1/" + path, options);
+            const response = await this.open(body ? "POST" : "GET", "https://" + this.host + "/v1/" + path, options, deployment);
             if (!response) throw Error();
             if (stop.cancelled) response.close();
             stop.check();
@@ -194,7 +186,7 @@ export class HerdingSparks implements Provider {
             if (closed) return null;
             try {
                 if (!response) {
-                    response = await this.connect("chat/completions", stop, body);
+                    response = await this.connect("chat/completions", stop, body, this.expected.get(request.model));
                     if (closed) { response.close(); return null; }
                     if (response.status !== 200) return await rejection(response, stop);
                     const h = response.headers;

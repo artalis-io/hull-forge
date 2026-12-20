@@ -16,6 +16,8 @@ app.main(ctx => projectCli(ctx, async (_, url, opts) => {
     if (url.endsWith("/models")) body = '{"data":[{"id":"local","context_length":8192}]}';
     else if (url.endsWith("/hs/key")) body = '{"limits":{"max_tokens":512}}';
     else {
+        db.default().exec("CREATE TABLE IF NOT EXISTS test_posts (id INTEGER PRIMARY KEY)");
+        db.default().exec("INSERT INTO test_posts DEFAULT VALUES");
         const prompt = JSON.parse(String(opts.body)).messages.at(-1).content;
         if (prompt === "initial") {
             preview = 'data: {"choices":[{"index":0,"delta":{"content":"Working "},"finish_reason":null}]}\n\n';

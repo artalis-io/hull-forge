@@ -54,3 +54,10 @@ jobs:
         run: sh qualification/supervise.sh
       - name: Module dependency boundaries
         run: python3 qualification/architecture.py
+      - name: Recorded inference and revocation across gateway profiles
+        run: python3 qualification/mediation.py
+      - name: Check disclosure transition model
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          sh qualification/prove-disclosure.sh
