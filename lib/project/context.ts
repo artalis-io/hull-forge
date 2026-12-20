@@ -45,7 +45,7 @@ export function projectContext(snapshot: Snapshot, options: Options = {}, prompt
     check(focus === "." || (validPath(focus) && snapshot.paths().some(p => p.startsWith(focus + "/"))), "invalid_focus");
     check(Number.isSafeInteger(auto) && auto >= 0 && auto <= 16, "invalid_auto");
     check(typeof skills === "boolean" && Array.isArray(selected) && selected.length <= 256 && typeof instructions === "boolean"
-        && Number.isSafeInteger(tokens) && tokens > 0 && tokens <= 8192, "invalid_selection");
+        && Number.isSafeInteger(tokens) && tokens > 0 && tokens <= 32768, "invalid_selection");
     const permissions = writable.length ? " Editable paths: " + JSON.stringify(writable) : " This snapshot is read-only.";
     const messages: Message[] = [{ role: "system", content: system + permissions }];
     const cost = () => Math.ceil(JSON.stringify(messages).length / 4);

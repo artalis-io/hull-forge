@@ -1,4 +1,4 @@
-# Standalone Forge · S1 pilot
+# Standalone Forge
 
 [Build the executable](../README.md#standalone-forge) with Hull 0.30.3. Install just the resulting `forge` binary on the matching platform. Run it from a project directory. The working tree is read-only. No model is embedded.
 
@@ -24,7 +24,7 @@ All inference bodies pass the existing authorization, reservation and attempt se
 ## Workspace and control
 
 - `--include` selects individual UTF-8 files or directories. Supplying paths authorizes disclosure of their selected contents, task notes, tool results and history to the configured endpoint. Preview the paths first. Directory discovery uses a [source suffix list](../lib/standalone/workspace.ts), skips hidden paths, symlinks and common build directories, and does **not** implement Git ignore rules. Include AGENTS.md explicitly when selecting subdirectories. Without selections interactive mode asks for confirmation. Headless mode requires explicit selection.
-- The root filesystem grant is broader than the application selection. Use a trusted, stable checkout. The baseline digest covers selected paths and text, including uncommitted changes. It is not a Git commit or an atomic snapshot. Limits are 256 files, 32 KiB each and 256 KiB combined. Narrow the selection when needed.
+- The root filesystem grant is broader than the application selection. Use a trusted, stable checkout. The baseline digest covers selected paths and text, including uncommitted changes. It is not a Git commit or an atomic snapshot. Limits are 256 files, 32 KiB per ordinary file, 64 KiB per recognized instruction file and 256 KiB combined. See [large instructions and bounded reads](standalone-hardening.md). Narrow the selection when needed.
 - Repeating `--allow-write FILE` permits proposed edits to selected files only. During generation type to steer, use `/follow TEXT` to queue a follow-up or Ctrl-C to cancel. Use `--line` for line input without active steering.
 - `/task` shows the objective, constraints, decisions, evidence and open obligations. Add notes with `/constraint`, `/decision`, `/evidence` or `/obligation` followed by text. Change the goal with `/objective TEXT`. Resolve an obligation with `/resolve N` using one-based order. Only operator commands update these fields. They survive `/compact`, forks and resume. Each engineering request includes the current task projection. It drops stale evidence when the overlay digest changes and limits evidence to the configured context budget. Mandatory facts can exhaust a small context.
 - Inspect `/diff` before `/approve`. Use `/undo` or `/reject` for pending changes. Approval records an overlay revision. No file is applied. Quit with `/quit`.

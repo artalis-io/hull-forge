@@ -11,7 +11,8 @@ import { interactiveProject } from "../project/interactive.ts";
 import type { StartSession } from "../project/ports.ts";
 import type { LiveTurn } from "../project/interactive.ts";
 import { ProjectStore } from "../project/store.ts";
-import { locate } from "../project/lookup.ts";
+import { inspect } from "../project/inspection.ts";
+import { projectContext } from "../project/context.ts";
 import { Snapshot } from "../project/snapshot.ts";
 import { review } from "../project/review.ts";
 import { gitPatch } from "../project/export.ts";
@@ -41,8 +42,14 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const { model, provider, writable, headless } = opt;
         const { files, baseline } = opt.probe ? { files: [], baseline: "" } : capture(opt.roots, writable);
         const paths = files.map(f => f.path);
-        if (opt.locate) { output({ baseline, ...locate(new Snapshot(files), opt.locate) }); return 0; }
-        if (opt.list) { output({ baseline, paths }); return 0; }
+        if (opt.inspection) { output({ baseline, ...inspect(new Snapshot(files), opt.inspection, opt.locate) }); return 0; }
+        if (opt.list) {
+            const preview = opt.projectTokens && projectContext(new Snapshot(files), { tokens: opt.projectTokens },
+                "", writable, undefined, writable);
+            output({ baseline, paths, instructionPreview: preview ? {
+                guidance: preview.guidance, estimatedTokens: preview.estimatedTokens } : undefined });
+            return 0;
+        }
         const host = ctx.env.FORGE_HOST ?? "";
         const local = loopback(host);
         check((local && provider === "compatible") || /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host), "invalid_host");
@@ -116,7 +123,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
             const open = transport(sql, id, host, key!, model);
             segments.push({ id, meter, tools: [], errors: 0 });
             const start = projectLauncher(host, model, open, {
-                meter, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
+                meter, readLines: opt.readLines, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
                 provider: provider === "compatible" ? confirmTarget => new Compatible(endpoint, model,
                     opt.window, opt.output, open, { confirmTarget, meter }) : undefined
             });
@@ -124,7 +131,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         };
         let answer = "", error = "";
         const outcome = await interactiveProject(launcher, model, {
-            files, prompt, task, context: { auto: 3, mapTokens: 256, tokens: Math.min(2048, Math.floor(opt.window / 4)) }
+            files, prompt, task, context: { auto: 3, mapTokens: 256, scoped: !!opt.projectTokens, tokens: opt.projectTokens ?? Math.min(2048, Math.floor(opt.window / 4)) }
         }, writable, stop, {
             tasks: true, selectedPaths: paths, continuation: opt.repairFrom && resume
                 ? saved => claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content, saved)

@@ -2,13 +2,15 @@
 
 Hull Forge is a standalone coding agent written in Hull TypeScript. It reads selected files from an existing repository, works with a configured model, and proposes edits in a persistent overlay. You can steer a turn, inspect the diff, resume a session and export an approved Git patch. **Forge leaves the checkout and Git index untouched.**
 
-**Status · S1 engineering pilot.** The native executable has been exercised on macOS ARM64. Qwen3 4B on llama.cpp demonstrated live streaming, tool calls and guided editing. In the [budget trial](docs/evidence/standalone-live-2026-12-20/envelopes.md), Forge independently proposed a correct two-file rename under three profiles. External checks verified those proposals. The historical repair remained unsolved. Linux qualification is open. Forge does not yet apply changes, run builds or tests, or repair failures autonomously.
+**Status · Standalone engineering pilot.** The native executable has been exercised on macOS ARM64. Qwen3 4B on llama.cpp demonstrated live streaming, tool calls and guided editing. In the [budget trial](docs/evidence/standalone-live-2026-12-20/envelopes.md), Forge independently proposed a correct two-file rename under three profiles. External checks verified those proposals. The historical repair remained unsolved. Linux qualification is open. Forge does not yet apply changes, run builds or tests, or repair failures autonomously.
 
 The [S2 operator guide](docs/standalone-s2.md) covers atomic overlay edits, task plans, opt-in context planning, terminal review, offline symbol lookup and local external verification reports. Imported reports are advisory and require independent verification.
 
+See [standalone hardening](docs/standalone-hardening.md) for offline definitions, callers and impact queries, large project instructions and bounded read pages. The [matched S2 trial](docs/evidence/standalone-live-2026-12-20/s2-matched.md) found higher token use with planning and reuse. Both options remain off by default.
+
 ## Standalone Forge
 
-Build from a trusted checkout with [Hull 0.30.3](https://github.com/artalis-io/hull/tree/v0.30.3).
+Build from a trusted checkout with [Hull 0.30.3](https://github.com/artalis-io/hull/tree/v0.30.3). For a release installation missing the terminal feature, run `hull feature install tui` once on the build machine.
 
 ```sh
 stage=$(mktemp -d)

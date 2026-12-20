@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { record } from "../protocol/types.ts";
+import { check, record } from "../protocol/types.ts";
 import type { Tool } from "../tools/dispatcher.ts";
 import { validPath } from "./snapshot.ts";
 
@@ -75,8 +75,20 @@ const batch: Tool<Plan> = {
     }
 };
 
-export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>, batches = false) {
+function pagedRead(cap: number): Tool<Plan> {
+    check(Number.isSafeInteger(cap) && cap >= 1 && cap <= 100, "invalid_read_lines");
+    const read = tool("read", "Read at most " + cap + " lines. For next_offset pass it as offset with the returned revision.",
+        ["path"], ["offset", "limit", "revision"]);
+    return { ...read, plan(raw) {
+        const p = read.plan(raw);
+        if (!p) return;
+        return { ...p, limit: Math.min(cap, p.limit ?? cap) };
+    } };
+}
+
+export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>, batches = false, readLines?: number) {
     const active = registry.filter(t => canWrite || !["edit", "write"].includes(t.schema.name));
+    if (readLines !== undefined) active[active.findIndex(t => t.schema.name === "read")] = pagedRead(readLines);
     if (canWrite && batches) active.push(batch);
     if (reviewPaths.size) {
         const review = tool("delegate_review", "Ask a separate read-only reviewer about one file, once per turn.", ["path"]);

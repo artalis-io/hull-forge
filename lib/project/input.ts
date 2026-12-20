@@ -2,6 +2,9 @@
 import { check, record } from "../protocol/types.ts";
 import { validPath } from "./snapshot.ts";
 
+export const inspections = ["locate", "instructions", "definition", "references", "callers", "dependencies", "impact"] as const;
+export type Inspection = typeof inspections[number];
+
 export function writePaths(args: string[]) {
     const paths: string[] = [];
     for (let i = 0; i < args.length; i += 2) {

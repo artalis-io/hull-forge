@@ -124,14 +124,14 @@ type Reviewer = {
 }
 
 export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewer?: Reviewer,
-    observations?: { run(plan: Plan, execute: () => Outcome): Outcome }, batches = false) {
+    observations?: { run(plan: Plan, execute: () => Outcome): Outcome }, batches = false, readLines?: number) {
     check(writable.every(validPath), "invalid_write_path");
     const allowed = new Set(writable);
     const used = new Set<string>();
     const reviewPaths = new Set(reviewer?.paths);
     const delegated = new Set<string>();
     if (reviewer) check(reviewPaths.size && Array.from(reviewPaths).every(path => snapshot.get(path)), "invalid_review_path");
-    const active = projectTools(allowed.size > 0, reviewPaths, batches);
+    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines);
     return new ToolDispatcher<Plan>({
         id: "snapshot",
         async run(p, id, stop): Promise<Outcome> {
@@ -141,6 +141,9 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
                     check(reviewer && file && reviewPaths.has(p.path), "invalid_review_path");
                     return await reviewer.run({ ...file }, id, stop);
                 }
+                // Validate continuation against the live overlay before consulting cached pages.
+                if (p.kind === "read" && p.revision !== undefined)
+                    check(snapshot.get(p.path)?.revision === p.revision, "stale_revision");
                 const execute = () => p.edits ? batch(snapshot, p.edits) : p.kind === "edit" || p.kind === "write" ? mutate(snapshot, p) : query(snapshot, p);
                 return observations ? observations.run(p, execute) : execute();
             } catch (e) {

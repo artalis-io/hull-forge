@@ -4,7 +4,7 @@ import { exchange, externalStatus } from "../verification/external.ts";
 import type { Exchange } from "../verification/external.ts";
 import { updateTask } from "./task.ts";
 import type { TaskState } from "./task.ts";
-import { locate } from "./lookup.ts";
+import { inspect } from "./inspection.ts";
 import { review } from "./review.ts";
 import { progress } from "./events.ts";
 import type { Progress } from "./events.ts";
@@ -15,7 +15,7 @@ import type { Checkpoint, SessionStore, StartSession } from "./ports.ts";
 import { Changes } from "./changes.ts";
 import { changedLines } from "./lines.ts";
 import { navigate } from "./navigation.ts";
-import { toolNames } from "./input.ts";
+import { inspections, toolNames } from "./input.ts";
 import { expandPrompt } from "../resources/prompts.ts";
 
 export type LiveTurn = (run: (observe: (event: Progress) => void) => Promise<State>,
@@ -139,7 +139,7 @@ async function session(start: StartSession, model: string, input: Record<string,
         }
     }
 
-    const commands = "/tools /skills /prompts /diff /approve /reject /undo /session /compact /quit" + (ui.tasks ? " /status /context /locate NAME /diff PATH" : "") + (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
+    const commands = "/tools /skills /prompts /diff /approve /reject /undo /session /compact /quit" + (ui.tasks ? " /status /context /diff PATH /" + inspections.join(" /") : "") + (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
     ui.show("Project", { id: store?.id, model, mapped: context.mapped, automatic: context.automatic, omitted: context.omitted, writable });
     ui.show("Commands", commands);
     if (ui.tasks) ui.show("Task", "/task /objective /constraint /decision /evidence /obligation /resolve NUMBER /plan [STEP] /done N /reopen N /blocked REASON /unblock /progress /verify [export RECIPE | import JSON]");
@@ -177,9 +177,11 @@ async function session(start: StartSession, model: string, input: Record<string,
                 estimatedTokens: c.estimatedTokens, plan: contextPlan?.() ?? "disabled" });
             continue;
         }
-        if (ui.tasks && /^\/locate(?:\s|$)/.test(text)) {
-            try { ui.show("Overlay locations", locate(snapshot, text.slice(7).trim())); }
-            catch { ui.show("Usage", "/locate NAME"); }
+        const command = text.split(/\s/, 1)[0];
+        const query = ui.tasks && inspections.find(name => command === "/" + name);
+        if (query) {
+            try { ui.show("Overlay " + query, inspect(snapshot, query, text.slice(query.length + 1).trim())); }
+            catch (e) { ui.show("Inspection refused", e instanceof Fault ? e.message : "invalid_query"); }
             continue;
         }
         if (ui.tasks && text === "/status") {

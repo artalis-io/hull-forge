@@ -24,6 +24,7 @@ import { prepare } from "./prepare.ts";
 
 export type Options = {
     provider?: (confirm: (id: string) => void) => Provider
+    readLines?: number
     planner?: boolean
     batches?: boolean
     reuse?: boolean
@@ -35,8 +36,8 @@ export function projectLauncher(host: string, model: string, open: Open, options
     return (input, writable, notify, prior, switched) => {
         let grants = options;
         if (switched) {
-            const allowed = new Set(projectTools(writable.length > 0, new Set(), options.batches).map(tool => tool.schema.name));
-            grants = { planner: options.planner, batches: options.batches, reuse: options.reuse, provider: options.provider, taskWindow: options.taskWindow, maxOutput: options.maxOutput, meter: options.meter, tools: options.tools?.filter(name => allowed.has(name)) };
+            const allowed = new Set(projectTools(writable.length > 0, new Set(), options.batches, options.readLines).map(tool => tool.schema.name));
+            grants = { readLines: options.readLines, planner: options.planner, batches: options.batches, reuse: options.reuse, provider: options.provider, taskWindow: options.taskWindow, maxOutput: options.maxOutput, meter: options.meter, tools: options.tools?.filter(name => allowed.has(name)) };
         }
         return projectSession(host, model, input, writable, open, grants, notify, prior);
     };
@@ -59,7 +60,7 @@ function projectSession(host: string, model: string, input: Record<string, unkno
         ? new Observations(snapshot, prior?.input.observations as Evidence | undefined) : undefined;
     const available = codingTools(snapshot, writable, options.reviewFiles?.length ? {
         paths: options.reviewFiles, run: (file, id, stop) => reviewFile(provider, model, id, file, stop)
-    } : undefined, observations, options.batches);
+    } : undefined, observations, options.batches, options.readLines);
     const dispatch = options.tools ? available.select(options.tools) : available;
     const journal = new MemoryJournal("project", () => Date.now(), notify, prior?.events);
     const plan = (messages: typeof context.messages) =>

@@ -15,7 +15,7 @@ export function prepare(input: Record<string, unknown>, writable: string[], acti
     function contextFor(names?: readonly string[]) {
         const edits = !names || names.includes("edit") || names.includes("write") || names.includes("edit_batch");
         const visible = names && !names.includes("read") ? { ...catalog, skills: [] } : catalog;
-        return projectContext(original, options, prompt, edits ? writable : [], visible, scoped ? writable : []);
+        return projectContext(original, options, prompt, edits ? writable : [], visible, scoped || options?.scoped === true ? writable : []);
     }
     const context = contextFor(active);
     return { original, snapshot, prompt, context, catalog, contextFor };

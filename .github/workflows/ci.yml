@@ -26,6 +26,7 @@ jobs:
       - name: Agent and SSE tests
         run: |
           hull version
+          hull feature install tui
           hull test .
           sh qualification/sse.sh
       - name: Standalone Hull TypeScript profile

@@ -2,7 +2,7 @@
 import { resourcePath } from "../resources/catalog.ts";
 import type { Snapshot } from "./snapshot.ts";
 
-const candidates = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD", "AGENT.md"];
+import { guidanceNames } from "./snapshot.ts";
 
 // Only directories and guidance present in the selected snapshot are visible.
 export function instructionsFor(snapshot: Snapshot, directory: string) {
@@ -10,7 +10,7 @@ export function instructionsFor(snapshot: Snapshot, directory: string) {
     let prefix = "";
     for (const part of ["", ...(directory === "." ? [] : directory.split("/"))]) {
         if (part) prefix += part + "/";
-        const name = candidates.find(name => snapshot.get(prefix + name));
+        const name = guidanceNames.find(name => snapshot.get(prefix + name));
         if (name) paths.push(prefix + name);
     }
     return paths;

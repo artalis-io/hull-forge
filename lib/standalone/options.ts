@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { inspections } from "../project/input.ts";
+import type { Inspection } from "../project/input.ts";
 import { check } from "../protocol/types.ts";
 
 export const usage = [
@@ -6,6 +8,8 @@ export const usage = [
     "      [--headless | --line] [--reuse-reads] [--resume ID | --continue] [--review | --export]",
     "      [--provider compatible|herding] [--context N] [--output N] [--constraint TEXT ...]",
     "forge --locate NAME --include PATH  Search the selected snapshot offline.",
+    "Offline alternatives: --definition, --references, --callers NAME or --dependencies, --impact, --instructions FILE",
+    "--project-tokens N sets the project allocation for a new session. --read-lines N caps pages at 1-100 lines.",
     "--plan-context shortens automatic context and withdraws stale source.",
     "--batch-edits enables atomic edit_batch for explicitly writable files.",
     "forge --experiment B0..B4 --provider herding --headless --context 16384 --output 1536 --include PATH TASK",
@@ -21,6 +25,7 @@ export const usage = [
 export function options(args: string[], fallback: string) {
     let model = fallback, provider = "compatible", window = 8192, output = 1024;
     let planner = false, locate = "";
+    let inspection: Inspection | undefined, projectTokens: number | undefined, readLines: number | undefined;
     let experiment = "", repairFrom = "", reuse = false, batches = false;
     let resume = "", latest = false, prompt = "", headless = false, line = false;
     let probe = false, review = false, exportPatch = false, list = false;
@@ -31,9 +36,17 @@ export function options(args: string[], fallback: string) {
             check(value && !value.startsWith("--"), "missing_value");
             return value;
         };
+        const query = inspections.find(name => args[i] === "--" + name);
+        if (query) {
+            check(!inspection, "multiple_queries");
+            inspection = query;
+            locate = take();
+            continue;
+        }
         switch (args[i]) {
         case "--plan-context": planner = true; break;
-        case "--locate": locate = take(); break;
+        case "--project-tokens": projectTokens = Number(take()); break;
+        case "--read-lines": readLines = Number(take()); break;
         case "--batch-edits": batches = true; break;
         case "--reuse-reads": reuse = true; break;
         case "--repair-from": repairFrom = take(); break;
@@ -80,6 +93,13 @@ export function options(args: string[], fallback: string) {
     check(!planner || ((!experiment || paired) && !probe && !review && !exportPatch && !list && !repairFrom), "invalid_planner");
     check(!locate || (!planner && !reuse && !batches && !probe && !review && !exportPatch && !list && !line &&
         !prompt && !headless && !resume && !latest && !constraints.length && !writable.length), "invalid_lookup");
-    return { planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    if (readLines !== undefined || projectTokens !== undefined)
+        check(!experiment && !probe && !review && !exportPatch && !repairFrom && !locate, "invalid_profile");
+    if (readLines !== undefined)
+        check(!list && Number.isSafeInteger(readLines) && readLines >= 1 && readLines <= 100, "invalid_read_lines");
+    if (projectTokens !== undefined)
+        check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
+            projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
+    return { inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }
