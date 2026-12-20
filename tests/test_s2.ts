@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Browser } from "../lib/project/browsing.ts";
 import { codingTools } from "../lib/project/tools.ts";
 import { Snapshot } from "../lib/project/snapshot.ts";
 import { Stop } from "../lib/protocol/cancel.ts";
 import { newTask, updateTask, taskMessage } from "../lib/project/task.ts";
-import { exchange, externalStatus } from "../lib/verification/external.ts";
+import { exchange, externalStatus, repairHandoff } from "../lib/verification/external.ts";
 import { options } from "../lib/standalone/options.ts";
 
 function rejects(fn: () => unknown) {
@@ -72,4 +73,34 @@ test("external verification correlates one untrusted report and never establishe
     }
     test.eq(exchange(open, scope, false, "import " + JSON.stringify({ ...report,
         result: "interrupted", exit: null })).report?.outcome, "inconclusive");
+});
+
+test("repair requires an explicit matching failure and consumes only one handoff", () => {
+    const scope = { session: "s", baseline: "a".repeat(64), overlay: "b".repeat(64) };
+    const open = exchange(undefined, scope, false, "export suite");
+    const op = open.request.operation;
+    const failed = exchange(open, scope, false, "import " + JSON.stringify({
+        ...open.request, exit: 1, result: "failed", diagnostic: "expected one probe" }));
+    rejects(() => repairHandoff(open, scope, false, op));
+    rejects(() => repairHandoff(failed, scope, true, op));
+    rejects(() => repairHandoff(failed, scope, false, "other"));
+    rejects(() => repairHandoff(failed, { ...scope, overlay: "c".repeat(64) }, false, op));
+    const { saved, prompt } = repairHandoff(failed, scope, false, op);
+    test.ok(prompt.includes("expected one probe") && !prompt.includes(op));
+    rejects(() => repairHandoff(JSON.parse(JSON.stringify(saved)), scope, false, op));
+    const next = exchange(saved, { ...scope, overlay: "c".repeat(64) }, false, "export suite");
+    test.ok(next.request.operation !== op && !next.report);
+    rejects(() => exchange(next, { ...scope, overlay: next.request.overlay }, false, "import " + JSON.stringify({
+        ...open.request, exit: 0, result: "passed", diagnostic: "" })));
+    rejects(() => options(["--carry","a","--resume","b","--include","a","first"], "fixture"));
+});
+
+test("review navigation wraps and follows paths across changes to the pending set", () => {
+    const browser = new Browser();
+    const files = [{ path: "a" }, { path: "b" }];
+    test.eq(browser.step(files, true)?.path, "a");
+    test.eq(browser.step(files, false)?.path, "b");
+    test.eq(browser.step(files, true)?.path, "a");
+    test.eq(browser.step(files.slice(1), true)?.path, "b");
+    test.eq(browser.step([], false), undefined);
 });

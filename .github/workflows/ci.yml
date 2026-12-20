@@ -71,3 +71,44 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y z3
           sh qualification/prove-disclosure.sh
+
+  standalone-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            digest: af87efaebd4bf283d3d73a42474e6a74eec2dab3876d84ea29c211f8080cfe0e
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            digest: 5759cf618d2108182d5862772053743a22d67aa07ee23cd51ad9b62fba5ef369
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - name: Build and exercise the standalone application on native Linux
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ matrix.digest }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          stage=$(mktemp -d)
+          curl -fsSL --retry 4 --retry-all-errors "https://github.com/artalis-io/hull/releases/download/v0.30.3/hull-linux-$ARCH" -o "$stage/hull"
+          echo "$DIGEST  $stage/hull" | sha256sum -c -
+          chmod +x "$stage/hull"
+          export PATH="$stage:$PATH"
+          hull feature install tui
+          HULL_STATE_DIR="$stage" hull stage-forge.ts -d :memory: -- --tests
+          hull check "$stage/src"
+          hull build "$stage/src" -o "$stage/forge"
+          sha256sum "$stage/forge"
+          mkdir "$stage/project"
+          cp lib/project/task.ts "$stage/project/"
+          cd "$stage/project"
+          forge --list --include task.ts | grep -F '"paths":["task.ts"]'
+          forge --definition newTask --include task.ts | grep -F '"total":1'
+          if forge --list --include ../src/app.ts; then exit 1; fi

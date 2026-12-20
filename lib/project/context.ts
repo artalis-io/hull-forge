@@ -39,7 +39,7 @@ function appendMap(messages: Message[], snapshot: Snapshot, prompt: string, focu
     return rows.length;
 }
 
-export function projectContext(snapshot: Snapshot, options: Options = {}, prompt = "", writable: string[] = [], catalog = discover(snapshot), guidancePaths: readonly string[] = []) {
+export function projectContext(snapshot: Snapshot, options: Options = {}, prompt = "", writable: string[] = [], catalog = discover(snapshot), guidancePaths: readonly string[] = [], source = snapshot) {
     const { mapTokens = 0, skills = false, auto = 0, focus = ".", selected = [], instructions = true, tokens = 2048 } = options;
     check(Number.isSafeInteger(mapTokens) && mapTokens >= 0 && mapTokens <= 8192, "invalid_map_tokens");
     check(focus === "." || (validPath(focus) && snapshot.paths().some(p => p.startsWith(focus + "/"))), "invalid_focus");
@@ -52,7 +52,7 @@ export function projectContext(snapshot: Snapshot, options: Options = {}, prompt
     const included = new Set<string>(), omitted: string[] = [];
     function include(path: string, guidance: boolean) {
         if (included.has(path)) return;
-        const entry = snapshot.get(path);
+        const entry = (guidance ? snapshot : source).get(path);
         check(entry, "missing_context");
         included.add(path);
         const content = guidance ? entry.content.replace(/^\uFEFF/, "") : entry.content;
@@ -89,10 +89,10 @@ export function projectContext(snapshot: Snapshot, options: Options = {}, prompt
             } else advertised.push(name);
         }
     }
-    const mapped = mapTokens ? appendMap(messages, snapshot, prompt, focus, mapTokens, tokens) : 0;
+    const mapped = mapTokens ? appendMap(messages, source, prompt, focus, mapTokens, tokens) : 0;
     const automatic: string[] = [];
     if (auto) {
-        for (const path of rankFiles(snapshot, prompt, focus)) {
+        for (const path of rankFiles(source, prompt, focus)) {
             if (included.has(path)) continue;
             const count = messages.length;
             include(path, false);

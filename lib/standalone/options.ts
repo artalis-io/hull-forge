@@ -5,6 +5,7 @@ import { check } from "../protocol/types.ts";
 
 export const usage = [
     "forge [--model ID] [--include PATH ...] [--allow-write FILE ...] [TASK]",
+    "forge --carry SESSION --include PATH [--allow-write PATH] PROMPT  Continue a reviewed 16-turn task in a fresh session.",
     "      [--headless | --line] [--reuse-reads] [--resume ID | --continue] [--review | --export]",
     "      [--provider compatible|herding] [--context N] [--output N] [--constraint TEXT ...]",
     "forge --locate NAME --include PATH  Search the selected snapshot offline.",
@@ -27,7 +28,7 @@ export function options(args: string[], fallback: string) {
     let planner = false, locate = "";
     let inspection: Inspection | undefined, projectTokens: number | undefined, readLines: number | undefined;
     let experiment = "", repairFrom = "", reuse = false, batches = false;
-    let resume = "", latest = false, prompt = "", headless = false, line = false;
+    let carry = "", resume = "", latest = false, prompt = "", headless = false, line = false;
     let probe = false, review = false, exportPatch = false, list = false;
     const roots: string[] = [], writable: string[] = [], constraints: string[] = [];
     for (let i = 0; i < args.length; i++) {
@@ -62,6 +63,7 @@ export function options(args: string[], fallback: string) {
             if (!args[i + 1] || args[i + 1].startsWith("--")) latest = true;
             else resume = take();
             break;
+        case "--carry": check(!carry, "duplicate_carry"); carry = take(); break;
         case "--continue": latest = true; break;
         case "--headless": headless = true; break;
         case "--line": line = true; break;
@@ -74,6 +76,7 @@ export function options(args: string[], fallback: string) {
             prompt = args[i];
         }
     }
+    check(!carry || (prompt && roots.length && !resume && !latest && !constraints.length && !experiment && !repairFrom && !inspection && !projectTokens), "invalid_carry");
     check((provider === "compatible" || provider === "herding") && !(resume && latest)
         && [review, exportPatch, list, probe].filter(Boolean).length <= 1
         && (!probe || (provider === "compatible" && !roots.length && !resume && !latest && !constraints.length && !writable.length))
@@ -100,6 +103,6 @@ export function options(args: string[], fallback: string) {
     if (projectTokens !== undefined)
         check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
             projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
-    return { inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    return { carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }

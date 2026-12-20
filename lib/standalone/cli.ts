@@ -11,6 +11,7 @@ import { interactiveProject } from "../project/interactive.ts";
 import type { StartSession } from "../project/ports.ts";
 import type { LiveTurn } from "../project/interactive.ts";
 import { ProjectStore } from "../project/store.ts";
+import { continuation } from "../project/continuation.ts";
 import { inspect } from "../project/inspection.ts";
 import { projectContext } from "../project/context.ts";
 import { Snapshot } from "../project/snapshot.ts";
@@ -60,6 +61,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         id = opt.resume || (resume ? directory.search().entries[0]?.id : crypto.randomToken(16));
         check(id, "no_matching_session");
         const store = directory.sibling(id);
+        const seed = opt.carry ? continuation(directory.sibling(opt.carry).read(), opt.carry, baseline) : undefined;
         if (opt.exportPatch || opt.review) {
             const saved = store.read();
             const base = new Snapshot(files);
@@ -73,7 +75,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
                     approved.get("tsconfig.json")?.content, !!(saved.undo.length || pending.patch.length));
                 const external = externalStatus(saved.input.external as Exchange | undefined,
                     { session: id, baseline, overlay: result.digest }, !!(saved.undo.length || pending.patch.length));
-                output({ id, baseline, approved: result, pending, verification, externalReport: external,
+                output({ id, carriedFrom: saved.input.carriedFrom, baseline, approved: result, pending, verification, externalReport: external,
                     progress: progress && { counters: progress.counters, facts: progress.facts },
                     task: saved.input.task, suspended: state?.suspended === true });
             } else {
@@ -133,7 +135,8 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const outcome = await interactiveProject(launcher, model, {
             files, prompt, task, context: { auto: 3, mapTokens: 256, scoped: !!opt.projectTokens, tokens: opt.projectTokens ?? Math.min(2048, Math.floor(opt.window / 4)) }
         }, writable, stop, {
-            tasks: true, selectedPaths: paths, continuation: opt.repairFrom && resume
+            usage: () => segments[segments.length - 1].meter.report(),
+            tasks: true, seed, selectedPaths: paths, continuation: opt.repairFrom && resume
                 ? saved => claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content, saved)
                 : prompt, live: headless || opt.line ? undefined : live,
             selected(session) { id = session; answer = ""; error = ""; },
@@ -157,7 +160,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const code = outcome.rc || (error ? 1 : 0);
         const proposal = code ? undefined : outcome.proposal;
         const { tools, errors: toolErrors, meter } = segments[segments.length - 1];
-        const receipt = { version: 1, id, runId,
+        const receipt = { version: 1, id, runId, carriedFrom: seed && segments.length === 1 ? opt.carry : undefined,
             progress: outcome.progress, reuseReads: opt.reuse, planContext: opt.planner,
             repairFrom: opt.repairFrom || undefined,
             experiment: campaign && { ...campaign.limits, trace: campaign.trace, remaining: campaign.balance() },

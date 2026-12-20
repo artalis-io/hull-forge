@@ -4,7 +4,7 @@
 
 ## Standalone hardening
 
-H1–H4 are active in Forge. [Initial hardening results](standalone-hardening.md) include native navigation checks and measured read-page costs. Keep execution budgets unchanged, planning and reuse opt-in and live optimization campaigns deferred. [S2 review](evidence/standalone-live-2026-12-20/s2-review.md) and [matched results](evidence/standalone-live-2026-12-20/s2-matched.md) are the baseline. Hull development execution remains the upstream dependency for the autonomous repair trial.
+H1–H4 are active in Forge. [H5–H8](standalone-hardening.md#h5--terminal-review) add terminal navigation, explicit session continuation, a scripted external repair control and native Linux CI. Live autonomous repair remains open. [Initial hardening results](standalone-hardening.md) include native navigation checks and measured read-page costs. Keep execution budgets unchanged, planning and reuse opt-in and live optimization campaigns deferred. [S2 review](evidence/standalone-live-2026-12-20/s2-review.md) and [matched results](evidence/standalone-live-2026-12-20/s2-matched.md) are the baseline. Hull development execution remains the upstream dependency for the autonomous repair trial.
 
 | Priority | Workstream | Acceptance gate |
 |---|---|---|

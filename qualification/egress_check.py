@@ -26,6 +26,8 @@ def inspect(name, source):
         "standalone/options.ts": '"--repair-from"',
         "verification/external.ts": '"import "',
         "test_envelopes.ts.in": '"/verify import "',
+        "test_continuity.ts.in": '"/verify import "',
+        "repair-replay.ts.in": '"/verify import "',
         "project/interactive.ts": ' | import JSON]"',
     }
     if name in literals:
@@ -69,7 +71,9 @@ def check(root, edges, closures):
 def controls():
     for name, literal in [("standalone/options.ts", '"--repair-from"'),
                           ("verification/external.ts", '"import "'),
-                          ("test_envelopes.ts.in", '"/verify import "')]:
+                          ("test_envelopes.ts.in", '"/verify import "'),
+                          ("test_continuity.ts.in", '"/verify import "'),
+                          ("repair-replay.ts.in", '"/verify import "')]:
         inspect(name, "const label = " + literal)
         for suffix in ['; import("hull:http-client")', '; fetch(url)']:
             try:
