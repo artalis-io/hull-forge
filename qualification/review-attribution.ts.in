@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { Stop } from "./lib/protocol/cancel.ts";
+import { check, Fault, record } from "./lib/protocol/types.ts";
+import { task } from "./lib/delegation/task.ts";
+import { WorkerBudget } from "./lib/delegation/budget.ts";
+import { brief } from "./lib/delegation/summary.ts";
+import { projectTurn } from "./lib/project/gateway.ts";
+import { crypto } from "hull:crypto";
+import { db } from "hull:db";
+import { scoped } from "./lib/egress/profiles.ts";
+import { receipts } from "./lib/disclosure/receipts.ts";
+
+app.manifest({
+    modules: ["hull/db@1", "hull/encoding@1", "hull/crypto@1", "hull/time@1", "hull/http-client@1", "hull/sse-client@1"],
+    env: ["HSCLI_API_HOST"], hosts: ["$HSCLI_API_HOST"]
+});
+
+function parse(text: string) {
+    try { return JSON.parse(text); } catch { return undefined; }
+}
+
+function grade(value: unknown, expected: string[]) {
+    if (!Array.isArray(value) || !value.every(v => typeof v === "string")) return "invalid";
+    return JSON.stringify(value) === JSON.stringify(expected) ? "exact" : "incorrect";
+}
+
+app.main(async ctx => {
+    const key = ctx.stdin.readSecret()?.trim(), host = ctx.env.HSCLI_API_HOST;
+    const stop = new Stop();
+    ctx.signal.onabort = () => stop.cancel();
+    const log = receipts(db.default(), "@diagnostic", crypto.randomToken(24));
+    const maxOutput = ctx.args[0] === "--extended" ? 2048 : 1024;
+    const budget = { tokens: maxOutput + 1024, requests: 1, timeoutMs: 45000 };
+    const meter = new WorkerBudget(budget);
+    try {
+        const input = parse(ctx.stdin.read(8192) ?? "");
+        check(key && host && record(input) && record(input.job) && Array.isArray(input.expected), "invalid_input");
+        const model = "qwen38-flash-fp4l-sm121-tp1";
+        const job = task(input.job, { host, model, tools: [], paths: ["valid.ts"], writable: [],
+            maxOutput, budget });
+        const open = scoped(job, key, log);
+        void hull.sleep(45000).then(() => stop.cancel());
+        const result = await projectTurn(host, model, job.request, [], stop, open, { tools: [], meter, maxOutput });
+        const answer = parse(result.answer);
+        const fields = record(answer) ? answer.summary : answer;
+        const before = grade(typeof fields === "string" ? parse(fields) : fields, input.expected as string[]);
+        const compact = brief(result.answer);
+        const after = grade(parse(compact.summary), input.expected as string[]);
+        const format = Array.isArray(answer) ? "array" : Array.isArray(fields) ? "nested_array" :
+            typeof fields === "string" ? "string" : "other";
+        ctx.stdout.write(JSON.stringify({ before, after, format, truncated: compact.truncated,
+            omitted: result.context.omitted.length, usage: meter.report(), attempts: log.list() }) + "\n");
+        return 0;
+    } catch (e) {
+        ctx.stdout.write(JSON.stringify({ error: e instanceof Fault ? e.message : "trial_failed",
+            usage: meter.report(), attempts: log.list() }) + "\n");
+        return 1;
+    }
+});

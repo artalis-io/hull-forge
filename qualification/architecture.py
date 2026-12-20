@@ -3,6 +3,7 @@
 """Check static TypeScript module edges, including type-only dependencies."""
 from pathlib import Path
 import re
+import egress_check
 
 root = Path(__file__).resolve().parents[1] / "lib"
 edges = {}
@@ -58,7 +59,9 @@ for name, deps in closures.items():
 restrict("delegation/contracts.ts", *pure)
 restrict("delegation/ledger.ts", *pure, "delegation/contracts.ts")
 restrict("delegation/budget.ts", *pure, "context/budget.ts", "delegation/contracts.ts")
-restrict("delegation/task.ts", *pure, "project/registry.ts", "project/snapshot.ts", "tools/dispatcher.ts", "tools/contracts.ts",
+restrict("delegation/review.ts", *pure, "delegation/contracts.ts")
+restrict("delegation/output.ts", *pure)
+restrict("delegation/task.ts", *pure, "delegation/output.ts", "delegation/review.ts", "project/registry.ts", "project/snapshot.ts", "tools/dispatcher.ts", "tools/contracts.ts",
          "delegation/budget.ts", "delegation/contracts.ts", "context/budget.ts", "hull:crypto")
 restrict("mcp/server.ts", *pure)
 restrict("workflow/plan.ts", "protocol/", "economics/measurement.ts")
@@ -67,8 +70,21 @@ restrict("economics/compare.ts", "protocol/", "economics/measurement.ts")
 restrict("economics/receipt.ts", "protocol/", "economics/measurement.ts", "delegation/contracts.ts")
 restrict("economics/measurement.ts", "protocol/")
 restrict("allocation/", "allocation/")
+restrict("inference/", "inference/")
+for name, deps in closures.items():
+    if not name.startswith("inference/") and any(d.startswith("inference/admission") for d in deps):
+        raise SystemExit(f"Application module reaches broker admission contract: {name}")
 evidence = ("supervision/", "allocation/", "project/index.ts", "project/symbols.ts", "project/lines.ts",
             "project/review.ts", "project/snapshot.ts", "resources/catalog.ts", "hull:crypto")
+restrict("disclosure/kernel.ts", "disclosure/kernel.ts")
+restrict("disclosure/", *pure, "disclosure/", "hull:crypto")
+restrict("delegation/summary.ts", *pure)
+restrict("supervisor/history.ts", *pure, "supervision/context.ts", "project/snapshot.ts", "hull:crypto")
+restrict("supervisor/context.ts", *pure, "workflow/plan.ts", "economics/measurement.ts")
+restrict("supervisor/evidence.ts", *pure, *evidence, "delegation/contracts.ts")
+restrict("supervisor/binding.ts", "protocol/", "delegation/contracts.ts", "workflow/plan.ts",
+         "workflow/store.ts", "economics/measurement.ts")
+restrict("workflow/commands.ts", "protocol/", "workflow/", "economics/", "delegation/contracts.ts")
 restrict("supervision/", *pure, *evidence)
 restrict("mcp/tools.ts", *pure, *evidence, "mcp/server.ts")
 restrict("resources/", *pure, "resources/")
@@ -94,3 +110,8 @@ for dep in (closures["project/interactive.ts"] | closures["project/client.ts"] |
                "providers/herding.ts", "hull:db", "hull:http-client", "hull:fs"}:
         raise SystemExit(f"Project workflow reaches concrete adapter {dep}")
 print(f"PASS static dependency boundaries and cycle check across {len(edges)} modules")
+
+egress_check.controls()
+egress_check.broker_boundary(root)
+egress_check.check(root, edges.copy(), closures)
+print("PASS network capability allowlist, provider separation and entry profiles")

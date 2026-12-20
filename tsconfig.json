@@ -5,5 +5,5 @@
     "lib": ["es2023"], "target": "es2023", "module": "esnext",
     "moduleResolution": "bundler", "allowImportingTsExtensions": true, "types": []
   },
-  "include": ["app.ts", "lib/**/*.ts", "tests/**/*.ts", "types/**/*.d.ts"]
+  "include": ["app.ts", "stage-forge.ts", "lib/**/*.ts", "broker/**/*.ts", "tests/**/*.ts", "types/**/*.d.ts"]
 }

@@ -2,7 +2,7 @@
 import { live } from "./lib/live.ts";
 import { app } from "hull:app";
 app.manifest({
-    modules: ["hull/fs@1", "hull/encoding@1", "hull/time@1", "hull/uuid@1", "hull/http-client@1", "hull/sse-client@1"],
+    modules: ["hull/crypto@1", "hull/db@1", "hull/fs@1", "hull/encoding@1", "hull/time@1", "hull/uuid@1", "hull/http-client@1", "hull/sse-client@1"],
     env: ["HSCLI_API_HOST"],
     hosts: ["$HSCLI_API_HOST"],
     fs: { read: ["fixtures/read.txt"] }

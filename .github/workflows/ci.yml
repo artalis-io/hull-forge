@@ -28,6 +28,13 @@ jobs:
           hull version
           hull test .
           sh qualification/sse.sh
+      - name: Standalone Hull TypeScript profile
+        run: |
+          stage=$(mktemp -d)
+          HULL_STATE_DIR="$stage" hull stage-forge.ts -d :memory: -- --tests
+          hull check "$stage/src"
+          hull build "$stage/src" -o "$stage/forge"
+          "$stage/forge" --list --include lib/project/task.ts
       - name: Packaged offline pilot and simulated gateway
         run: |
           sh qualification/smoke.sh
@@ -50,5 +57,16 @@ jobs:
         run: sh qualification/route.sh
       - name: Persistent supervision and delegation costs
         run: sh qualification/work.sh
+      - name: Bound supervisor evidence and worker dispatch
+        run: sh qualification/supervise.sh
       - name: Module dependency boundaries
         run: python3 qualification/architecture.py
+      - name: Recorded inference and revocation across gateway profiles
+        run: python3 qualification/mediation.py
+      - name: Independent status broker with simulated platform identities
+        run: sh qualification/broker.sh
+      - name: Check disclosure transition model
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+          sh qualification/prove-disclosure.sh

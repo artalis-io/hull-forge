@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-export const kinds = ["definition", "references", "fact", "validation", "reason", "delegate"];
+export const kinds = ["definition", "references", "spans", "fact", "validation", "reason", "delegate"];
 
 // A request for delegation is advice only. No deployment, policy or launch authority here.
 export function allocate(kind: string, matches: number, supported: boolean) {

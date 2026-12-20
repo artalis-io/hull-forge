@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { HttpStream } from "hull:http-client";
+import { HerdingSparks } from "../lib/providers/herding.ts";
+import type { Open } from "../lib/providers/herding.ts";
+import { chatBody } from "../lib/providers/gateway.ts";
+import { summaryMessage } from "../lib/context/compact.ts";
+import { evidence } from "../lib/supervision/context.ts";
+import type { Message } from "../lib/protocol/types.ts";
+import { Stop } from "../lib/protocol/cancel.ts";
+import { mediated } from "../lib/egress/transport.ts";
+import { authority } from "../lib/disclosure/authority.ts";
+import { receipts } from "../lib/disclosure/receipts.ts";
+import { db } from "hull:db";
+import { digest, frontierStatus } from "../lib/disclosure/policy.ts";
+import type { Receipt } from "../lib/disclosure/policy.ts";
+import { task } from "../lib/delegation/task.ts";
+import { projectTurn } from "../lib/project/gateway.ts";
+
+const host = "recording.invalid", model = "fixture";
+const internal = "ProjectCedar", secret = "FAKE_CREDENTIAL_441";
+const source = "export const ProjectCedar = 712;";
+const token = "fake-transport-header";
+const url = "https://" + host + "/v1/chat/completions";
+
+function recorder(bodies: string[]): Open {
+    return async (_, path, opts) => {
+        let body = "";
+        if (path.endsWith("/models")) body = '{"data":[{"id":"fixture","context_length":4096}]}';
+        else if (path.endsWith("/key")) body = '{"limits":{"max_tokens":1024}}';
+        else {
+            bodies.push(String(opts.body));
+            const delta = { content: source + secret };
+            body = "data: " + JSON.stringify({choices: [{index: 0, delta, finish_reason: "stop"}]}) +
+                '\n\ndata: {"choices":[],"usage":{"prompt_tokens":70,"completion_tokens":5,"total_tokens":75}}\n\ndata: [DONE]\n\n';
+        }
+        return { status: 200, headers: { "content-type": "text/event-stream" },
+            async readText() { const text = body; body = ""; return text || null; },
+            close() {} } as unknown as HttpStream;
+    };
+}
+
+function request(content: string) {
+    return { model, tools: [], maxTokens: 64, messages: [{ role: "user" as const, content }] };
+}
+
+async function send(open: Open, content: string) {
+    const provider = new HerdingSparks(host, false, undefined, open);
+    await provider.discover(new Stop(), model);
+    const stream = provider.stream(request(content), new Stop());
+    try { await stream.next(); } finally { stream.close(); }
+}
+
+test("actual serialized bodies separate worker input, direct baseline and approved status", async () => {
+    const direct: string[] = [], local: string[] = [], frontier: string[] = [], records: Receipt[] = [];
+    const reserve = (r: Receipt) => { records.push(r); return { attempt() {}, confirm() {} }; };
+    await send(recorder(direct), source + "\n" + secret);
+    const job = task({ taskId: "trial", idempotencyKey: "trial", prompt: "Review.",
+        files: [{ path: "a.ts", content: source }, { path: "excluded.ts", content: secret }] },
+        { host, model, tools: [], paths: ["a.ts"], writable: [], budget: { requests: 1, tokens: 2048, timeoutMs: 10000 } });
+    const worker = mediated(host, token, [{ revision: 1, host, model, scope: "scoped-worker", session: job.fingerprint, fingerprint: job.fingerprint }], reserve, recorder(local));
+    const turn = await projectTurn(host, model, job.request, [], new Stop(), worker, { tools: [] });
+    test.ok(turn.answer.includes(secret));
+    const status = frontierStatus("completed");
+    const approvedBody = JSON.stringify(chatBody(request(status)));
+    const limited = mediated(host, token, [{ revision: 1, host, model, scope: "status-only", approvedBody, fingerprint: digest(approvedBody) }],
+        reserve, recorder(frontier));
+    await send(limited, status);
+    test.eq(direct.length, 1);
+    test.eq(local.length, 1);
+    test.eq(frontier.length, 1);
+    test.ok(direct[0].includes(source) && local[0].includes(internal));
+    test.ok(!local[0].includes(secret) && direct[0].includes(secret));
+    test.eq(frontier[0], approvedBody);
+    test.eq(records[0].bodyDigest, digest(local[0]));
+    test.eq(records[1].bodyDigest, digest(frontier[0]));
+    for (const marker of [internal, secret, token, source])
+        test.ok(!frontier[0].includes(marker) && !JSON.stringify(records).includes(marker));
+    let denied = 0;
+    for (const [path, body] of [[url, JSON.stringify(chatBody(request(turn.answer)))],
+        [url + "/other", approvedBody], [url, approvedBody.replace("fixture", "another")]]) {
+        try { await limited("POST", path, { body }, model); } catch { denied++; }
+    }
+    test.eq(denied, 3);
+    test.eq(frontier.length, 1);
+    test.eq(records.length, 2);
+    const failing = mediated(host, token, [{ revision: 1, host, model, scope: "scoped-worker", session: job.fingerprint, fingerprint: job.fingerprint }],
+        () => { throw new Error("storage"); }, recorder(local));
+    try { await failing("POST", url, { body: approvedBody }, model); } catch { /* fail closed */ }
+    test.eq(local.length, 1);
+});
+
+test("matching receipts cannot authorize raw text, extra fields or unapproved projections", async () => {
+    const bodies: string[] = [], receipts: Receipt[] = [];
+    const safe = chatBody(request(frontierStatus("completed")));
+    const attempts = [
+        JSON.stringify(chatBody(request(secret))),
+        JSON.stringify({ ...safe, tools: [{ name: internal }] }),
+        JSON.stringify({ ...safe, max_tokens: 0 }),
+        JSON.stringify({ ...safe, stream_options: { include_usage: true, extra: source } }),
+        JSON.stringify({ ...safe, messages: [...safe.messages, { role: "user", content: source }] })
+    ];
+    let blocked = 0;
+    for (const body of attempts) {
+        const guarded = mediated(host, token, [{ revision: 1, host, model, scope: "status-only", approvedBody: body, fingerprint: digest(body) }],
+            receipt => { receipts.push(receipt); return { attempt() {}, confirm() {} }; }, recorder(bodies));
+        try { await guarded("POST", url, { body }, model); } catch { blocked++; }
+    }
+    test.eq(blocked, attempts.length);
+    test.eq(bodies.length, 0);
+    test.eq(receipts.length, 0);
+});
+
+test("authorization identity, exact bytes, destination, deployment and time are single use", () => {
+    const body = JSON.stringify(chatBody(request("private")));
+    const p = { url, body, deployment: model };
+    const fingerprint = digest("scope");
+    let now = 100;
+    const gate = authority([{ revision: 1, host, model, scope: "operator", session: fingerprint, fingerprint }], () => now);
+    function denied(f: () => void) {
+        let refused = false;
+        try { f(); } catch { refused = true; }
+        test.ok(refused);
+    }
+    const first = gate.issue(p);
+    denied(() => gate.consume({ ...first }, p));
+    gate.consume(first, p);
+    denied(() => gate.consume(first, p));
+    for (const change of [{ url: url + "/extra" }, { deployment: "other" }, { body: body + " " }]) {
+        const ticket = gate.issue(p);
+        denied(() => gate.consume(ticket, { ...p, ...change }));
+        denied(() => gate.consume(ticket, p));
+    }
+    const late = gate.issue(p);
+    now = late.expiresAt;
+    denied(() => gate.consume(late, p));
+    now = 600100;
+    denied(() => gate.issue(p));
+});
+
+test("retries, lost headers and revocation persist distinct states without further transmission", async () => {
+    const sql = db.default();
+    const log = receipts(sql, "trial", "retry");
+    const fingerprint = digest("retry");
+    const target = "retry.invalid";
+    const grant = { revision: 1 as const, host: target, model, scope: "operator" as const, session: fingerprint, fingerprint };
+    const body = JSON.stringify(chatBody(request("project-only")));
+    const path = url.replace(host, target);
+    let count = 0;
+    const sink: Open = async (method, endpoint, opts) => {
+        count++;
+        test.eq(opts.body, body);
+        test.eq(opts.headers?.Authorization, "Bearer " + token);
+        test.eq(opts.headers?.extra, undefined);
+        test.ok(opts.maxBytes && opts.lifeMs);
+        test.eq(log.list().at(-1)?.status, "unconfirmed");
+        if (count === 1) throw Error("lost headers");
+        return recorder([])(method, endpoint, opts);
+    };
+    const guarded = mediated(target, token, [grant], log.reserve, sink);
+    const send = () => guarded("POST", path, { body, headers: { extra: secret } }, model);
+    try { await send(); } catch { /* uncertain */ }
+    await send();
+    const revoke = mediated(target, token, [grant], ticket => {
+        const record = log.reserve(ticket);
+        log.revoke(target, model, 1);
+        return record;
+    }, sink);
+    let rejected = 0;
+    try { await revoke("POST", path, { body }, model); } catch { rejected++; }
+    try { await send(); } catch { rejected++; }
+    test.eq(rejected, 2);
+    test.eq(count, 2);
+    const rows = log.list();
+    test.eq(rows.length, 3);
+    test.eq(rows[0].status, "unconfirmed");
+    test.eq(rows[1].status, "200");
+    test.eq(rows[2].status, "reserved");
+    test.eq(new Set(rows.map(r => r.authorizationId)).size, 3);
+});
+
+test("session inputs retain project classification and cannot become progress messages", async () => {
+    const approvedBody = JSON.stringify(chatBody(request(frontierStatus("completed"))));
+    const log = receipts(db.default(), "trial", "lineage");
+    const fingerprint = digest("project");
+    const bodies: string[] = [];
+    const open = mediated(host, token, [{ revision: 1, host, model, scope: "operator", session: fingerprint,
+        fingerprint }], log.reserve, recorder(bodies));
+    const progress = mediated(host, token, [{ revision: 1, host, model, scope: "status-only", approvedBody,
+        fingerprint: digest(approvedBody) }], log.reserve, recorder(bodies));
+    const finding = { code: "LOW", path: "a.ts", line: 1, severity: "low", message: secret };
+    const prior: Message = { role: "assistant", content: secret, calls: [], finish: "stop" };
+    const tool: Message = { role: "tool", callId: "read", content: secret, error: false };
+    const cases: Message[][] = [
+        request(secret).messages,
+        [{ ...tool, content: JSON.stringify({ kind: "complete", findings: [finding] }) }],
+        [tool],
+        [prior, ...request("continue").messages],
+        [summaryMessage(secret)],
+        [{ ...tool, error: true, content: JSON.stringify({ providerError: secret }) }],
+        request(JSON.stringify(evidence("worker", ["review"], finding))).messages,
+        [summaryMessage("previous"), ...request(secret).messages],
+        [prior, ...request("fork").messages]
+    ];
+    for (const messages of cases) {
+        const body = JSON.stringify(chatBody({ ...request(""), messages }));
+        test.ok(body.includes(secret));
+        await open("POST", url, { body }, model);
+        let refused = 0;
+        for (const [method, endpoint, deployment] of [["POST", url, model], ["GET", url, model],
+            ["POST", url, "other"], ["POST", url + "?x", model]]) {
+            try { await progress(method, endpoint, { body }, deployment); } catch { refused++; }
+        }
+        test.eq(refused, 4);
+    }
+    test.eq(bodies.length, 9);
+    const rows = log.list();
+    test.eq(rows.length, 9);
+    test.ok(rows.every((r, i) => r.classification === "project-only" && r.bodyDigest === digest(bodies[i])));
+    test.ok(!JSON.stringify(rows).includes(secret));
+});
+
+test("unknown deployment, changed discovery, policy denial and storage failures stop dispatch", async () => {
+    const fingerprint = digest("refuse");
+    const grant = { revision: 1 as const, host, model, scope: "operator" as const, session: fingerprint, fingerprint };
+    const log = receipts(db.default(), "trial", "denial");
+    const sent: string[] = [];
+    const open = mediated(host, token, [grant], log.reserve, recorder(sent));
+    const body = JSON.stringify(chatBody(request(secret)));
+    let denied = 0;
+    for (const [endpoint, deployment, payload] of [[url, undefined, body], [url, "other", body],
+        [url.replace(host, "unknown.invalid"), model, body], [url, model, body.replace(model, "other")],
+        [url, model, "invalid"]]) {
+        try { await open("POST", endpoint!, { body: payload }, deployment); } catch { denied++; }
+    }
+    const blocked = mediated(host, token, [grant], () => ({
+        attempt() { throw new Error("storage"); }, confirm() {}
+    }), recorder(sent));
+    try { await blocked("POST", url, { body }, model); } catch { denied++; }
+    test.eq(denied, 6);
+    test.eq(sent.length, 0);
+    test.eq(log.list().length, 0);
+    let closed = false;
+    const uncertain = mediated(host, token, [grant], ticket => {
+        const record = log.reserve(ticket);
+        return { attempt: record.attempt, confirm() { throw Error("storage"); } };
+    }, async () => ({ status: 200, close() { closed = true; } } as unknown as HttpStream));
+    try { await uncertain("POST", url, { body }, model); } catch { denied++; }
+    test.ok(closed);
+    test.eq(denied, 7);
+    test.eq(log.list()[0].status, "unconfirmed");
+});

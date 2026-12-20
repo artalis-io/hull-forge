@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { parseReview, reviewFailure } from "./review.ts";
+import { brief } from "./summary.ts";
 import { Stop } from "../protocol/cancel.ts";
-import { check, Fault, record } from "../protocol/types.ts";
+import { check, Fault } from "../protocol/types.ts";
 import type { InferenceMeter } from "../protocol/types.ts";
 import { openTurn } from "../project/client.ts";
 import type { Command } from "../project/client.ts";
@@ -9,20 +11,6 @@ import type { Progress } from "../project/events.ts";
 import type { Task } from "./task.ts";
 import { WorkerBudget } from "./budget.ts";
 import type { Artifact, Ledger, Report } from "./contracts.ts";
-
-function brief(answer: string) {
-    try {
-        const parsed = JSON.parse(answer);
-        if (record(parsed) && typeof parsed.summary === "string" && Array.isArray(parsed.questions)
-            && parsed.questions.every(q => typeof q === "string")) {
-            return { summary: parsed.summary.slice(0, 512),
-                truncated: parsed.summary.length > 512 || parsed.questions.length > 4 ||
-                    parsed.questions.some(q => q.length > 160),
-                questions: parsed.questions.slice(0, 4).map(q => q.slice(0, 160)) };
-        }
-    } catch { /* Free text cannot establish that the worker has no questions. */ }
-    return { summary: answer.slice(0, 512), questions: null, truncated: answer.length > 512 };
-}
 
 // One controller per delivery. Only the successful claimant may launch a worker.
 export function delegation(job: Task, ledger: Ledger, launch: (meter: InferenceMeter) => StartSession,
@@ -56,10 +44,18 @@ export function delegation(job: Task, ledger: Ledger, launch: (meter: InferenceM
             const { answer, patch, digest, operations } = outcome.result;
             check(meter.report().requests > 0, "usage_missing");
             check(patch.every(c => job.writable.includes(c.path)), "outside_scope");
-            result = { taskId: job.id, status: "completed", ...brief(answer),
-                toolFailures: operations.filter(o => o.phase !== "completed").length,
-                proposal: { digest, files: patch.length } };
-            artifact = { patch, digest };
+            const toolFailures = operations.filter(o => o.phase !== "completed").length;
+            if (job.taskClass === "review") {
+                check(!outcome.result.omitted.length, "incomplete_context");
+                check(!toolFailures, "review_tool_failed");
+                const review = parseReview(answer, job.request.files);
+                result = review.kind === "complete" ? { taskId: job.id, status: "completed", review } :
+                    { taskId: job.id, status: "failed", error: review.kind, review };
+            } else {
+                result = { taskId: job.id, status: "completed", ...brief(answer), toolFailures,
+                    proposal: { digest, files: patch.length } };
+                artifact = { patch, digest };
+            }
         } catch (e) {
             result = { taskId: job.id, status: stop.cancelled && !expired ? "cancelled" : "failed",
                 error: expired ? "deadline_exceeded" : e instanceof Fault ? e.message : "worker_failed" };
@@ -67,6 +63,8 @@ export function delegation(job: Task, ledger: Ledger, launch: (meter: InferenceM
             active = false;
             turn = undefined;
         }
+        if (job.taskClass === "review" && !result.review)
+            result.review = reviewFailure(result.error ?? "worker_failed", result.status === "cancelled");
         result.startedAt = startedAt;
         result.elapsedMs = Date.now() - startedAt;
         result.usage = { supervisor: job.supervisor, worker: meter.report() };

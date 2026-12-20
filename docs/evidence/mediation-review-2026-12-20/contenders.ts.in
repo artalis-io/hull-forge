@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { authority } from "./lib/disclosure/authority.ts";
+import { digest } from "./lib/disclosure/policy.ts";
+
+app.manifest({ modules: ["hull/crypto@1", "hull/encoding@1"], hosts: [] });
+app.main(async ctx => {
+    const host = "unit.invalid", model = "fixture", fingerprint = digest("contenders");
+    const gate = authority([{ scope: "operator", revision: 1, host, model, session: fingerprint, fingerprint }]);
+    const proposal = { url: "https://unit.invalid/v1/chat/completions", deployment: model,
+        body: JSON.stringify({ model, messages: [{ role: "user", content: "fixture" }] }) };
+    const ticket = gate.issue(proposal);
+    const results = await Promise.all(Array.from({ length: 32 }, async () => {
+        await Promise.resolve();
+        try { gate.consume(ticket, proposal); return true; }
+        catch { return false; }
+    }));
+    if (results.filter(Boolean).length !== 1) return 1;
+    ctx.stdout.write("PASS one redemption among 32 scheduled contenders in one JS runtime\n");
+    return 0;
+});

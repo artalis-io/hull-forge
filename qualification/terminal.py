@@ -4,17 +4,18 @@ import fcntl
 import os
 import pty
 import select
+import sqlite3
 import struct
 import termios
 import time
 
 
-def exercise(cancel):
+def exercise(cancel, revoke=False):
     os.environ.update(TERM="xterm-256color", HSCLI_API_HOST="example.invalid")
     pid, fd = pty.fork()
     if pid == 0:
         os.execv("./mock", ["./mock", "--hull-d", "test.db", "--send-snapshot", "local",
-                            "--interactive", "--new", "abort" if cancel else "test", "--tools", "none"])
+                            "--interactive", "--new", "abort" if cancel else "revoke" if revoke else "test", "--tools", "none"])
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 90, 0, 0))
     output = bytearray()
 
@@ -40,7 +41,11 @@ def exercise(cancel):
         os.write(fd, b'{"files":[],"prompt":"initial"}\n')
         until(b"Enter: steer")
         until(b"Working")
-        if cancel:
+        if revoke:
+            with sqlite3.connect("test.db") as sql:
+                sql.execute("INSERT INTO forge_disclosure_revocations_v1 VALUES ('example.invalid','local',1)")
+            os.write(fd, b"private-followup\r")
+        elif cancel:
             os.write(fd, b"\x03")
         else:
             os.write(fd, b"/approve\r")
@@ -53,11 +58,15 @@ def exercise(cancel):
             os.write(fd, b"/quit\n")
         until(b'"patch":[]')
         assert b"test-only" not in output
-        assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == (130 if cancel else 0)
+        assert os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == (130 if cancel else 1 if revoke else 0)
     finally:
         os.close(fd)
 
 
 exercise(False)
 exercise(True)
+exercise(False, True)
+with sqlite3.connect("test.db") as sql:
+    assert sql.execute("SELECT COUNT(*) FROM forge_disclosure_attempts_v1").fetchone()[0] == 5
+    assert sql.execute("SELECT COUNT(*) FROM test_posts").fetchone()[0] == 5
 print("PASS terminal steering, queued follow-up, cancellation and return to line mode")

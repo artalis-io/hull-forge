@@ -1,0 +1,36 @@
+ // SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { db } from "hull:db";
+import { authority } from "./lib/disclosure/authority.ts";
+import { receipts } from "./lib/disclosure/receipts.ts";
+import { mediated } from "./lib/egress/transport.ts";
+import { digest } from "./lib/disclosure/policy.ts";
+app.manifest({modules:["hull/crypto@1","hull/encoding@1","hull/db@1","hull/http-client@1"],hosts:[]});
+app.main(async ctx => {
+ const sql=db.default(),log=receipts(sql,"control","one"), mode=ctx.args[0];
+ sql.exec("CREATE TABLE IF NOT EXISTS outputs(data TEXT)");
+ const host="unit.invalid",model="t",url="https://"+host+"/v1/chat/completions",body=JSON.stringify({model,messages:[{role:"user",content:"delta"}]});
+ const grant={scope:"operator",revision:1,host,model,session:digest("one"),fingerprint:digest("one")};
+ let clock=500;
+ const gate=authority([grant],()=>clock),p={url,body,deployment:model};
+ const open=mediated(host,"test",[grant],log.reserve,async (_,u,o) => {
+   sql.exec("INSERT INTO outputs VALUES (?)",[String(o.body)]);
+   return {status:201,close(){sql.exec("INSERT INTO outputs VALUES ('closed')")}};
+ });
+ if(mode==="revoke"){log.revoke(host,model,1);return 0}
+ if(mode==="check"){
+   const ticket=gate.issue(p);
+   function use(t,b=body){try{gate.consume(t,{...p,body:b});return 1}catch{return 0}}
+   if(use({...ticket})||!use(ticket)||use(ticket))return 2;
+   const another=gate.issue(p);if(use(another,body+" ")||use(another))return 3;
+   const exp=gate.issue(p);clock+=5000;if(use(exp))return 4;
+   for(const [u,b,d] of [[url,body,"q"],[url+"x",body,model],[url,"{",model],[url,body.replace('"t"','"x"'),model]]){
+     try{await open("POST",u,{body:b},d);return 5}catch{}
+   }
+   return 0;
+ }
+ if(mode==="replay"){
+    try{gate.consume(log.list()[0],p);return 6}catch{return 0}
+ }
+ try{await open("POST",url,{body},model);return 0}catch{return 9}
+});

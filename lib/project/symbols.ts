@@ -76,3 +76,21 @@ export function rankSymbols(files: readonly Source[], prompt: string, focus: str
         return { ...def, possibleCallers: possibleCallers.length ? possibleCallers : undefined };
     });
 }
+
+// Exact columns only when the lexical hint identifies a unique occurrence on the line.
+export function symbolSpans(files: readonly Source[], name: string) {
+    const answers: string[] = [];
+    function span(kind: string, path: string, line: number) {
+        const text = files.find(file => file.path === path)!.content.split(/\r\n?|\n/)[line - 1];
+        const start = text.indexOf(name) + 1;
+        if (start && start === text.lastIndexOf(name) + 1)
+            answers.push([kind, path, line, start, start + name.length].join(":"));
+    }
+    const found = rankSymbols(files, name, ".").filter(d => d.name === name);
+    if (found.length === 1) {
+        const d = found[0];
+        span("def", d.path, d.line);
+        for (const [path, line] of d.possibleCallers ?? []) span("call", path, line);
+    }
+    return answers;
+}

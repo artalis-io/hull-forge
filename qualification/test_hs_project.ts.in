@@ -40,7 +40,7 @@ async function run(commands: string[], revisions: number[], drift = false) {
         return stream({ tool_calls: [{ index: 0, id: "id" + turn, type: "function",
             function: { name: probe ? "echo" : "write", arguments: JSON.stringify(args) } }] }, "tool_calls");
     };
-    const result = await interactiveProject(projectLauncher("example.invalid", "test-only", "local", open), "local", {
+    const result = await interactiveProject(projectLauncher("example.invalid", "local", open), "local", {
         files: [{ path: "a", content: "original" }], prompt: "first"
     }, ["a"], new Stop(), {
         read: () => commands.shift() ?? null,
@@ -96,7 +96,7 @@ test("resource commands stay local and explicit activation sends one user reques
         requests.push(body);
         return stream({ content: "ok" }, "stop");
     };
-    const result = await interactiveProject(projectLauncher("example.invalid", "test-only", "local", open), "local", {
+    const result = await interactiveProject(projectLauncher("example.invalid", "local", open), "local", {
         prompt: "first", context: { skills: true }, files: [
             { path: ".psi/skills/review/SKILL.md", content: "---\ndescription: Check files\n---\nbody-marker" },
             { path: ".pi/prompts/check.md", content: "template-marker" }
@@ -133,7 +133,7 @@ test("gateway carries a bounded symbol map as user data without sending file bod
         requests.push(String(opts.body));
         return stream({ content: "done" }, "stop");
     };
-    const start = projectLauncher("example.invalid", "test-only", "local", open, { tools: [] });
+    const start = projectLauncher("example.invalid", "local", open, { tools: [] });
     const result = await interactiveProject(start, "local", {
         files: [{ path: "cost.js", content: "function cost() { return privateValue; }" }],
         prompt: "explain cost", context: { mapTokens: 96 }
@@ -158,7 +158,7 @@ function scriptedTurn() {
         prompts.push(JSON.parse(String(opts.body)).messages.at(-1).content);
         return stream({ content: "reply" + prompts.length }, "stop");
     };
-    const start = projectLauncher("example.invalid", "test-only", "local", open, { tools: [] });
+    const start = projectLauncher("example.invalid", "local", open, { tools: [] });
     const turn = openTurn(start, "local", { files: [], prompt: "initial" }, []);
     return { turn, prompts };
 }
@@ -211,7 +211,7 @@ test("cancel during a delta closes the turn without publishing a proposal", asyn
 
 test("client interrupts stalled discovery and rejects excess commands", async () => {
     const open: Open = async () => new Promise<HttpStream>(() => {});
-    const start = projectLauncher("example.invalid", "test-only", "local", open);
+    const start = projectLauncher("example.invalid", "local", open);
     const turn = openTurn(start, "local", { files: [], prompt: "initial" }, []);
     const pending = turn.run();
     for (let i = 0; i < 16; i++) turn.send({ type: "follow", text: "later" });

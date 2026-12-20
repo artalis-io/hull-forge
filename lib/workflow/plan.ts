@@ -5,6 +5,7 @@ import type { Measurement } from "../economics/measurement.ts";
 type Step = {
     id: string, after: string[], mode: "deterministic" | "supervisor" | "delegated", worker?: string,
     state: "pending" | "running" | "accepted" | "rejected" | "cancelled" | "blocked",
+    context?: { limit: number, spent: number },
     started?: number, measurement?: Measurement
 }
 export type Plan = { id: string, cohort: string, revision: number, steps: Step[] }
@@ -26,9 +27,11 @@ export function plan(id: string, input: unknown): Plan {
         seen.add(key);
         check(mode === "supervisor" || mode === "deterministic" || mode === "delegated", "invalid_mode");
         const worker = mode === "delegated" ? identifier(s.worker) : undefined;
-        check(Object.keys(s).length === (worker ? 4 : 3) && (!worker || !workers.has(worker)), "invalid_step");
+        const limit = s.contextBytes === undefined ? 8192 : s.contextBytes;
+        check(typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 128 && limit <= 65536, "invalid_context_limit");
+        check(Object.keys(s).length === (worker ? 4 : 3) + Number(s.contextBytes !== undefined) && (!worker || !workers.has(worker)), "invalid_step");
         if (worker) workers.add(worker);
-        return { id: key, mode, after, worker, state: "pending" };
+        return { id: key, mode, after, worker, context: { limit, spent: 0 }, state: "pending" };
     });
     return { id: identifier(id), cohort: identifier(input.cohort), revision: 1, steps };
 }
