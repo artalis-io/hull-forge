@@ -58,7 +58,7 @@ app.main(ctx => {
         stage(controls ? "host/controls.ts.in" : "host/check.ts.in", "app.ts");
     } else stage("qualification/forge.ts.in", "app.ts");
     if (ctx.args.includes("--tests")) {
-        for (const name of ["compatible", "disclosure", "herding", "hs_project", "envelopes"])
+        for (const name of ["continuity", "compatible", "disclosure", "herding", "hs_project", "envelopes"])
             stage("qualification/test_" + name + ".ts.in", "tests/test_" + name + ".ts");
     }
     ctx.stdout.write("Staged " + seen.size + " Hull TypeScript files in $HULL_STATE_DIR/src\n");

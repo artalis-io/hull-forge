@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Offline historical control. An independent operator runs the regression between phases.
+import { app } from "hull:app";
+import { crypto } from "hull:crypto";
+import { encoding } from "hull:encoding";
+import { db } from "hull:db";
+import { capture } from "./lib/standalone/workspace.ts";
+import { Scripted, reply } from "./lib/providers/mock.ts";
+import { Stop } from "./lib/protocol/cancel.ts";
+import { check } from "./lib/protocol/types.ts";
+import { newTask } from "./lib/project/task.ts";
+import { gitPatch } from "./lib/project/export.ts";
+import { interactiveProject } from "./lib/project/interactive.ts";
+import { ProjectStore } from "./lib/project/store.ts";
+import { projectLauncher } from "./lib/project/gateway.ts";
+import type { Exchange } from "./lib/verification/external.ts";
+
+app.manifest({
+    modules: ["hull/db@1","hull/crypto@1","hull/fs@1","hull/encoding@1","hull/time@1","hull/sse-client@1","hull/http-client@1"],
+    fs: { read: ["historical/"] }
+});
+
+app.main(async ctx => {
+    const source = "lib/providers/compatible.ts";
+    const { files } = capture(["historical/" + source, "historical/lib/providers/chat.ts"], []);
+    for (const file of files) file.path = file.path.slice("historical/".length);
+    const baseline = "c720f0f002d0cefefbc9f80b89a4939d33c28ea911e3b51adb995487b6016383";
+    check(encoding.hex.encode(crypto.sha256(JSON.stringify(files))) === baseline, "unexpected_source");
+    const phase = ctx.args[0];
+    check(["start","failure","pass"].includes(phase), "invalid_phase");
+    const store = new ProjectStore(db.default(), "control", "offline.invalid", "scripted");
+    const commands = ["/verify export discovery"];
+    if (phase !== "start") {
+        const saved = store.read().input.external as Exchange;
+        check(saved && saved.request.operation === ctx.args[1] && !saved.report, "unexpected_request");
+        const failed = phase === "failure";
+        check(failed === !store.read().approved.changed.length, "wrong_phase");
+        commands.length = 0;
+        commands.push("/verify import " + JSON.stringify({ ...saved.request, exit: Number(failed),
+            result: failed ? "failed" : "passed", diagnostic: failed ? "two echo probes instead of one" : "39/39" }));
+        if (failed) commands.push("/verify repair " + saved.request.operation,"/diff","/approve","/verify export discovery");
+    }
+    const provider = new Scripted(phase === "start" ? [reply("Check discovery")] : [
+        [{ kind: "delta", calls: [{ index: 0, id: "control", name: "edit", args: JSON.stringify({
+            path: source, revision: 1, oldText: "protected async catalog() { return this.configured; }",
+            newText: "protected async catalog(): Promise<Catalog> {\n        return { limits: {}, models: this.configured.models.map(model => ({ ...model })) };\n    }"
+        }) }] }, { kind: "finish", reason: "tool_calls" }, { kind: "done" }], reply("Recheck discovery")]);
+    const start = projectLauncher("offline.invalid", "scripted", async () => { throw Error("offline"); }, {
+        taskWindow: 8192, provider: confirm => { confirm("scripted"); return provider; }
+    });
+    const result = await interactiveProject(start, "scripted", { files, prompt: "Check discovery",
+        task: newTask(baseline, "Check discovery") }, [source], new Stop(), {
+        tasks: true, read: () => commands.shift() ?? null, show(label, value) {
+            if (label === "Verification refused") throw Error(String(value));
+        }
+    }, store, phase !== "start");
+    check(!result.rc && !result.pending, "control_failed");
+    const saved = store.read().input.external as Exchange;
+    check(saved.request.overlay === result.result.digest, "wrong_revision");
+    if (phase === "failure") ctx.stdout.write(gitPatch(files, result.result.patch, result.result.digest, [source]));
+    if (phase === "pass") check(saved.report?.outcome === "reported_pass" && !provider.requests.length, "missing_pass");
+    ctx.stderr.write(JSON.stringify(saved) + "\n");
+    return 0;
+});

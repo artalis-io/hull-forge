@@ -49,7 +49,7 @@ Return the six request fields unchanged, with result, exit and diagnostic added.
 
 Use passed with exit 0, failed with exit 1–255 or interrupted with exit null. Diagnostics must be a single line of at most 2,048 characters and the command payload must fit within 8,192 characters. One request accepts one report. A session switch, pending changes or a different approved digest prevents using a mismatched report.
 
-The latest exchange stays in local session storage. --review exposes only its status. A matching report is an untrusted observation. It cannot grant permissions, clear obligations or establish acceptance. Inspect the result, issue a separate repair prompt containing only information approved for the provider, review the new diff and export a fresh verification request. No diagnostic is automatically forwarded.
+The latest exchange stays in local session storage. --review exposes only its status. A matching report is an untrusted observation. It cannot grant permissions, clear obligations or establish acceptance. Inspect the diagnostic and use `/verify repair OPERATION` only if its contents may be sent to the session provider. Alternatively compose your own prompt with approved details. Review the new diff and export a fresh verification request. See the [handoff contract](standalone-hardening.md#h7--external-repair-control). No diagnostic is automatically forwarded.
 
 Automated verifier authentication, independent grading of a real repair and host execution remain open. No VM isolation is implied.
 

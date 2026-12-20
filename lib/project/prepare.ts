@@ -5,7 +5,7 @@ import { discover } from "../resources/catalog.ts";
 import { expandPrompt } from "../resources/prompts.ts";
 import { projectContext } from "./context.ts";
 
-export function prepare(input: Record<string, unknown>, writable: string[], active?: readonly string[], scoped = false) {
+export function prepare(input: Record<string, unknown>, writable: string[], active?: readonly string[], scoped = false, source?: Snapshot) {
     check(typeof input.prompt === "string" && (input.context === undefined || record(input.context)), "invalid_input");
     const original = new Snapshot(input.files);
     const snapshot = original.copy();
@@ -15,7 +15,7 @@ export function prepare(input: Record<string, unknown>, writable: string[], acti
     function contextFor(names?: readonly string[]) {
         const edits = !names || names.includes("edit") || names.includes("write") || names.includes("edit_batch");
         const visible = names && !names.includes("read") ? { ...catalog, skills: [] } : catalog;
-        return projectContext(original, options, prompt, edits ? writable : [], visible, scoped || options?.scoped === true ? writable : []);
+        return projectContext(original, options, prompt, edits ? writable : [], visible, scoped || options?.scoped === true ? writable : [], source);
     }
     const context = contextFor(active);
     return { original, snapshot, prompt, context, catalog, contextFor };

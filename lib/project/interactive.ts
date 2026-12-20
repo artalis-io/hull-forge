@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { budgetBoundary } from "../sessions/recovery.ts";
-import { exchange, externalStatus } from "../verification/external.ts";
+import { exchange, externalStatus, repairHandoff } from "../verification/external.ts";
+import { Browser } from "./browsing.ts";
 import type { Exchange } from "../verification/external.ts";
 import { updateTask } from "./task.ts";
 import type { TaskState } from "./task.ts";
@@ -19,11 +20,13 @@ import { inspections, toolNames } from "./input.ts";
 import { expandPrompt } from "../resources/prompts.ts";
 
 export type LiveTurn = (run: (observe: (event: Progress) => void) => Promise<State>,
-    enqueue: (kind: "steering" | "follow", text: string) => void, stop: Stop) => Promise<State>;
+    enqueue: (kind: "steering" | "follow", text: string) => void, stop: Stop, usage?: Console["usage"]) => Promise<State>;
 
 type Console = {
     live?: LiveTurn
     tasks?: boolean
+    seed?: Checkpoint
+    usage?(): { input: number, output: number, unreported: number, requests: number }
     continuation?: string | ((saved: Checkpoint) => string)
     selected?(id: string): void
     selectedPaths?: readonly string[]
@@ -48,10 +51,10 @@ async function session(start: StartSession, model: string, input: Record<string,
     writable: string[], stop: Stop, ui: Console, store?: SessionStore, resume = false, switched = false): Promise<
     { progress?: Record<string, number | string>, result: ReturnType<typeof review>, suspended: boolean, rc: number, proposal: ReturnType<typeof review>, pending: number } | { store: SessionStore, writable: string[] }
 > {
-    const prior = resume ? store?.read() : undefined;
+    const prior = resume ? store?.read() : ui.seed;
     if (store) ui.selected?.(store.id);
     if (prior) input = prior.input;
-    else store?.ensureNew();
+    if (!resume) store?.ensureNew();
     let observe: ((event: Progress) => void) | undefined;
     const pendingDisplay: [string, unknown][] = [];
     function show(label: string, value: unknown) {
@@ -77,7 +80,7 @@ async function session(start: StartSession, model: string, input: Record<string,
     function save(events = journal.history()) {
         if (!store) return;
         store.save({ input: { files: input.files, prompt: input.prompt, context: input.context,
-            external, task: ui.tasks ? input.task : undefined, observations: observations?.save() },
+            carriedFrom: input.carriedFrom, external, task: ui.tasks ? input.task : undefined, observations: observations?.save() },
             target: target()!, events, ...changes.serialize(), notice });
     }
     let rc = 0;
@@ -95,7 +98,7 @@ async function session(start: StartSession, model: string, input: Record<string,
             const state = ui.live ? await ui.live(listener => {
                 observe = listener;
                 return run();
-            }, enqueue, stop) : await run();
+            }, enqueue, stop, ui.usage) : await run();
             observe = undefined;
             for (const [label, value] of pendingDisplay.splice(0)) ui.show(label, value);
             notice = "";
@@ -139,22 +142,29 @@ async function session(start: StartSession, model: string, input: Record<string,
         }
     }
 
-    const commands = "/tools /skills /prompts /diff /approve /reject /undo /session /compact /quit" + (ui.tasks ? " /status /context /diff PATH /" + inspections.join(" /") : "") + (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
+    const browser = new Browser();
+    const commands = "/tools /skills /prompts /diff /approve /reject /undo /session /compact /quit" +
+        (ui.tasks ? " /status /context /diff PATH /next /prev /pick N /verify repair OP /" + inspections.join(" /") : "") +
+        (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
     ui.show("Project", { id: store?.id, model, mapped: context.mapped, automatic: context.automatic, omitted: context.omitted, writable });
     ui.show("Commands", commands);
     if (ui.tasks) ui.show("Task", "/task /objective /constraint /decision /evidence /obligation /resolve NUMBER /plan [STEP] /done N /reopen N /blocked REASON /unblock /progress /verify [export RECIPE | import JSON]");
     if (!prior) await turn(prepared.prompt);
     else {
-        ui.show("Resumed", { id: store?.id, pendingTurns: changes.pendingTurns });
+        ui.show(resume ? "Resumed" : "Continued task", { id: store?.id, pendingTurns: changes.pendingTurns });
         if (ui.continuation && !switched)
             await turn(typeof ui.continuation === "string" ? ui.continuation : ui.continuation(prior));
     }
     while (!rc && !stop.cancelled) {
         const line = ui.read();
         if (line === null || stop.cancelled) break;
-        const text = line.trim();
+        let text = line.trim();
         if (!text) continue;
         if (text === "/quit" || text === "/q") break;
+        if (ui.tasks && /^\/pick(?:\s|$)/.test(text)) {
+            try { text = "/resume " + browser.pick(text.slice(5).trim()); }
+            catch { ui.show("Select a listed session", "/sessions then /pick N (read-only)"); continue; }
+        }
         if (/^\/(sessions|tree|resume|fork)(?:\s|$)/.test(text)) {
             if (!store) { ui.show("Saved profile required", "forge-hs-project-session"); continue; }
             try {
@@ -164,7 +174,10 @@ async function session(start: StartSession, model: string, input: Record<string,
                     check(!paths || result.writable.every(path => paths.includes(path)), "select_editable_files");
                     return result;
                 }
-                ui.show(result.label, result.data);
+                if (ui.tasks && result.data && "entries" in result.data) {
+                    ui.show(result.label, browser.sessions(result.data));
+                    ui.show("Resume read-only", "/pick N");
+                } else ui.show(result.label, result.data);
                 continue;
             } catch (e) {
                 ui.show("Session unavailable", e instanceof Fault ? e.message : "storage_error");
@@ -189,6 +202,7 @@ async function session(start: StartSession, model: string, input: Record<string,
             const pending = changes.preview().patch;
             const approved = changes.result();
             ui.show("Session", { id: store?.id, model, turnsLeft: agent.remainingTurns, suspended,
+                objective: task.objective, segmentUsage: ui.usage?.(),
                 blocker: task.blocker, next: task.steps?.find(step => !step.done)?.text,
                 obligations: task.obligations.length, approvedFiles: approved.patch.length,
                 external: externalStatus(external, { session: store?.id ?? "", baseline: task.baseline,
@@ -199,6 +213,12 @@ async function session(start: StartSession, model: string, input: Record<string,
                     beforeLines: delta.removed.length, afterLines: delta.added.length });
             }
             if (pending.length) ui.show("Review all files", "/diff then /approve");
+            continue;
+        }
+        if (ui.tasks && (text === "/next" || text === "/prev")) {
+            const file = browser.step(changes.preview().patch, text === "/next");
+            if (file) displayDiff([file]);
+            ui.show(file ? "Preview only" : "No pending edits", "Use /diff to review all files");
             continue;
         }
         if (ui.tasks && /^\/diff\s/.test(text)) {
@@ -212,12 +232,28 @@ async function session(start: StartSession, model: string, input: Record<string,
             const scope = { session: store?.id ?? "", baseline: (input.task as TaskState).baseline,
                 overlay: changes.result().digest };
             const pending = changes.pendingTurns > 0;
+            if (text.startsWith("/verify repair ")) {
+                let handoff;
+                try {
+                    check(store && agent.remainingTurns && writable.length, "saved_turn_and_write_grant_required");
+                    handoff = repairHandoff(external, scope, pending, text.slice(15).trim());
+                } catch (e) {
+                    ui.show("Verification refused", e instanceof Fault ? e.message : "invalid_handoff");
+                    continue;
+                }
+                external = handoff.saved;
+                save();
+                await turn(handoff.prompt);
+                continue;
+            }
             if (text !== "/verify") {
                 try { external = exchange(external, scope, pending, text.slice(8).trim()); }
                 catch (e) { ui.show("Verification refused", e instanceof Fault ? e.message : "invalid_report"); continue; }
                 save();
             }
             ui.show("External verification (untrusted)", { status: externalStatus(external, scope, pending), ...external });
+            if (!external?.handedOff && externalStatus(external, scope, pending) === "reported_failure")
+                ui.show("Send diagnostic to the session provider for one repair turn", "/verify repair " + external!.request.operation);
             continue;
         }
         if (ui.tasks && /^\/(task|objective|constraint|decision|evidence|obligation|resolve|plan|done|reopen|blocked|unblock|progress)(?:\s|$)/.test(text)) {

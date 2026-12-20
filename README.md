@@ -6,7 +6,7 @@ Hull Forge is a standalone coding agent written in Hull TypeScript. It reads sel
 
 The [S2 operator guide](docs/standalone-s2.md) covers atomic overlay edits, task plans, opt-in context planning, terminal review, offline symbol lookup and local external verification reports. Imported reports are advisory and require independent verification.
 
-See [standalone hardening](docs/standalone-hardening.md) for offline definitions, callers and impact queries, large project instructions and bounded read pages. The [matched S2 trial](docs/evidence/standalone-live-2026-12-20/s2-matched.md) found higher token use with planning and reuse. Both options remain off by default.
+See [standalone hardening](docs/standalone-hardening.md) for offline definitions, callers and impact queries, large project instructions, bounded read pages, terminal review, 16-turn session continuation and explicit external repair handoffs. The [matched S2 trial](docs/evidence/standalone-live-2026-12-20/s2-matched.md) found higher token use with planning and reuse. Both options remain off by default.
 
 ## Standalone Forge
 

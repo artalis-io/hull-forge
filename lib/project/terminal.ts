@@ -5,16 +5,18 @@ import type { LiveTurn } from "./interactive.ts";
 import { Fault } from "../protocol/types.ts";
 
 // Only the active turn owns raw mode. Idle review stays in the line console.
-export const liveTurn: LiveTurn = async (run, enqueue, stop) => {
+export const liveTurn: LiveTurn = async (run, enqueue, stop, usage) => {
     let draft = "", status = "Preparing", feedback = "", output = "";
     let completed = 0, refused = 0;
     function draw() {
         const { cols, rows } = tui.size();
         const width = Math.max(1, cols - 2);
+        const totals = usage?.();
+        const tokens = totals ? "  Reported " + totals.input + " in " + totals.output + " out  unreported " + totals.unreported : "";
         tui.clear();
         if (rows < 6 || cols < 24) tui.print(1, 1, "Resize terminal");
         else {
-            tui.print(1, 1, ("Forge  /  " + printable(status)).slice(0, width));
+            tui.print(1, 1, ("Forge  /  " + printable(status) + tokens).slice(0, width));
             tui.print(1, 2, ("Tools completed " + completed + "  refused/failed " + refused).slice(0, width));
             const lines = printable(output).split("\n").flatMap(line => {
                 const chunks = [];

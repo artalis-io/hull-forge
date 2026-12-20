@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { db } from "hull:db";
+import { projectLauncher } from "../lib/project/gateway.ts";
+import { interactiveProject } from "../lib/project/interactive.ts";
+import { ProjectStore } from "../lib/project/store.ts";
+import { continuation } from "../lib/project/continuation.ts";
+import { newTask, updateTask } from "../lib/project/task.ts";
+import { Stop } from "../lib/protocol/cancel.ts";
+import { Scripted, reply } from "../lib/providers/mock.ts";
+import { recover } from "../lib/sessions/recovery.ts";
+import { bytes } from "../lib/project/snapshot.ts";
+import type { Frame } from "../lib/protocol/types.ts";
+import type { Checkpoint } from "../lib/project/checkpoints.ts";
+
+const baseline = "a".repeat(64);
+const model = "scripted";
+function launcher(provider: Scripted) {
+    return projectLauncher("offline.invalid", model, async () => { throw Error("offline"); }, {
+        taskWindow: 8192, provider: confirm => { confirm(model); return provider; }
+    });
+}
+function store(id: string) { return new ProjectStore(db.default(), id, "offline.invalid", model); }
+function edit(path: string, before: string, after: string): Frame[] {
+    return [{ kind: "delta", calls: [{ index: 0, id: "edit1", name: "edit",
+        args: JSON.stringify({ path, revision: 1, oldText: before, newText: after }) }] },
+        { kind: "finish", reason: "tool_calls" }, { kind: "done" }];
+}
+
+test("100 turns across bounded sessions retain task, overlay and evidence through replay", async () => {
+    const task = updateTask(newTask(baseline, "Keep invariants"), "constraint", "preserve ABI", "");
+    const input = { prompt: "begin a.ts", task, context: { auto: 1 }, files: [{ path: "a.ts", content: "old" }] };
+    let last: Checkpoint | undefined;
+    let compactions = 0, peak = 0;
+    for (let i = 0; i < 100; i++) {
+        const id = "long" + Math.floor(i / 16);
+        const first = i % 16 === 0;
+        const seed = first && last ? continuation(last, "long" + (Math.floor(i / 16) - 1), baseline) : undefined;
+        const provider = new Scripted([...(i ? [] : [edit("a.ts", "old", "new")]),
+            reply("done " + i + " detail".repeat(40)), reply("summary")]);
+        const commands = i === 0 ? ["/diff","/approve","/obligation verify ABI","/evidence audited"] :
+            i % 4 === 3 ? ["/compact"] : [];
+        const result = await interactiveProject(launcher(provider), model, input, i ? [] : ["a.ts"], new Stop(), {
+            tasks: true, seed, continuation: "continue " + i, read: () => commands.shift() ?? null,
+            show(label, value) { if (label === "Compacted" && value) compactions++; }
+        }, store(id), !first);
+        test.eq(result.rc, 0);
+        test.eq(result.result.patch[0]?.after, "new");
+        last = store(id).read();
+        const restored = recover(last.events);
+        test.eq(restored.turn, 1 + i % 16);
+        test.ok(restored.completed && !restored.uncertain.length);
+        if (i) {
+            const projection = JSON.stringify(provider.requests[0].messages);
+            if (first) test.ok(provider.requests[0].messages.some(m => m.content.includes('"content":"new"')));
+            for (const note of ["preserve ABI","verify ABI","Keep invariants","audited"]) test.ok(projection.includes(note));
+        }
+        peak = Math.max(peak, bytes(JSON.stringify(last)));
+    }
+    test.eq(compactions, 25);
+    test.ok(peak < 262144);
+    test.eq(store("long6").search("continue 99").entries[0]?.id, "long6");
+});
+
+test("repair is explicit, durable, review gated and followed by a fresh report", async () => {
+    const id = "handoff";
+    const source = { prompt: "inspect", files: [{ path: "a.ts", content: "old" }], task: newTask(baseline, "repair") };
+    const provider = new Scripted([reply("inspected"), edit("a.ts","old","new"), reply("proposed")]);
+    let operation = "", report = "", initial = "";
+    const log: string[] = [];
+    async function session(commands: string[], resume = true) {
+        return interactiveProject(launcher(provider), model, source, ["a.ts"], new Stop(), {
+            tasks: true,
+            read() {
+                const cmd = commands.shift();
+                if (cmd === "failure") {
+                    initial = report;
+                    return "/verify import " + report;
+                }
+                if (cmd === "stale") return "/verify import " + initial;
+                if (cmd === "repair") return "/verify repair " + operation;
+                if (cmd === "pass") return "/verify import " + report;
+                return cmd ?? null;
+            },
+            show(label, value) {
+                log.push(label);
+                if (label !== "External verification (untrusted)") return;
+                const view = value as { status: string, request: { operation: string } };
+                log.push(view.status);
+                if (view.status === "awaiting_report") {
+                    operation = view.request.operation;
+                    report = JSON.stringify({ ...view.request, result: initial ? "passed" : "failed",
+                        exit: initial ? 0 : 1, diagnostic: initial ? "ok" : "unexpected extra probe" });
+                }
+            }
+        }, store(id), resume);
+    }
+    await session(["/verify export regression","failure"], false);
+    test.eq(provider.requests.length, 1);
+    const pending = await session(["repair","/next","/prev","/approve","/verify"]);
+    test.eq(pending.pending, 1);
+    test.ok(log.includes("Review first") && log.includes("stale"));
+    test.ok(JSON.stringify(provider.requests[1].messages).includes("unexpected extra probe"));
+    const parent = store(id);
+    parent.read();
+    const branch = parent.fork("reject");
+    const reviewed = await session(["/approve","/diff","/approve","/verify export regression","stale","pass"]);
+    test.eq(reviewed.result.patch[0]?.after, "new");
+    test.ok(log.includes("Verification refused") && log.includes("reported_pass"));
+    test.eq(log.filter(label => label === "Review first").length, 2);
+    test.eq(provider.requests.length, 3);
+    const second = new Scripted([edit("a.ts","old","new"), reply("ok")]);
+    // Rejecting an edit advances its revision, so the stale tool must fail.
+    const rollback = ["/reject"];
+    await interactiveProject(launcher(second), model, source, ["a.ts"], new Stop(), {
+        tasks: true, read: () => rollback.shift() ?? null, show() {}
+    }, branch, true);
+    const rejected = await interactiveProject(launcher(second), model, source, ["a.ts"], new Stop(), {
+        tasks: true, continuation: "try stale edit", read: () => null, show() {}
+    }, branch, true);
+    test.eq(rejected.pending, 0);
+});
+
+test("numbered selection resumes the displayed session without write grants", async () => {
+    const provider = new Scripted([reply("a"),reply("b")]);
+    const seed = { prompt: "go", task: newTask(baseline, "browse"), files: [{ path: "a", content: "x" }] };
+    for (const id of ["chooseOne","chooseTwo"]) {
+        const commands = id === "chooseTwo" ? ["/pick 1","/sessions chooseOne","/pick 1","/status"] : [];
+        const selected: string[] = [];
+        const log: string[] = [];
+        await interactiveProject(launcher(provider), model, seed, ["a"], new Stop(), {
+            tasks: true, selected(name) { selected.push(name); }, read: () => commands.shift() ?? null,
+            show(label, data) { log.push(label + " " + JSON.stringify(data)); }
+        }, store(id));
+        if (id === "chooseTwo") {
+            test.eq(selected.join(","), "chooseTwo,chooseOne");
+            test.ok(log.some(s => s.startsWith("Project ") && s.includes('"writable":[]')));
+            test.ok(log.some(s => s.includes('"objective":"browse"')));
+        }
+    }
+    test.eq(provider.requests.length, 2);
+});
+
+test("failed repair after durable handoff cannot resend diagnostics on resume", async () => {
+    const id = "interrupted";
+    const source = { prompt: "inspect", files: [{ path: "a", content: "x" }], task: newTask(baseline, "fix") };
+    const provider = new Scripted([reply("ready")]);
+    let op = "";
+    const commands = ["/verify export suite", "report", "attempt"];
+    const failed = await interactiveProject(launcher(provider), model, source, ["a"], new Stop(), {
+        tasks: true, read() { return commands.shift() ?? null; },
+        show(label, value) {
+            if (label !== "External verification (untrusted)") return;
+            const { request } = value as { request: { operation: string } };
+            op = request.operation;
+            if (commands[0] === "report") {
+                commands[0] = "/verify import " + JSON.stringify({ ...request, result: "failed", exit: 1, diagnostic: "failure" });
+                commands[1] = "/verify repair " + op;
+            }
+        }
+    }, store(id));
+    test.eq(failed.rc, 1);
+    test.eq(recover(store(id).read().events).turn, 1);
+    const retry = ["/verify repair " + op];
+    const idle = new Scripted([]);
+    let refused = false;
+    await interactiveProject(launcher(idle), model, source, ["a"], new Stop(), {
+        tasks: true, read: () => retry.shift() ?? null, show(label) { if (label === "Verification refused") refused = true; }
+    }, store(id), true);
+    test.ok(refused);
+    test.eq(idle.requests.length, 0);
+});

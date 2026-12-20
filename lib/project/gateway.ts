@@ -46,7 +46,8 @@ export function projectLauncher(host: string, model: string, open: Open, options
 function projectSession(host: string, model: string, input: Record<string, unknown>,
     writable: string[], open: Open, options: Options = {}, notify?: (event: SessionEvent) => void, prior?: Checkpoint) {
     check(/^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(model) && !("calls" in input), "invalid_project_turn");
-    const prepared = prepare(input, writable, options.tools, options.planner);
+    const carried = prior?.input.carriedFrom ? Snapshot.load(prior.approved) : undefined;
+    const prepared = prepare(input, writable, options.tools, options.planner, carried);
     if (prior) prepared.snapshot = Snapshot.load(prior.working);
     const { snapshot, context } = prepared;
     let target = prior?.target;
