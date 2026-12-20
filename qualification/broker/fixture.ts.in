@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Test-only platform and operator controls. No host grant or production key.
+import { app } from "hull:app";
+import { encoding } from "hull:encoding";
+import { db } from "hull:db";
+import type { HttpStream } from "hull:http-client";
+import { bind } from "./broker/service.ts";
+import { initialize, registerTarget, registerSource, finalize, issue, revoke } from "./broker/registry.ts";
+
+app.manifest({ modules: ["hull/db@1", "hull/crypto@1", "hull/encoding@1", "hull/http-client@1"], hosts: [] });
+app.main(async ctx => {
+    const [mode, capability, variant] = ctx.args;
+    const sql = db.default();
+    const id = (v: string) => v.repeat(32);
+    const owner = { account: id("1"), application: id("2"), instance: id("3") };
+    const source = id("4"), job = mode.endsWith("2") ? id("6") : id("5");
+    const pin = { destination: id("7"), deployment: id("8") };
+    const target = { ...pin, model: "fixture", host: "record.invalid" };
+    const write = (value: unknown) => ctx.stdout.write(JSON.stringify(value) + "\n");
+    if (mode === "init" || mode === "two") {
+        initialize(sql);
+        registerSource(sql, source, mode === "two" ? 2 : 1);
+        registerTarget(sql, target);
+        sql.exec("CREATE TABLE recording(url TEXT, body TEXT)");
+    } else if (mode === "repoint") {
+        registerTarget(sql, { ...target, host: "other.invalid", deployment: id("9") });
+    } else if (mode === "replace") {
+        registerTarget(sql, { ...target, model: "changed" });
+    } else if (mode === "grant" || mode === "grant2" || mode === "expired") {
+        const issuedAt = Date.now() - (mode === "expired" ? 120000 : 0);
+        const g = issue(sql, owner, { source, job, ...pin, issuedAt, expiresAt: issuedAt + 60000 });
+        write({ grant: g.grant, operation: g.operation });
+    } else if (mode === "final" || mode === "final2") {
+        finalize(sql, source, { source, job, principal: owner.instance, status: "failed" });
+    } else if (mode === "revoke") {
+        revoke(sql, capability);
+    } else if (mode === "call") {
+        const peer = { ...owner, capability };
+        if (variant === "account" || variant === "application" || variant === "instance" || variant === "capability")
+            peer[variant] = id("a");
+        let live = true;
+        const service = bind(sql, {
+            currentPeer() {
+                if (variant === "detached" && sql.query("SELECT id FROM reservations WHERE grant_id=?", [capability]).length)
+                    live = false;
+                return live && variant !== "absent" ? peer : undefined;
+            }
+        }, {
+            resolve(t) {
+                if (variant === "disconnect") live = false;
+                if (variant === "missing" || t.host !== target.host || t.model !== target.model) return;
+                return "synthetic-broker-only";
+            }
+        }, async (method, url, options) => {
+            if (method !== "POST" || options.headers?.Authorization !== "Bearer synthetic-broker-only")
+                throw new Error("credential");
+            sql.exec("INSERT INTO recording VALUES (?,?)", [url, String(options.body)]);
+            if (variant === "lost") throw new Error("interrupted");
+            return { status: 202, close() {} } as unknown as HttpStream;
+        });
+        const raw = ctx.stdin.read(512) ?? "";
+        const frame = encoding.bytes.toU8(encoding.utf8.encode(raw));
+        if (variant === "nonascii") frame[0] = 255;
+        const result = await service(frame);
+        ctx.stdout.write((result ?? "unknown") + "\n");
+    } else return 2;
+    return 0;
+});

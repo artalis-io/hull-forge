@@ -11,7 +11,7 @@ The [signed Level 1 receipt](evidence/mediation-review-2026-12-20/qualification.
 | Stage | Gate |
 |---|---|
 | L2.1 · [Capability contract](inference-capability.md) | [Independent review](evidence/inference-contract-2026-12-20/README.md) passed for the offline specification. Accepted within the offline scope. |
-| L2.2 · Independent broker | Independent policy store, credential custody and durable admission. First upstream dependency is Hull-authenticated application and instance identity. Production record and credential sources remain pending. |
+| L2.2 · [Independent broker](hull-inference-broker.md) | Offline core accepted. First upstream dependency is Hull-authenticated application and instance identity. Production record and credential sources remain pending. |
 | L2.3 · Restricted profile | Authenticated Hull channel, no direct provider access or keys in Forge |
 | L2.4 · Platform qualification | Independent native evidence of permitted broker traffic and denied direct communication |
 | L2.5 · Hull-VM | Signed native offline jobs on both Linux architectures |

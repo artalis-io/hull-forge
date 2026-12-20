@@ -41,6 +41,8 @@ def check(root, edges, closures):
                     raise ValueError(f"Untracked entry dependency {spec[3]}")
                 edges.setdefault(path.name, set()).add(dep.relative_to(root).as_posix())
     for name, deps in edges.items():
+        if "inference/admission.ts" in deps and not name.startswith("inference/"):
+            raise ValueError(f"Broker-only admission dependency in {name}")
         if "egress/transport.ts" in deps and name != "egress/profiles.ts":
             raise ValueError(f"Direct transport dependency in {name}")
         if "egress/profiles.ts" in deps and name not in trusted:
@@ -59,3 +61,37 @@ def controls():
         except ValueError:
             continue
         raise AssertionError(source)
+
+def broker_boundary(root):
+    """The broker's build includes only contract, disclosure, transport and protocol primitives."""
+    broker = root.parent / "broker"
+    shared = {"inference/wire.ts", "inference/admission.ts", "egress/transport.ts",
+              "disclosure/authority.ts", "disclosure/kernel.ts", "disclosure/policy.ts",
+              "protocol/fault.ts", "protocol/types.ts", "protocol/cancel.ts"}
+    files = list(broker.rglob("*.ts"))
+    if not files:
+        raise ValueError("Missing broker sources")
+    for path in files + [root / dep for dep in sorted(shared)]:
+        source = path.read_text()
+        name = path.relative_to(root.parent).as_posix()
+        if path.is_relative_to(broker):
+            inspect(name, source)
+        for match in declaration.finditer(source):
+            spec = match[3]
+            if not spec.startswith("."):
+                if not match[2] and spec not in {"hull:crypto", "hull:encoding", "hull:http-client"}:
+                    raise ValueError(f"Unexpected broker runtime import in {name}: {spec}")
+                continue
+            dep = (path.parent / spec).resolve()
+            if not dep.is_file():
+                raise ValueError(f"Missing dependency {spec} in {name}")
+            if dep.is_relative_to(broker):
+                continue
+            edge = dep.relative_to(root).as_posix()
+            if match[2] and path == root / "egress/transport.ts" and edge in {
+                    "providers/herding.ts", "disclosure/receipts.ts"}:
+                continue  # erased by the Hull TypeScript frontend
+            if edge not in shared:
+                raise ValueError(f"Broker dependency outside runtime contract in {name}: {edge}")
+            if edge == "egress/transport.ts" and path != broker / "service.ts":
+                raise ValueError(f"Unexpected broker transport composition in {name}")

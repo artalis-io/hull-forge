@@ -112,5 +112,6 @@ for dep in (closures["project/interactive.ts"] | closures["project/client.ts"] |
 print(f"PASS static dependency boundaries and cycle check across {len(edges)} modules")
 
 egress_check.controls()
+egress_check.broker_boundary(root)
 egress_check.check(root, edges.copy(), closures)
 print("PASS network capability allowlist, provider separation and entry profiles")

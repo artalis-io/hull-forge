@@ -56,6 +56,8 @@ jobs:
         run: python3 qualification/architecture.py
       - name: Recorded inference and revocation across gateway profiles
         run: python3 qualification/mediation.py
+      - name: Independent status broker with simulated platform identities
+        run: sh qualification/broker.sh
       - name: Check disclosure transition model
         run: |
           sudo apt-get update

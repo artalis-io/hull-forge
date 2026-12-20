@@ -15,6 +15,7 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Supervisor entry and step budgets | `lib/supervisor/`, `qualification/supervise.ts.in`, [guide](docs/supervisor.md) |
 | Allocation and incremental evidence | `lib/allocation/`, `lib/supervision/`, `tests/test_supervision.ts` |
 | Workflow progress and cost comparison | `lib/workflow/`, `lib/economics/`, `qualification/work.ts.in`, [guide](docs/workflows.md) |
+| Hull inference contract and independent broker | `lib/inference/`, `broker/`, [platform gates](docs/hull-inference-broker.md) |
 | Disclosure decisions and transport audit | `lib/disclosure/`, `lib/egress/`, [limits](docs/disclosure.md) |
 | Typed reviews and output defaults | `lib/delegation/review.ts`, `lib/delegation/output.ts`, `tests/test_release.ts` |
 | Worker scope, accounting and replay | `lib/delegation/`, `qualification/delegate.sh`, `docs/delegation.md` |
@@ -63,6 +64,7 @@ sh qualification/delegate.sh
 sh qualification/route.sh
 sh qualification/work.sh
 sh qualification/supervise.sh
+sh qualification/broker.sh
 python3 qualification/architecture.py
 python3 qualification/mediation.py
 sh qualification/prove-disclosure.sh
