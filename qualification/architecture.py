@@ -61,7 +61,13 @@ restrict("delegation/budget.ts", *pure, "context/budget.ts", "delegation/contrac
 restrict("delegation/task.ts", *pure, "project/registry.ts", "project/snapshot.ts", "tools/dispatcher.ts", "tools/contracts.ts",
          "delegation/budget.ts", "delegation/contracts.ts", "context/budget.ts", "hull:crypto")
 restrict("mcp/server.ts", *pure)
-evidence = ("supervision/", "project/index.ts", "project/symbols.ts", "project/lines.ts",
+restrict("workflow/plan.ts", "protocol/", "economics/measurement.ts")
+restrict("workflow/store.ts", "protocol/", "workflow/plan.ts", "economics/measurement.ts")
+restrict("economics/compare.ts", "protocol/", "economics/measurement.ts")
+restrict("economics/receipt.ts", "protocol/", "economics/measurement.ts", "delegation/contracts.ts")
+restrict("economics/measurement.ts", "protocol/")
+restrict("allocation/", "allocation/")
+evidence = ("supervision/", "allocation/", "project/index.ts", "project/symbols.ts", "project/lines.ts",
             "project/review.ts", "project/snapshot.ts", "resources/catalog.ts", "hull:crypto")
 restrict("supervision/", *pure, *evidence)
 restrict("mcp/tools.ts", *pure, *evidence, "mcp/server.ts")

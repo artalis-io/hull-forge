@@ -2,6 +2,8 @@
 import { check } from "../protocol/types.ts";
 import { rankFiles, sourceFiles } from "../project/index.ts";
 import { rankSymbols, symbolNames } from "../project/symbols.ts";
+import { allocate, kinds } from "../allocation/decision.ts";
+import { changes, evidence, revision } from "./context.ts";
 import type { Capture } from "./capture.ts";
 
 function page(rows: unknown[], offset: number) {
@@ -24,10 +26,37 @@ function page(rows: unknown[], offset: number) {
 export function supervision({ snapshot, captured, proposal, facts }: Capture) {
     const topics = Array.from(facts.keys()).sort();
     const files = snapshot.paths().length;
+    const sources = sourceFiles(snapshot);
+    const manifest = new Map(sources.map(f => [f.path, revision([f.path, f.content])]));
+    const sourceRef = revision(Array.from(manifest));
+    const declarations = rankSymbols(sources, "", ".");
     return {
+        delta(previous: unknown, offset = 0) {
+            return page(changes(manifest, previous), offset);
+        },
+        allocate(kind: string, target: string, known?: string, offset = 0) {
+            check(kinds.includes(kind) && target.trim() && target.length <= 512, "invalid_task");
+            let rows: unknown[] = [];
+            let supported = true;
+            if (kind === "definition" || kind === "references") {
+                rows = declarations.filter(d => d.name === target).map(d => ({
+                    path: d.path, line: d.line, kind: d.kind,
+                    possibleCallers: kind === "references" ? d.possibleCallers ?? [] : undefined }));
+            } else if (kind === "validation") {
+                const found = facts.get("validation")?.filter(r => r.path === target) ?? [];
+                supported = found.every(r => r.supported === true);
+                rows = found;
+            } else if (kind === "fact") {
+                supported = facts.has(target) && target !== "validation";
+                if (supported) rows = facts.get(target)!;
+            }
+            const decision = allocate(kind, rows.length, supported);
+            if (decision.mode !== "deterministic") return decision;
+            return { ...decision, ...evidence([kind, target, offset], page(rows, offset), known) };
+        },
         topics, files, hasProposal: !!proposal,
         status() {
-            return { captured, files, topics, changes: proposal?.changes.length ?? null, readOnly: true };
+            return { captured, files, sourceRef, topics, changes: proposal?.changes.length ?? null, readOnly: true };
         },
         hull(topic: string, offset = 0) {
             const rows = facts.get(topic);
@@ -38,7 +67,7 @@ export function supervision({ snapshot, captured, proposal, facts }: Capture) {
             check(typeof task === "string" && task.trim() && task.length <= 512, "invalid_task");
             const paths = rankFiles(snapshot, task, ".");
             const candidates = new Set(paths);
-            const ranked = rankSymbols(sourceFiles(snapshot), task, ".");
+            const ranked = rankSymbols(sources, task, ".");
             const names = symbolNames(task);
             const exact = ranked.filter(s => names.has(s.name.toLowerCase()));
             const symbols = exact.length ? exact : ranked.filter(s =>

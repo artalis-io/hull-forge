@@ -43,7 +43,7 @@ def payload(response):
 
 start = [message("initialize", setup, 0), message("notifications/initialized"), message("tools/list", {}, 1)]
 limited = run(start + [call("forge_status"), call("forge_review")])
-assert [t["name"] for t in limited[1]["result"]["tools"]] == ["forge_status", "forge_hull"]
+assert [t["name"] for t in limited[1]["result"]["tools"]] == ["forge_status", "forge_hull", "forge_allocate", "forge_context"]
 assert payload(limited[2])["topics"] == ["context"]
 assert limited[3]["error"]["code"] == -32602
 
@@ -76,7 +76,7 @@ responses = run(["{", message("tools/list", {}, 9)] + start + [
 assert len(responses) == 14, responses
 assert [r["error"]["code"] for r in responses[:2]] == [-32700, -32002]
 assert responses[2]["result"]["protocolVersion"] == setup["protocolVersion"]
-assert len(responses[3]["result"]["tools"]) == 4
+assert len(responses[3]["result"]["tools"]) == 6
 assert responses[4]["result"] == {}
 assert payload(responses[5])["changes"] == 1
 assert payload(responses[6])["items"] == [{"method": "GET", "pattern": "/total"}]
@@ -96,6 +96,16 @@ assert responses[13]["error"]["code"] == -32601
 assert "private-" not in json.dumps(responses)
 assert data.read_bytes() == bundle and Path("math.js").read_text() == source
 print("PASS Hull capture, stdio lifecycle, compact planning and review, invalid arguments and field filtering")
+
+lookup = {"kind": "references", "target": "add"}
+result = run(start + [call("forge_allocate", lookup), call("forge_context", {"previous": {}})])
+answer = payload(result[-2])
+assert answer["mode"] == "deterministic" and answer["value"]["items"][0]["possibleCallers"] == [["use.ts", 1]]
+previous = {row["path"]: row["ref"] for row in payload(result[-1])["items"]}
+result = run(start + [call("forge_allocate", dict(lookup, known=answer["ref"])),
+                      call("forge_context", {"previous": previous})])
+assert payload(result[-2])["unchanged"] and payload(result[-1])["total"] == 0
+print("PASS allocation and incremental context across MCP restarts")
 
 large = json.loads(bundle)
 large["hull"]["routes"] = [{"method": "GET", "pattern": "/" + str(i)} for i in range(25)]

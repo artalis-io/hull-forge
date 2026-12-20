@@ -4,6 +4,7 @@ export type Artifact = { patch: { path: string, before: string | null, after: st
 export type Identity = { id: string, key: string, fingerprint: string }
 export type Report = {
     taskId: string, status: "running" | "completed" | "failed" | "cancelled",
+    startedAt?: number, elapsedMs?: number,
     error?: string, summary?: string, questions?: string[] | null,
     toolFailures?: number, truncated?: boolean,
     proposal?: { digest: string, files: number },
