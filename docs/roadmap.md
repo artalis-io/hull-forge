@@ -1,8 +1,23 @@
 # Roadmap and review gate
 
-**Current state** · P0 approved. [P1 pilot](p1-qualification.md) qualified on macOS ARM64. [P2](p2-qualification.md) adds native Linux and single-family live qualification. The [P3 disposable job contract](jobs-v1.md) is agreed. Runner implementation is pending. No upstream change, release, merge or tag is authorized by this plan.
+**Current state** · P0 approved. [P1 pilot](p1-qualification.md) qualified on macOS ARM64. [P2](p2-qualification.md) adds native Linux and single-family live qualification. The [P3 disposable job contract](jobs-v1.md) is agreed. Process-backend jobs are available upstream. Native guest qualification remains pending. No upstream change, release, merge or tag is authorized by this plan.
 
 The [saved project pilot](project-pilot.md#saved-coding-sessions) now has [synthetic live qualification](project-qualification.md) on macOS ARM64. The full crash matrix and isolated job gates remain open.
+
+## Broker-only execution takes priority
+
+The [signed Level 1 receipt](evidence/mediation-review-2026-12-20/qualification.md) records the scope accepted for M1–M5 at `a3ac11d`. Freeze nonessential Forge features until the broker-only profile is qualified. Automatic review delegation stays disabled. Frontier benchmarking remains deferred.
+
+| Stage | Gate |
+|---|---|
+| L2.1 · [Capability contract](inference-capability.md) | [Independent review](evidence/inference-contract-2026-12-20/README.md) passed for the offline specification. Accepted within the offline scope. |
+| L2.2 · Independent broker | Independent policy store, credential custody and durable admission. First upstream dependency is Hull-authenticated application and instance identity. Production record and credential sources remain pending. |
+| L2.3 · Restricted profile | Authenticated Hull channel, no direct provider access or keys in Forge |
+| L2.4 · Platform qualification | Independent native evidence of permitted broker traffic and denied direct communication |
+| L2.5 · Hull-VM | Signed native offline jobs on both Linux architectures |
+| L2.6–L2.7 · Composition and confidentiality | Establish runtime correspondence and define the end-to-end observation model before broader claims |
+
+See the [platform design](platform-mediation.md) for ownership and trust premises. L2.1–L2.4 can proceed independently of native guest execution.
 
 ## Development supervision workstream
 
@@ -18,7 +33,7 @@ This implementation order fits within the existing P0–P7 release gates. The fi
 | 4 · [Offline model routing](model-routing.md) | Replay matched outcomes and preview a local worker recommendation for an exact capability profile. | Replay the same tasks against a fixed baseline. Require approval before changing destinations. Publish pass rate, retries, latency, input and output tokens and cost per accepted task. Disable routing where savings or quality are unproven. |
 | 5 · Hull-VM verification | Bind a P3 disposable build or test job to the proposed snapshot digest. Return bounded diagnostics and artifact references. | Require the [job acceptance evidence](jobs-v1.md) and real runner qualification. Reject stale evidence. No host execution fallback. Keep final review independent of verification. |
 
-**Dependencies.** Steps 1 and 2 share a versioned capture contract. Step 3 requires a separate execution profile and a nonblocking control channel. The current read-only server cannot accept live steering during a blocking request. Step 4 runs offline. Live execution requires gateway-enforced deployment identity. Automation requires independent paired qualification. The read-only allocator resolves captured evidence or advises supervisor work and explicit delegation. [Local workflows](workflows.md) persist claims, dependencies and verdicts and compare measured costs. The [supervisor CLI](supervisor.md) binds workers to steps and meters returned evidence. The [first matched trial](supervisor-benchmark.md) found lower token use but two losses on seeded reviews. The [disclosure pilot](disclosure.md) records supervisor worker requests and checks a status-only projection offline. The [typed review contract](delegation.md#typed-review-contract) distinguishes completion from independent acceptance. [Level 1 mediation](disclosure.md) adds a mandatory inference boundary, per-attempt receipts, revocation, offline profile checks and a five-property abstract model. Next are independent review of these changes and a larger matched corpus. Keep automatic review delegation disabled and defer the frontier benchmark. Level 2 platform isolation and restricted noninterference remain pending. Runner qualification can proceed independently. Connect step 5 to step 3 through task IDs and snapshot digests, independently of model routing.
+**Dependencies.** Steps 1 and 2 share a versioned capture contract. Step 3 requires a separate execution profile and a nonblocking control channel. The current read-only server cannot accept live steering during a blocking request. Step 4 runs offline. Live execution requires gateway-enforced deployment identity. Automation requires independent paired qualification. The read-only allocator resolves captured evidence or advises supervisor work and explicit delegation. [Local workflows](workflows.md) persist claims, dependencies and verdicts and compare measured costs. The [supervisor CLI](supervisor.md) binds workers to steps and meters returned evidence. The [first matched trial](supervisor-benchmark.md) found lower token use but two losses on seeded reviews. The [disclosure pilot](disclosure.md) records supervisor worker requests and checks a status-only projection offline. The [typed review contract](delegation.md#typed-review-contract) distinguishes completion from independent acceptance. [Level 1 mediation](disclosure.md) adds a mandatory inference boundary, per-attempt receipts, revocation, offline profile checks and a five-property abstract model. Independent Level 1 review passed conditionally. Defer the larger matched corpus until the broker-only profile is qualified. Level 2 platform isolation and restricted noninterference remain pending. Runner qualification can proceed independently. Connect step 5 to step 3 through task IDs and snapshot digests, independently of model routing.
 
 **Evaluation.** Start with three fixed tasks — locate a cross-file caller, explain a Hull route, and assess a proposed change. Compare whole-snapshot prompting with the compact workflow on identical inputs. Record tool schema bytes, result bytes, model-reported tokens, calls, correct locations and missed changes. Include capture and retry costs. A smaller serialized response alone cannot establish lower inference cost.
 

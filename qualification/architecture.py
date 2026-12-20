@@ -70,6 +70,10 @@ restrict("economics/compare.ts", "protocol/", "economics/measurement.ts")
 restrict("economics/receipt.ts", "protocol/", "economics/measurement.ts", "delegation/contracts.ts")
 restrict("economics/measurement.ts", "protocol/")
 restrict("allocation/", "allocation/")
+restrict("inference/", "inference/")
+for name, deps in closures.items():
+    if not name.startswith("inference/") and any(d.startswith("inference/admission") for d in deps):
+        raise SystemExit(f"Application module reaches broker admission contract: {name}")
 evidence = ("supervision/", "allocation/", "project/index.ts", "project/symbols.ts", "project/lines.ts",
             "project/review.ts", "project/snapshot.ts", "resources/catalog.ts", "hull:crypto")
 restrict("disclosure/kernel.ts", "disclosure/kernel.ts")
