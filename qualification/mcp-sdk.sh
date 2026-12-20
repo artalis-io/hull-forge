@@ -24,7 +24,7 @@ async def check(root):
         async with ClientSession(*streams) as client:
             info = await client.initialize()
             assert info.protocolVersion == "2025-11-25"
-            assert {t.name for t in (await client.list_tools()).tools} == {"forge_status", "forge_hull", "forge_plan"}
+            assert {t.name for t in (await client.list_tools()).tools} == {"forge_status", "forge_hull", "forge_plan", "forge_allocate", "forge_context"}
             status = await client.call_tool("forge_status", {})
             assert json.loads(status.content[0].text)["readOnly"]
             manifest = await client.call_tool("forge_hull", {"topic": "manifest"})

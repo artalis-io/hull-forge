@@ -57,10 +57,22 @@ The [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/b
 | `forge_hull` | `topic`, optional `offset` | Page of selected Hull facts. The schema enumerates only captured topics. |
 | `forge_plan` | `task` of 1–512 characters, optional `offset` | Up to three ranked paths and a page of symbol hints. Exact identifier matches take priority. No model is called. |
 | `forge_review` | Optional `offset` | Digest and per-path change spans. The counts describe a contiguous changed region, including intervening unchanged lines. |
+| `forge_allocate` | `kind`, `target`, optional `known` and `offset` | Decision, bounded evidence page and stable reference when resolved locally |
+| `forge_context` | `previous` path-to-ref map, optional `offset` | New or changed eligible source paths and refs. Null marks a removal. |
 
 Missing inputs remove the corresponding tools from discovery. Every tool returns JSON in one MCP text item. Pages contain at most 12 entries and a zero-based `next` offset or null. Use `symbols.next` for planning. An oversized entry yields an omission marker. Result text is capped at 4,096 JavaScript string units. The server rejects request lines longer than 65,536 units after reading them. Protocol errors use JSON-RPC errors. Tool argument failures use `isError`.
 
 There is no arbitrary command, source read, model launch, live test, patch approval or write endpoint. Use the separate [delegation profile](delegation.md) to run a worker and explicitly import a resulting proposal for review. An MCP client cannot activate further Hull commands by passing arguments. The server does not depend on Hull's own MCP server.
+
+## Resolve a task and reuse context
+
+Request `forge_allocate` with `{"kind":"references","target":"projectContext"}`. The allocator resolves an exact, case-sensitive unique declaration. References are lexical hints limited to the first possible call in each of up to three other files. Empty hints do not establish that a symbol is unused. Use `definition` for just the declaration, `fact` for a captured topic such as `routes`, or `validation` for a captured path. A recorded validation failure is useful evidence. Missing, unsupported or ambiguous evidence defers to the supervisor. The explicit kinds `reason` and `delegate` only advise who should act. No choice grants execution authority.
+
+Keep the returned page and its `ref` together. Repeat the query with that reference in `known` to receive `unchanged: true` when the selected page is identical. Changed evidence returns a fresh page. Each offset has its own reference. Only reuse cached evidence within the same project and authorization scope.
+
+For a source inventory start with `forge_context` and `{"previous":{}}`. Keep the resulting path-to-ref map in the client outside the prompt. After refreshing the capture and restarting the server, compare `forge_status.sourceRef` first. If it changed, page through `forge_context` using the same previous map for every page, then apply additions, updates and removals together. For a map exceeding the request limit, rebuild from an empty map. File refs cover eligible source only. Recheck Hull facts and proposals separately. No source body is returned.
+
+See [persistent workflows](workflows.md) to coordinate the next steps.
 
 ## Qualification
 
