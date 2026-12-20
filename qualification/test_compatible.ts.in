@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { HttpStream } from "hull:http-client";
+import { Compatible } from "../lib/providers/compatible.ts";
+import { collect } from "../lib/providers/response.ts";
+import { Stop } from "../lib/protocol/cancel.ts";
+import { RunUsage } from "../lib/standalone/usage.ts";
+
+const origin = "http://127.0.0.1:8080";
+const request = { model: "fixture", messages: [], tools: [], maxTokens: 512 };
+const usage = { prompt_tokens: 40, completion_tokens: 12, total_tokens: 52 };
+function stream(probe: boolean, value = "violet") {
+    const frame = (delta: unknown, finish_reason: string | null = null) =>
+        "data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + "\n\n";
+    const text = probe ? frame({ tool_calls: [{ index: 0, id: "p", function: { name: "echo", arguments: '{"value":' } }] })
+        + frame({ tool_calls: [{ index: 0, function: { arguments: JSON.stringify(value) + "}" } }] })
+        : frame({ content: "a" }) + frame({ content: "b" });
+    const data = text + frame({}, probe ? "tool_calls" : "stop") +
+        "data: " + JSON.stringify({ choices: [], usage }) + "\n\ndata: [DONE]\n\n";
+    let at = 0;
+    return { status: 200, headers: { "content-type": "text/event-stream" },
+        async readText() { return data.slice(at, at += 11) || null; }, close() {} } as unknown as HttpStream;
+}
+
+test("compatible uses only chat completions and accounts for fragmented probe and streamed reply", async () => {
+    const meter = new RunUsage(), stop = new Stop();
+    const provider = new Compatible(origin, request.model, 8192, 512, async (method, url, opts, deployment) => {
+        test.eq(method, "POST");
+        test.eq(url, origin + "/v1/chat/completions");
+        test.eq(deployment, request.model);
+        const body = JSON.parse(String(opts.body));
+        test.ok(body.stream && body.stream_options.include_usage);
+        return stream(!!body.tools);
+    }, { meter });
+    const catalog = await provider.discover(stop, request.model);
+    test.eq(catalog.models[0].tools, "yes");
+    const result = await collect(provider.stream(request, stop), stop, () => {}, 1, 512);
+    test.ok("message" in result && result.message.content === "ab");
+    test.eq(meter.report().input, 80);
+    test.eq(meter.report().output, 24);
+});
+
+test("compatible rejects a malformed capability confirmation before project dispatch", async () => {
+    const provider = new Compatible(origin, request.model, 8192, 512, async () => stream(true, "wrong"));
+    let refused = false;
+    try { await provider.discover(new Stop(), request.model); } catch { refused = true; }
+    test.ok(refused);
+});
+
+test("compatible cancellation closes the stream before the next delta", async () => {
+    let closed = false;
+    const stop = new Stop();
+    const provider = new Compatible(origin, request.model, 8192, 512, async () => {
+        const response = stream(false);
+        response.close = () => { closed = true; };
+        return response;
+    });
+    const reader = provider.stream(request, stop);
+    test.eq((await reader.next())?.kind, "metadata");
+    stop.cancel();
+    test.ok(closed);
+    reader.close();
+});
+
+test("plain text is never a successful structured response", async () => {
+    const provider = new Compatible(origin, request.model, 8192, 512,
+        async (_, __, opts) => stream(!JSON.parse(String(opts.body)).response_format));
+    let refused = false;
+    try { await provider.checkSchema(new Stop()); } catch (e) { refused = (e as Error).message === "schema_unverified"; }
+    test.ok(refused);
+});

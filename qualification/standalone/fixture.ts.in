@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Loopback-only synthetic wire oracle. No stored source, secrets or inference.
+import { app } from "hull:app";
+app.manifest({ modules: ["hull/http-server@1"] });
+
+app.post("/v1/chat/completions", async (req, res) => {
+    if (!req.body) { res.status(400).text("missing"); return; }
+    const body = JSON.parse(req.body);
+    const probe = body.tools?.[0]?.function.name === "echo";
+    const last = body.messages.at(-1);
+    const summary = !body.tools;
+    if (req.header("authorization") || !body.stream || !body.stream_options?.include_usage ||
+        (!probe && !summary && !req.body.includes("Current operator task"))) {
+        res.status(400).json({ error: { code: "bad_request" } });
+        return;
+    }
+    if (!probe && last.content === "overflow") {
+        res.status(400).json({ error: { code: "context_length_exceeded" } });
+        return;
+    }
+    let wire = "";
+    const s = { event(_: null, data: string) { wire += "data: " + data + "\n\n"; } };
+    const frame = async (delta: unknown, finish_reason: string | null = null) =>
+        s.event(null, JSON.stringify({ model: body.model, choices: [{ index: 0, delta, finish_reason }] }));
+    if (!probe && last.content === "cancel") await hull.sleep(5000);
+    if (body.response_format?.type === "json_schema") {
+        await frame({ content: '{"status":' });
+        await frame({ content: '"ready"}' });
+        await frame({}, "stop");
+    } else if (probe || last.content === "edit both" || last.content === "invalid") {
+        const paths = probe ? ["echo"] : ["a.ts", "b.ts"];
+        for (const [index, path] of paths.entries()) {
+            const args = probe ? { value: "violet" } : { path, revision: 1, oldText: "old", newText: "new" };
+            const text = last.content === "invalid" ? "{" : JSON.stringify(args);
+            await frame({ tool_calls: [{ index, id: "call_" + index, type: "function",
+                function: { name: probe ? "echo" : "edit", arguments: text.slice(0, 5) } }] });
+            await frame({ tool_calls: [{ index, function: { arguments: text.slice(5) } }] });
+        }
+        await frame({}, "tool_calls");
+    } else {
+        await frame({ content: summary ? "Summary" : "Task" });
+        await frame({ content: req.body.includes("persist-this") ? " retained" : " received" });
+        await frame({}, "stop");
+    }
+    await s.event(null, JSON.stringify({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 } }));
+    await s.event(null, "[DONE]");
+    res.header("Content-Type", "text/event-stream").bytes(wire);
+});

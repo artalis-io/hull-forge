@@ -24,12 +24,18 @@ function hash(value: unknown) {
     return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
+// Plain HTTP is restricted to an explicitly port-bound loopback operator session.
+export function loopback(host: string) {
+    return typeof host === "string" && /^127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(host) && Number(host.slice(10)) <= 65535;
+}
+
 export function authorizeDisclosure(r: Release, p: ReleasePolicy): Decision {
+    const local = p?.scope === "operator" && loopback(p.host);
     const deny = { allow: false } as const;
     if (!r || !p || p.revision !== 1 || !hash(p.fingerprint) || !hash(r.bodyDigest) ||
-        typeof p.host !== "string" || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(p.host) ||
+        typeof p.host !== "string" || (!local && !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(p.host)) ||
         typeof p.model !== "string" || !/^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(p.model) ||
-        r.destination !== "https://" + p.host + "/v1/chat/completions" ||
+        r.destination !== (local ? "http://" : "https://") + p.host + "/v1/chat/completions" ||
         r.model !== p.model || r.provenance !== p.fingerprint) return deny;
     if (p.scope === "operator" && r.origin === "operator-session" &&
         r.classification === "project-only" && r.purpose === "session-inference")

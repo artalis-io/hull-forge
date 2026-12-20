@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { updateTask } from "./task.ts";
+import type { TaskState } from "./task.ts";
+import { review } from "./review.ts";
 import { progress } from "./events.ts";
 import type { Progress } from "./events.ts";
 import type { State } from "../protocol/types.ts";
-import { Fault } from "../protocol/types.ts";
+import { check, Fault } from "../protocol/types.ts";
 import type { Stop } from "../protocol/cancel.ts";
 import type { SessionStore, StartSession } from "./ports.ts";
 import { Changes } from "./changes.ts";
 import { changedLines } from "./lines.ts";
-import type { review } from "./review.ts";
 import { navigate } from "./navigation.ts";
 import { toolNames } from "./input.ts";
 import { expandPrompt } from "../resources/prompts.ts";
@@ -17,6 +19,10 @@ export type LiveTurn = (run: (observe: (event: Progress) => void) => Promise<Sta
 
 type Console = {
     live?: LiveTurn
+    tasks?: boolean
+    continuation?: string
+    selected?(id: string): void
+    selectedPaths?: readonly string[]
     read(): string | null
     show(label: string, value: unknown): void
 }
@@ -36,9 +42,10 @@ export async function interactiveProject(start: StartSession, model: string, inp
 
 async function session(start: StartSession, model: string, input: Record<string, unknown>,
     writable: string[], stop: Stop, ui: Console, store?: SessionStore, resume = false, switched = false): Promise<
-    { result: ReturnType<typeof review>, rc: number } | { store: SessionStore, writable: string[] }
+    { result: ReturnType<typeof review>, rc: number, proposal: ReturnType<typeof review>, pending: number } | { store: SessionStore, writable: string[] }
 > {
     const prior = resume ? store?.read() : undefined;
+    if (store) ui.selected?.(store.id);
     if (prior) input = prior.input;
     else store?.ensureNew();
     let observe: ((event: Progress) => void) | undefined;
@@ -63,7 +70,8 @@ async function session(start: StartSession, model: string, input: Record<string,
     let notice = prior?.notice ?? "";
     function save() {
         if (!store) return;
-        store.save({ input: { files: input.files, prompt: input.prompt, context: input.context },
+        store.save({ input: { files: input.files, prompt: input.prompt, context: input.context,
+            task: ui.tasks ? input.task : undefined },
             target: target()!, events: journal.history(), ...changes.serialize(), notice });
     }
     let rc = 0;
@@ -95,8 +103,12 @@ async function session(start: StartSession, model: string, input: Record<string,
     const commands = "/tools /skills /prompts /diff /approve /reject /undo /session /compact /quit" + (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
     ui.show("Project", { id: store?.id, model, mapped: context.mapped, automatic: context.automatic, omitted: context.omitted, writable });
     ui.show("Commands", commands);
+    if (ui.tasks) ui.show("Task", "/task /objective /constraint /decision /evidence /obligation /resolve NUMBER");
     if (!prior) await turn(prepared.prompt);
-    else ui.show("Resumed", { id: store?.id, pendingTurns: changes.pendingTurns });
+    else {
+        ui.show("Resumed", { id: store?.id, pendingTurns: changes.pendingTurns });
+        if (ui.continuation && !switched) await turn(ui.continuation);
+    }
     while (!rc && !stop.cancelled) {
         const line = ui.read();
         if (line === null || stop.cancelled) break;
@@ -107,13 +119,28 @@ async function session(start: StartSession, model: string, input: Record<string,
             if (!store) { ui.show("Saved profile required", "forge-hs-project-session"); continue; }
             try {
                 const result = navigate(store, text, writable);
-                if (result.store) return result;
+                if (result.store) {
+                    const paths = ui.selectedPaths;
+                    check(!paths || result.writable.every(path => paths.includes(path)), "select_editable_files");
+                    return result;
+                }
                 ui.show(result.label, result.data);
                 continue;
             } catch (e) {
                 ui.show("Session unavailable", e instanceof Fault ? e.message : "storage_error");
                 continue;
             }
+        }
+        if (ui.tasks && /^\/(task|objective|constraint|decision|evidence|obligation|resolve)(?:\s|$)/.test(text)) {
+            const task = input.task as TaskState;
+            const field = text.split(/\s/)[0].slice(1);
+            if (field !== "task") {
+                try { input.task = updateTask(task, field, text.slice(field.length + 1).trim(), review(original, snapshot).digest); }
+                catch (e) { ui.show("Task update refused", e instanceof Fault ? e.message : "invalid_note"); continue; }
+                save();
+            }
+            ui.show("Task state", input.task);
+            continue;
         }
         if (text === "/tools" || text.startsWith("/tools ")) {
             try {
@@ -186,5 +213,6 @@ async function session(start: StartSession, model: string, input: Record<string,
         }
     }
     if (changes.pendingTurns) ui.show(store ? "Saved pending turns" : "Discarding unapproved turns", changes.pendingTurns);
-    return { rc: stop.cancelled ? 130 : rc, result: changes.result() };
+    return { rc: stop.cancelled ? 130 : rc, result: changes.result(),
+        proposal: review(original, snapshot), pending: changes.pendingTurns };
 }

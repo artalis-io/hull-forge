@@ -31,7 +31,7 @@ export class Queues {
 
 type Ports = {
     maxOutput?: number, maxContext?: number, autoCompact?: boolean, maxRetries?: number,
-    provider: Provider, dispatch: Dispatch, project?: Message[],
+    provider: Provider, dispatch: Dispatch, project?: Message[], task?: () => Message,
     journal: Journal, sleep: (ms: number) => Promise<void>
 }
 
@@ -71,7 +71,14 @@ export class Agent {
         this.ports = { ...this.ports, dispatch };
     }
 
-    private prompt(history: Message[]) { return [...this.project, ...history]; }
+    private taskContent?: string;
+    private prompt(history: Message[]) {
+        const task = this.ports.task?.();
+        if (!task) return [...this.project, ...history];
+        if (task.content !== this.taskContent) this.measured = undefined;
+        this.taskContent = task.content;
+        return [...this.project, task, ...history];
+    }
 
     get remainingTurns() { return 16 - this.turn; }
 

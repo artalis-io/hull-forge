@@ -28,6 +28,13 @@ jobs:
           hull version
           hull test .
           sh qualification/sse.sh
+      - name: Standalone Hull TypeScript profile
+        run: |
+          stage=$(mktemp -d)
+          HULL_STATE_DIR="$stage" hull stage-forge.ts -d :memory: -- --tests
+          hull check "$stage/src"
+          hull build "$stage/src" -o "$stage/forge"
+          "$stage/forge" --list --include lib/project/task.ts
       - name: Packaged offline pilot and simulated gateway
         run: |
           sh qualification/smoke.sh

@@ -1,6 +1,17 @@
 # Roadmap and review gate
 
-**Maintenance mode.** The [signed checkpoint and resumption criteria](resumption.md) take precedence over all plans below. Resume only on explicit owner instruction.
+**Standalone track active.** The owner approved [S1](standalone.md) including persistent task state, compatible inference and feasibility review. The [enterprise checkpoint](resumption.md) at `f32743d` remains paused. No native broker integration, frontier benchmark, publication or automatic review delegation.
+
+| Milestone | Gate |
+|---|---|
+| S1 · Standalone | Single native CLI, overlay, persistent task state and reviewed multi-file export with an independent local model. Protocol trial passed. Real-model gate open. |
+| S1 parallel | [Filesystem and host execution findings](standalone.md#platform-findings). No runtime change. |
+| S2 | Controlled checkout application, conflicts, partial application and recovery |
+| S3 · Daily engineering | Authorized host build, test, diagnosis and repair |
+| S4 · Context engineering | Demonstrate better acceptance or lower cost on paired assignments |
+| S5 | Additional providers, extensions, parallel work and routing |
+
+See the [original assessment](standalone-harness-plan.md) for the pre-S1 baseline.
 
 **Current state** · P0 approved. [P1 pilot](p1-qualification.md) qualified on macOS ARM64. [P2](p2-qualification.md) adds native Linux and single-family live qualification. The [P3 disposable job contract](jobs-v1.md) is agreed. Process-backend jobs are available upstream. Native guest qualification remains pending. No upstream change, release, merge or tag is authorized by this plan.
 
