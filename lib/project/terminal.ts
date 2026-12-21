@@ -4,6 +4,8 @@ import type { TuiEvent } from "hull:tui";
 import type { LiveTurn } from "./interactive.ts";
 import { Fault } from "../protocol/types.ts";
 import { Composer } from "./composer.ts";
+import { Completion } from "./completion.ts";
+import type { CompletionSource } from "./presentation.ts";
 import { colorMode, paint, startup } from "./banner.ts";
 import type { Startup } from "./banner.ts";
 import { message, Transcript } from "./screen.ts";
@@ -15,6 +17,8 @@ import type { ToolTrace } from "./tool-trace.ts";
 export function terminalScreen(model: string, host: string, selection: string, mono: boolean, info?: Startup, writer?: Hull.MainOutput) {
     const log = new Transcript();
     let input = new Composer();
+    const menu = new Completion();
+    const phase = () => active ? "active" : first ? "initial" : "idle";
     let status = "Ready", feedback = "", output = "", tokens = "", tools = "";
     let scroll = 0, page = 1, active = false, first = true, project = "";
     let commands = "";
@@ -40,15 +44,16 @@ export function terminalScreen(model: string, host: string, selection: string, m
             const history = log.view(width);
             const stream = !output ? [] : writer ? markdown(output, width) : wrap(output, width).map(text => [{ text }]);
             const count = history.length + stream.length;
-            const welcome = info && intro && rows >= 15 && !active;
+            const choices = menu.visible(phase(), Math.min(5, rows - 7));
+            const welcome = info && intro && rows >= 15 && !active && !choices.length;
             if (welcome) {
                 for (const spans of startup(info, width, rows - 6, !!project && !first)) line(spans);
-                if (first) put("  Describe a task to begin.  /quit to exit", muted);
+                if (first) put("  Describe a task or press Tab for ideas.  /quit to exit", muted);
             } else {
                 put("  FORGE   " + (first && !active ? "New task" : status) + "   /   " + model + " @ " + host, copper);
                 put("  " + selection + (project ? "   /   " + project : ""), muted);
             }
-            page = Math.max(1, rows - 3 - frame.length);
+            page = Math.max(1, rows - 3 - frame.length - choices.length);
             scroll = Math.min(scroll, Math.max(0, count - page));
             const end = count - scroll;
             for (let i = Math.max(0, end - page); i < end; i++) {
@@ -58,11 +63,18 @@ export function terminalScreen(model: string, host: string, selection: string, m
             }
             const hint = active ? "Enter: steer   /follow TEXT   Ctrl+C: cancel   Ctrl+T: patterns" :
                 first ? "Enter  start    Esc  clear    Ctrl+C  quit" : "/help  commands    Ctrl+T  patterns    Ctrl+B/F  scroll    Up/Down  history    /quit";
-            if (!welcome) while (frame.length < rows - 3) put("");
-            put((scroll ? "↑ " + scroll + " lines   " : "") + (feedback || tools + tokens), muted);
+            if (!welcome) while (frame.length < rows - 3 - choices.length) put("");
+            for (const item of choices) {
+                line([{ text: (item.selected ? "  › " : "    ") + item.value.trimEnd().padEnd(17),
+                    color: item.selected ? copper : undefined, bold: item.selected },
+                    { text: " " + item.detail, color: muted }]);
+            }
+            const selected = choices.find(item => item.selected);
+            put(selected ? "  " + selected.index + "/" + selected.total + "   ↑↓ select   Tab fill   Esc dismiss" :
+                (scroll ? "↑ " + scroll + " lines   " : "") + (feedback || tools + tokens), muted);
             const left = clip(input.left, input.right ? Math.floor((width - 12) / 2) : width - 12, true);
             line([{ text: "  forge ❯ ", color: copper }, { text: left + "▏" + input.right }]);
-            if (!welcome || feedback) put(hint, muted);
+            if (!welcome || feedback) put(selected ? "  Enter submits the typed line" : hint, muted);
         }
         if (!writer) { tui.style(); tui.flush(); return; }
         // Diff rows so editing a draft never repaints the banner.
@@ -98,10 +110,13 @@ export function terminalScreen(model: string, host: string, selection: string, m
         log.add(message(label, label === "Commands" ? commands : value));
     }
     function edit(event: TuiEvent) {
+        // A resize changes the menu viewport, never the draft or selection.
+        if (event.kind !== "key" && event.kind !== "paste") return;
         feedback = "";
         let insert = "";
         if (event.kind === "paste") insert = event.text;
         if (event.kind === "key") {
+            if (writer && menu.key(event.key, input, phase())) return;
             if (event.key === "ctrl+t" && writer && (active || !first)) {
                 feedback = log.togglePatterns() ? "Search patterns visible" : "Search patterns hidden";
                 return;
@@ -110,9 +125,16 @@ export function terminalScreen(model: string, host: string, selection: string, m
             if (event.key === "ctrl+f" || event.key === "pagedown") { scroll = Math.max(0, scroll - page + 1); return; }
             if (event.codepoint && !event.ctrl && !event.alt && event.codepoint >= 32)
                 insert = String.fromCodePoint(event.codepoint);
-            else input.key(event.key);
+            else {
+                input.key(event.key);
+                if (event.key !== "backspace" && event.key !== "delete" && event.key !== "end") {
+                    menu.dismiss();
+                    return;
+                }
+            }
         }
         if (insert && !input.insert(insert)) feedback = "Input over 8192 characters";
+        if (writer) menu.refresh(input, phase());
     }
     async function read(initial = false) {
         first = initial;
@@ -122,6 +144,7 @@ export function terminalScreen(model: string, host: string, selection: string, m
             if (!event) continue;
             if (event.kind === "hangup" || (event.kind === "key" && (event.key === "ctrl+c" || event.key === "ctrl+d"))) return null;
             if (event.kind === "key" && event.key === "enter") {
+                menu.dismiss();
                 const text = input.text.trim();
                 if (!text) continue;
                 if (initial && text.startsWith("/") && !text.startsWith("/prompt:") && !text.startsWith("/skill:")) {
@@ -167,6 +190,7 @@ export function terminalScreen(model: string, host: string, selection: string, m
                     break;
                 }
                 if (event.kind !== "key" || event.key !== "enter") { edit(event); continue; }
+                menu.dismiss();
                 const text = input.text.trim();
                 if (!text) continue;
                 const follow = text.startsWith("/follow ");
@@ -194,6 +218,7 @@ export function terminalScreen(model: string, host: string, selection: string, m
     return {
         show, read, live,
         trace(tool: ToolTrace) { log.trace(tool); },
+        suggestions(source: CompletionSource) { menu.setSource(source); },
         enter() {
             try { tui.enter(); }
             catch (e) {

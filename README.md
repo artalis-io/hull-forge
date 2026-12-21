@@ -83,6 +83,8 @@ The full-screen TUI formats assistant replies during streaming and in scrollback
 
 During generation, type to steer, use `/follow TEXT` to queue a follow-up, or press Ctrl-C to cancel. Once idle, use `/help` for commands.
 
+- Press Tab on an empty draft for local task suggestions. Type `/` to see available commands. Use Up/Down to select, Tab to fill the draft, Escape to dismiss, and Enter to submit the typed line. Before the first task, the menu offers starter prompts and `/quit`. During generation it offers `/follow`.
+- After a space, `/diff`, `/approve` and `/reject` suggest pending files. `/instructions`, `/dependencies` and `/impact` suggest selected paths. Suggestions are local and do not call the provider.
 - Use Left/Right and Home/End to edit, Up/Down to recall input, and Escape to clear. Pasted lines become one draft. Enter submits it.
 - Scroll the transcript with Ctrl-B and Ctrl-F. The screen adapts to resizing. Diffs use both signs and colors.
 - Each tool call has a status row with its requested path, range or revision and its reported result size or failure reason. Ctrl-T reveals or hides search patterns across the current scrollback. Avoid revealing them while screen sharing. Tool rows omit file bodies, replacement text and results.

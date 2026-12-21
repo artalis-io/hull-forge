@@ -14,3 +14,9 @@ export function contextSummary(workspace: Workspace) {
     const { guidance, automatic, omitted, mapped, estimatedTokens } = workspace.context;
     return { guidance, automatic, omitted, mapped, estimatedTokens, plan: workspace.contextPlan?.() ?? "disabled" };
 }
+
+export type CompletionSource = {
+    commands: string[]
+    paths: readonly string[]
+    pending: () => string[]
+};

@@ -36,12 +36,14 @@ import { workspaceName } from "../project/banner.ts";
 import type { Startup } from "../project/banner.ts";
 import { toolTrace } from "../project/tool-trace.ts";
 import type { ToolTrace } from "../project/tool-trace.ts";
+import type { CompletionSource } from "../project/presentation.ts";
 
 type ScreenFactory = (model: string, host: string, selection: string, mono: boolean, info: Startup, output: Hull.MainOutput) => {
     enter(): boolean
     leave(): void
     show(label: string, value: unknown): void
     trace?(row: ToolTrace): void
+    suggestions?(source: CompletionSource): void
     read(initial?: boolean): Promise<string | null>
     live: LiveTurn
 };
@@ -213,7 +215,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         }) : headless
             ? await headlessSession(request)
             : await interactiveProject(launcher, model, input, writable, stop, {
-                ...session, selectedPaths: paths, live: panel?.live,
+                ...session, selectedPaths: paths, live: panel?.live, suggestions: panel?.suggestions,
                 usage: () => segments[segments.length - 1].meter.report(),
                 read() { if (panel) return panel.read(); display("forge> "); return ctx.stdin.read(); },
                 show(label, value) {
