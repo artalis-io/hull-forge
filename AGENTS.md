@@ -30,7 +30,7 @@ Users work on selected repository snapshots with a persistent overlay. Preserve 
 | Review, diff and export | `lib/project/changes.ts`, `lines.ts`, `review.ts` and `export.ts` in the same directory |
 | Project tool selection and delegated review | `lib/project/registry.ts`, `lib/tools/dispatcher.ts`, `lib/project/reviewer.ts` |
 | Turn commands, progress projection and replay | `lib/project/client.ts`, `lib/project/events.ts`, `tests/test_events.ts` |
-| Terminal rendering and steering | `lib/project/terminal.ts`, `lib/project/composer.ts`, `lib/project/screen.ts`, `qualification/terminal.sh`, `qualification/terminal.py` |
+| Terminal rendering and steering | `terminal.ts`, `composer.ts`, `screen.ts`, `markdown.ts`, `display.ts` and `banner.ts` in `lib/project/`, `tests/test_terminal.ts`, `qualification/terminal.sh` |
 | Editor stdio and verification ports | `lib/standalone/stdio.ts`, `lib/verification/backend.ts`, `lib/verification/external.ts`, `lib/verification/development.ts` |
 | Standalone session behavior and runtime assembly | `lib/project/session-api.ts`, `lib/project/session.ts`, `lib/project/ports.ts`, `lib/project/runtime.ts` |
 | Standalone composition, receipts and saved review | `lib/standalone/cli.ts`, `lib/standalone/runs.ts`, `lib/project/saved.ts`, `lib/project/revision.ts` |

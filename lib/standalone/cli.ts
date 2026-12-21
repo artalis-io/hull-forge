@@ -31,12 +31,17 @@ import { experiment } from "./experiment.ts";
 import { RunUsage } from "./usage.ts";
 import { serveEditor } from "./stdio.ts";
 import { gitPatch } from "../project/export.ts";
-import { options, usage, version } from "./options.ts";
+import { architecture, options, release, usage, version } from "./options.ts";
+import { workspaceName } from "../project/banner.ts";
+import type { Startup } from "../project/banner.ts";
+import { toolTrace } from "../project/tool-trace.ts";
+import type { ToolTrace } from "../project/tool-trace.ts";
 
-type ScreenFactory = (model: string, host: string, selection: string, mono: boolean) => {
-    enter(): void
+type ScreenFactory = (model: string, host: string, selection: string, mono: boolean, info: Startup, output: Hull.MainOutput) => {
+    enter(): boolean
     leave(): void
     show(label: string, value: unknown): void
+    trace?(row: ToolTrace): void
     read(initial?: boolean): Promise<string | null>
     live: LiveTurn
 };
@@ -128,9 +133,14 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         }
         check(local || key, "missing_key");
         if (!opt.stdio && !headless && !opt.probe && !opt.line && ctx.env.TERM !== "dumb") {
-            const view = screen(model, host, "Overlay  /  " + paths.length + " files  /  " + baseline.slice(0, 10), !!ctx.env.NO_COLOR);
-            view.enter();
-            panel = view;
+            const view = screen(model, host, "Overlay  /  " + paths.length + " files  /  " + baseline.slice(0, 10),
+                ctx.env.NO_COLOR !== undefined, {
+                    version: release, architecture, model,
+                    provider: provider === "herding" ? "Herding Sparks" : "OpenAI-compatible",
+                    workspace: workspaceName(ctx.env.PWD, ctx.env.HOME),
+                    execution: writable.length ? "Supervised" : "Supervised (read-only)"
+                }, ctx.stdout);
+            if (view.enter()) panel = view;
         }
         let prompt = opt.repairFrom && !resume
             ? claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content) : opt.prompt;
@@ -179,7 +189,8 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
                     : new HerdingSparks(host, tools, undefined, open, { confirmTarget, meter,
                         maxContext: opt.window, maxOutput: opt.output })
             });
-            return start(input, grants, notify, prior, switched);
+            const trace = panel?.trace && toolTrace(panel.trace);
+            return start(input, grants, trace ? event => { notify(event); trace(event); } : notify, prior, switched);
         };
         const input = { files, prompt, task, context };
         const session: SessionOptions = {

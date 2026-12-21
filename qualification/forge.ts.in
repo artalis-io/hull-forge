@@ -9,7 +9,7 @@ app.manifest({
     state: { name: "hull-forge" }, databases: { named: { default: "@state/forge.db" } },
     modules: ["hull/fs@1", "hull/db@1", "hull/encoding@1", "hull/crypto@1", "hull/time@1",
         "hull/http-client@1", "hull/sse-client@1", "hull/tui@1"],
-    tui: true, fs: { read: ["."] }, env: ["FORGE_HOST", "FORGE_MODEL", "PWD", "NO_COLOR", "TERM"], hosts: ["$FORGE_HOST"]
+    tui: true, fs: { read: ["."] }, env: ["FORGE_HOST", "FORGE_MODEL", "PWD", "NO_COLOR", "TERM", "HOME"], hosts: ["$FORGE_HOST"]
 });
 
 app.main(ctx => run(ctx, db.default(), terminalScreen, standalone));

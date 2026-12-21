@@ -4,7 +4,9 @@ import { inspections } from "../project/input.ts";
 import type { Inspection } from "../project/input.ts";
 import { check } from "../protocol/types.ts";
 
-export const version = "Hull Forge 0.1.0";
+export const release = "0.1.0";
+export const version = "Hull Forge " + release;
+export const architecture = "";
 
 export const usage = [
     version + "   --version   --help",

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { run as runStandalone } from "../lib/standalone/cli.ts";
 import type { VerificationBackend } from "../lib/verification/backend.ts";
 import { archive } from "../lib/standalone/archive.ts";
 import { workspaceOrigin } from "../lib/standalone/workspace.ts";
@@ -605,4 +606,43 @@ test("reconciliation preserves its decision inputs across preview and caller mut
     test.eq(seed.input.task?.obligations[0], "verify both");
     seed.input.task!.obligations.length = 0;
     test.eq(accept(["a.ts"]).input.task?.obligations[0], "verify both");
+});
+
+test("startup screen is interactive only and never signals readiness on a failed resume", async () => {
+    async function launch(args: string[], host = "127.0.0.1:8080", term = "xterm") {
+        let entered = 0, left = 0, initial = 0, ready = 0, stdout = "";
+        const ctx = {
+            args: ["--include", "app.ts", ...args],
+            env: { FORGE_HOST: host, FORGE_MODEL: "fixture", TERM: term, HOME: "/users/test", PWD: "/users/test/work" },
+            signal: {}, stdin: { read: () => null, readSecret: () => null },
+            stdout: { write(s: string) { stdout += s; }, flush() {} }, stderr: { write() {}, flush() {} }
+        } as unknown as Hull.MainContext;
+        const rc = await runStandalone(ctx, db.default(), (_model, _host, _selection, _mono, info) => ({
+            enter() { entered++; return true; }, leave() { left++; },
+            show() {}, async live() { throw Error("offline"); },
+            async read(first) {
+                if (first && info.workspace === "~/work" && info.provider === "OpenAI-compatible") initial++;
+                else ready++;
+                return null;
+            }
+        }), () => async () => { throw Error("offline"); });
+        return { rc, entered, left, initial, ready, stdout };
+    }
+    const start = await launch([]);
+    test.eq(start.rc, 0);
+    test.eq(start.initial, 1);
+    test.eq(start.left, 1);
+    const missing = await launch(["--resume", "absent-session"]);
+    test.eq(missing.rc, 1);
+    test.eq(missing.ready + missing.initial, 0);
+    test.eq(missing.left, 1);
+    test.eq((await launch([], "invalid")).entered, 0);
+    test.eq((await launch([], "example.invalid")).entered, 0);
+    test.eq((await launch([], "127.0.0.1:8080", "dumb")).entered, 0);
+    for (const args of [["--headless", "hello"], ["--stdio"], ["--list"], ["--review"], ["--export"], ["--line"]]) {
+        const result = await launch(args);
+        test.eq(result.entered, 0);
+        test.ok(!result.stdout.includes("\x1b") && !result.stdout.includes("Session ready"));
+        if (args[0] === "--list") test.eq(JSON.parse(result.stdout).paths[0], "app.ts");
+    }
 });

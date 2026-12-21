@@ -4,15 +4,81 @@ import type { TuiEvent } from "hull:tui";
 import type { LiveTurn } from "./interactive.ts";
 import { Fault } from "../protocol/types.ts";
 import { Composer } from "./composer.ts";
-import { accent, banner, clip, colors, gold, message, Transcript, wrap } from "./screen.ts";
+import { colorMode, paint, startup } from "./banner.ts";
+import type { Startup } from "./banner.ts";
+import { message, Transcript } from "./screen.ts";
+import { clip, copper, muted, wrap } from "./display.ts";
+import type { Span } from "./display.ts";
+import { markdown } from "./markdown.ts";
+import type { ToolTrace } from "./tool-trace.ts";
 
-export function terminalScreen(model: string, host: string, selection: string, mono: boolean) {
+export function terminalScreen(model: string, host: string, selection: string, mono: boolean, info?: Startup, writer?: Hull.MainOutput) {
     const log = new Transcript();
     let input = new Composer();
     let status = "Ready", feedback = "", output = "", tokens = "", tools = "";
     let scroll = 0, page = 1, active = false, first = true, project = "";
     let commands = "";
+    // Only the standalone adapter has a startup panel. The snapshot client
+    // uses Hull's native cell display during a turn.
+    let intro = true, previous: string[] = [], lastWidth = 0;
+    function draw() {
+        const { cols, rows } = tui.size();
+        const width = Math.max(2, cols - 2);
+        const mode = colorMode(tui.caps(), mono);
+        const frame: string[] = [];
+        function line(spans: Span[]) {
+            if (!writer) {
+                tui.style({ fg: mode === "rgb" ? spans[0]?.color : undefined });
+                tui.print(1, frame.length + 1, paint(spans, width, "mono"));
+            }
+            frame.push(paint(spans, width, mode));
+        }
+        function put(text: string, color?: number) { line([{ text, color }]); }
+        if (!writer) tui.clear();
+        if (rows < 10 || cols < 28) put("Resize terminal", muted);
+        else {
+            const history = log.view(width);
+            const stream = !output ? [] : writer ? markdown(output, width) : wrap(output, width).map(text => [{ text }]);
+            const count = history.length + stream.length;
+            const welcome = info && intro && rows >= 15 && !active;
+            if (welcome) {
+                for (const spans of startup(info, width, rows - 6, !!project && !first)) line(spans);
+                if (first) put("  Describe a task to begin.  /quit to exit", muted);
+            } else {
+                put("  FORGE   " + (first && !active ? "New task" : status) + "   /   " + model + " @ " + host, copper);
+                put("  " + selection + (project ? "   /   " + project : ""), muted);
+            }
+            page = Math.max(1, rows - 3 - frame.length);
+            scroll = Math.min(scroll, Math.max(0, count - page));
+            const end = count - scroll;
+            for (let i = Math.max(0, end - page); i < end; i++) {
+                const row = history[i];
+                if (row) line(row.spans ?? [row]);
+                else line(stream[i - history.length]);
+            }
+            const hint = active ? "Enter: steer   /follow TEXT   Ctrl+C: cancel   Ctrl+T: patterns" :
+                first ? "Enter  start    Esc  clear    Ctrl+C  quit" : "/help  commands    Ctrl+T  patterns    Ctrl+B/F  scroll    Up/Down  history    /quit";
+            if (!welcome) while (frame.length < rows - 3) put("");
+            put((scroll ? "↑ " + scroll + " lines   " : "") + (feedback || tools + tokens), muted);
+            const left = clip(input.left, input.right ? Math.floor((width - 12) / 2) : width - 12, true);
+            line([{ text: "  forge ❯ ", color: copper }, { text: left + "▏" + input.right }]);
+            if (!welcome || feedback) put(hint, muted);
+        }
+        if (!writer) { tui.style(); tui.flush(); return; }
+        // Diff rows so editing a draft never repaints the banner.
+        const resize = lastWidth !== cols || previous.length !== rows;
+        let delta = resize ? "\x1b[2J" : "";
+        for (let i = 0; i < rows; i++) {
+            const row = frame[i] ?? "";
+            if (resize || row !== previous[i]) delta += "\x1b[" + (i + 1) + ";1H\x1b[K" + row;
+            previous[i] = row;
+        }
+        previous.length = rows;
+        lastWidth = cols;
+        if (delta) { writer.write(delta); writer.flush(); }
+    }
     function show(label: string, value: unknown) {
+        if (label === "Tool" && writer) return; // Already displayed by the live trace.
         if (label === "Project") {
             if (project) { log.clear(); input = new Composer(); tokens = tools = commands = ""; }
             const data = value as { id: string, writable: string[] };
@@ -20,59 +86,27 @@ export function terminalScreen(model: string, host: string, selection: string, m
             return;
         }
         if (label === "Commands" && !commands) { commands = String(value); return; }
+        if (label === "Resumed" && intro) {
+            const { pendingTurns } = value as { pendingTurns: number };
+            if (pendingTurns) log.add({ text: "  Pending turns " + pendingTurns + "   /diff to review", color: muted });
+            return;
+        }
         if (label === "Task" && typeof value === "string" && value.startsWith("/task ")) {
             commands += " " + value;
             return;
         }
         log.add(message(label, label === "Commands" ? commands : value));
     }
-    function draw() {
-        const { cols, rows } = tui.size();
-        const width = Math.max(2, cols - 4);
-        tui.clear();
-        function put(y: number, text: string, color?: number, bold = false) {
-            tui.style({ fg: mono ? undefined : color, bold });
-            tui.print(2, y, clip(text, width));
-        }
-        if (rows < 10 || cols < 28) {
-            tui.style();
-            tui.print(1, 1, "Resize terminal".slice(0, Math.max(0, cols - 1)));
-        } else {
-            let y = 1;
-            const large = rows >= 20 && width >= 50 && !active && !project;
-            if (large) banner.forEach((text, i) => put(y++, text, colors[i], true));
-            put(y++, (large ? "" : "FORGE   ") + status + "   /   " + model + " @ " + host, gold, true);
-            put(y++, selection + (project ? "   /   " + project : ""), accent);
-            const history = log.view(width);
-            const stream = output ? wrap(output, width) : [];
-            const count = history.length + stream.length;
-            page = rows - 4 - y;
-            scroll = Math.min(scroll, Math.max(0, count - page));
-            const end = count - scroll;
-            for (let i = Math.max(0, end - page); i < end; i++) {
-                const row = history[i];
-                if (row) put(y++, row.text, row.color);
-                else put(y++, stream[i - history.length]);
-            }
-            if (!count && !active) put(y, first ? "Describe a task to begin.  /quit to exit" : "Try /status, /files or /help");
-            const hint = active ? "Enter: steer   /follow TEXT   Ctrl+C: cancel" :
-                first ? "Enter  start    Esc  clear    Ctrl+C  quit" : "/help  commands    Up/Down  history    Ctrl+B/F  scroll    /quit";
-            put(rows - 4, (scroll ? "↑ " + scroll + " lines   " : "") + (feedback || tools + tokens), gold);
-            put(rows - 3, "─".repeat(width), accent);
-            const left = clip(input.left, input.right ? Math.floor(width * 0.6) : width - 4, true);
-            put(rows - 2, "› " + left + "▏" + input.right, undefined, true);
-            put(rows - 1, "─".repeat(width), accent);
-            put(rows, hint, accent);
-        }
-        tui.style();
-        tui.flush();
-    }
     function edit(event: TuiEvent) {
         feedback = "";
         let insert = "";
         if (event.kind === "paste") insert = event.text;
         if (event.kind === "key") {
-            if (event.key === "ctrl+b" || event.key === "pageup") { scroll += Math.max(1, page - 1); return; }
+            if (event.key === "ctrl+t" && writer && (active || !first)) {
+                feedback = log.togglePatterns() ? "Search patterns visible" : "Search patterns hidden";
+                return;
+            }
+            if (event.key === "ctrl+b" || event.key === "pageup") { if (!first) intro = false; scroll += Math.max(1, page - 1); return; }
             if (event.key === "ctrl+f" || event.key === "pagedown") { scroll = Math.max(0, scroll - page + 1); return; }
             if (event.codepoint && !event.ctrl && !event.alt && event.codepoint >= 32)
                 insert = String.fromCodePoint(event.codepoint);
@@ -97,6 +131,7 @@ export function terminalScreen(model: string, host: string, selection: string, m
                 }
                 scroll = 0;
                 feedback = "";
+                intro = false;
                 log.trim();
                 input.remember();
                 show("You", text);
@@ -158,7 +193,17 @@ export function terminalScreen(model: string, host: string, selection: string, m
     };
     return {
         show, read, live,
-        enter() { tui.enter(); try { tui.enablePaste(true); } catch (e) { tui.leave(); throw e; } },
+        trace(tool: ToolTrace) { log.trace(tool); },
+        enter() {
+            try { tui.enter(); }
+            catch (e) {
+                // Hull reports ENOTTY for either redirected descriptor.
+                if (writer && e instanceof Error && e.message.startsWith("tui: not attached to a terminal")) return false;
+                throw e;
+            }
+            try { tui.enablePaste(true); } catch (e) { tui.leave(); throw e; }
+            return true;
+        },
         leave() { tui.leave(); }
     };
 }

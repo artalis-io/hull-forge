@@ -31,7 +31,7 @@ Build from a trusted checkout with [Hull 0.30.3](https://github.com/artalis-io/h
 
 ```sh
 stage=$(mktemp -d)
-HULL_STATE_DIR="$stage" hull stage-forge.ts -d :memory:
+HULL_STATE_DIR="$stage" hull stage-forge.ts -d :memory: -- --arch="$(uname -m)"
 hull build "$stage/src" -o "$PWD/forge"
 ./forge --help
 ./forge --list --include lib/project/changes.ts --include lib/project/review.ts
@@ -77,11 +77,16 @@ The default development profile allows 64 tool calls and 48 rounds per turn with
 
 ### Terminal controls
 
-Omit the initial task to open the full-screen composer with the Forge banner. Enter a task to start. During generation, type to steer, use `/follow TEXT` to queue a follow-up, or press Ctrl-C to cancel. Once idle, use `/help` for commands.
+Omit the initial task to open the full-screen composer. The anvil banner shows the provider, model, runtime, workspace and execution mode. A fresh composer waits for a task. A restored session shows **Session ready** once initialization succeeds. This describes local session state and makes no provider health claim. The runtime label includes the architecture when staged with `--arch` for the native target.
+
+The full-screen TUI formats assistant replies during streaming and in scrollback. It supports Markdown headings, emphasis, inline code, fenced blocks, lists and quotes. Use `--line` for the original Markdown. Diffs and tool output stay literal.
+
+During generation, type to steer, use `/follow TEXT` to queue a follow-up, or press Ctrl-C to cancel. Once idle, use `/help` for commands.
 
 - Use Left/Right and Home/End to edit, Up/Down to recall input, and Escape to clear. Pasted lines become one draft. Enter submits it.
 - Scroll the transcript with Ctrl-B and Ctrl-F. The screen adapts to resizing. Diffs use both signs and colors.
-- Set `NO_COLOR=1` for monochrome or pass `--line` for plain prompts without live steering. A dumb terminal uses line mode. Use `--headless` or `--stdio` for automation.
+- Each tool call has a status row with its requested path, range or revision and its reported result size or failure reason. Ctrl-T reveals or hides search patterns across the current scrollback. Avoid revealing them while screen sharing. Tool rows omit file bodies, replacement text and results.
+- Set `NO_COLOR=1` for monochrome or pass `--line` for plain prompts without live steering. Dumb terminals and redirected input or output use line mode. Use `--headless` or `--stdio` for automation.
 
 | At the prompt | Effect |
 |---|---|
