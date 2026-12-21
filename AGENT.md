@@ -28,6 +28,8 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Project tool selection and delegated review | `lib/project/registry.ts`, `lib/tools/dispatcher.ts`, `lib/project/reviewer.ts` |
 | Turn commands, progress projection and replay | `lib/project/client.ts`, `lib/project/events.ts`, `tests/test_events.ts` |
 | Optional live terminal | `lib/project/terminal.ts`, `qualification/terminal.sh`, `qualification/terminal.py` |
+| Standalone session behavior and runtime assembly | `lib/project/session.ts`, `lib/project/ports.ts`, `lib/project/runtime.ts` |
+| Standalone composition, receipts and saved review | `lib/standalone/cli.ts`, `lib/standalone/runs.ts`, `lib/project/saved.ts`, `lib/project/revision.ts` |
 | Interactive snapshot editing | `lib/project/interactive.ts`, `lib/project/cli.ts`, `qualification/hs-project.sh` |
 | Interactive commands and display | `lib/interactive.ts` |
 | Compaction and regression tests | `lib/context/compact.ts`, `tests/test_compaction.ts` |

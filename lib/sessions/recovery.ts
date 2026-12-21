@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { sessionTurns } from "../protocol/limits.ts";
 import { summaryMessage } from "../context/compact.ts";
 import { check } from "../protocol/types.ts";
 import type { Journal } from "./journal.ts";
@@ -7,7 +8,7 @@ import type { Message, SessionEvent } from "../protocol/types.ts";
 // Only explicit standalone checkpoints at a clean request boundary can be continued.
 export function budgetBoundary(events: SessionEvent[]) {
     const end = events.at(-1);
-    if (end?.type !== "state" || end.state !== "failed" || end.turn >= 16 ||
+    if (end?.type !== "state" || end.state !== "failed" || end.turn >= sessionTurns ||
         !["call_limit", "output_exhausted", "round_limit", "campaign_limit"].includes(end.code ?? "")) return false;
     for (let i = events.length - 2; i >= 0 && events[i].turn === end.turn; i--) {
         if (events[i].type === "provider") return false;

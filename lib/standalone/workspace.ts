@@ -55,3 +55,8 @@ export function capture(roots: string[], writable: string[]) {
     const baseline = encoding.hex.encode(crypto.sha256(JSON.stringify(files)));
     return { files, baseline };
 }
+
+// Keep the existing identity encoding for persisted sessions. The store binds the model separately.
+export function workspaceOrigin(directory: string | undefined, baseline: string, provider: string, host: string) {
+    return JSON.stringify(["forge-v1", directory, baseline, provider, host]);
+}

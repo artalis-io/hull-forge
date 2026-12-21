@@ -2,6 +2,8 @@
 
 [Build the executable](../README.md#standalone-forge) with Hull 0.30.3. Install just the resulting `forge` binary on the matching platform. Run it from a project directory. The working tree is read-only. No model is embedded.
 
+The [session architecture](standalone-architecture.md) describes the shared terminal and headless API and the distinction between turn completion, patch approval and engineering acceptance.
+
 ## First session
 
 Set the exact operator-approved deployment and endpoint. Use a trusted loopback service on a dedicated port. The placeholder below must match your server.

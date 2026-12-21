@@ -19,17 +19,26 @@ export function externalStatus(saved: Exchange | undefined, scope: Scope, pendin
     return saved.report?.outcome ?? "awaiting_report";
 }
 
-export function exchange(saved: Exchange | undefined, scope: Scope, pending: boolean, command: string): Exchange {
+export type CheckCommand = { kind: "request", recipe: string } | { kind: "report", json: string };
+
+export function checkCommand(command: string): CheckCommand {
+    if (command.startsWith("export ")) return { kind: "request", recipe: command.slice(7) };
+    check(command.startsWith("import "), "invalid_verification_command");
+    return { kind: "report", json: command.slice(7) };
+}
+
+export function exchange(saved: Exchange | undefined, scope: Scope, pending: boolean, command: string | CheckCommand): Exchange {
     check(!pending, "review_pending_edits");
     check(scope.session && [scope.baseline, scope.overlay].every(d => /^[a-f0-9]{64}$/.test(d)), "invalid_scope");
-    if (command.startsWith("export ")) {
-        const recipe = command.slice(7);
-        check(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(recipe), "invalid_recipe");
+    const action = typeof command === "string" ? checkCommand(command) : command;
+    if (action.kind === "request") {
+        const recipe = action.recipe;
+        check(typeof recipe === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(recipe), "invalid_recipe");
         return { request: { ...scope, version: 1, operation: crypto.randomToken(16), recipe } };
     }
-    check(command.startsWith("import ") && command.length <= 8192, "invalid_verification_command");
+    check(action.kind === "report" && typeof action.json === "string" && action.json.length + 7 <= 8192, "invalid_verification_command");
     check(saved && externalStatus(saved, scope, pending) === "awaiting_report", "no_open_request");
-    const raw = command.slice(7);
+    const raw = action.json;
     let data;
     try { data = JSON.parse(raw); } catch { check(false, "invalid_report"); }
     const keys = Object.keys(saved.request) as (keyof Request)[];

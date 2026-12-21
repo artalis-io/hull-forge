@@ -1,5 +1,7 @@
 # Proposed architecture
 
+See the [standalone session architecture](standalone-architecture.md) for the current client, runtime, review and verification boundaries. The design below covers the original platform proposal.
+
 P0 approved. This document describes the target architecture. The implemented P1 subset and tested limitations are in [P1 qualification](p1-qualification.md). [Source pins](p0-report.md#source-baseline) apply throughout. Hull runs the TypeScript application outside every guest. Hull's build pipeline erases types and selects the JS runtime. Use erasable syntax, explicit type imports and runtime validation at every I/O boundary. No Lua application, Node compatibility APIs, external JS runtime or direct Keel bindings. Use standard promises, async iteration, JSON and typed arrays where supported.
 
 ## Read-only supervision

@@ -101,6 +101,27 @@ for dep in closures["project/reviewer.ts"]:
 restrict("project/navigation.ts", *pure, "project/checkpoints.ts", "project/input.ts", "project/snapshot.ts",
          "project/changes.ts", "project/review.ts", "hull:crypto")
 restrict("project/events.ts", *pure)
+# The console translates commands. Only the shared session owns mutations.
+for dep in edges["project/interactive.ts"]:
+    if dep not in {"project/session.ts", "project/ports.ts", "project/events.ts", "project/lines.ts",
+                   "project/browsing.ts", "project/navigation.ts", "project/input.ts",
+                   "protocol/cancel.ts", "protocol/types.ts", "verification/external.ts"}:
+        raise SystemExit(f"Terminal command adapter reaches outside session API: {dep}")
+for name in ("project/session.ts", "project/ports.ts", "project/runtime.ts", "project/saved.ts", "agent/engine.ts"):
+    for dep in closures[name]:
+        if dep.startswith(("standalone/", "egress/", "disclosure/", "project/interactive", "project/terminal",
+                           "project/store", "project/cli", "project/gateway", "sessions/sqlite")) or (
+                dep.startswith("providers/") and dep != "providers/response.ts") or (
+                dep.startswith("hull:") and dep not in {"hull:encoding", "hull:crypto"}):
+            raise SystemExit(f"Session or engine reaches a concrete adapter: {name} -> {dep}")
+for dep in closures["project/session.ts"] | closures["project/ports.ts"]:
+    if dep.startswith("agent/") or dep in {"project/runtime.ts", "project/tools.ts"}:
+        raise SystemExit(f"Session must use injected runtime ports: {dep}")
+for name, deps in closures.items():
+    if name.startswith("verification/") and any(d.startswith("standalone/") for d in deps):
+        raise SystemExit(f"Verifier depends on standalone assembly: {name}")
+if "standalone/options.ts" in closures["standalone/verifier.ts"]:
+    raise SystemExit("Host check must parse only its own selection options")
 for name, deps in closures.items():
     if name != "project/terminal.ts" and "hull:tui" in deps:
         raise SystemExit(f"Terminal dependency outside terminal adapter: {name}")

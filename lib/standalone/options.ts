@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { sessionTurns, promptCharacters, validModelLimits } from "../protocol/limits.ts";
 import { inspections } from "../project/input.ts";
 import type { Inspection } from "../project/input.ts";
 import { check } from "../protocol/types.ts";
 
 export const usage = [
     "forge [--model ID] [--include PATH ...] [--allow-write FILE ...] [TASK]",
-    "forge --carry SESSION --include PATH [--allow-write PATH] PROMPT  Continue a reviewed 16-turn task in a fresh session.",
+    `forge --carry SESSION --include PATH [--allow-write PATH] PROMPT  Continue a reviewed ${sessionTurns}-turn task in a fresh session.`,
     "      [--headless | --line] [--reuse-reads] [--resume ID | --continue] [--review | --export]",
     "      [--provider compatible|herding] [--context N] [--output N] [--constraint TEXT ...]",
     "forge --locate NAME --include PATH  Search the selected snapshot offline.",
@@ -82,9 +83,8 @@ export function options(args: string[], fallback: string) {
         && (!probe || (provider === "compatible" && !roots.length && !resume && !latest && !constraints.length && !writable.length))
         && (!(review || exportPatch || list || probe) || (!prompt && !headless))
         && (!(resume || latest || review || exportPatch) || !constraints.length)
-        && (!headless || ((prompt || repairFrom) && roots.length)) && prompt.length <= 8192, "invalid_arguments");
-    check(Number.isSafeInteger(window) && window >= 2048 && window <= 1048576 &&
-        Number.isSafeInteger(output) && output >= 128 && output < window && output <= 8192, "invalid_limits");
+        && (!headless || ((prompt || repairFrom) && roots.length)) && prompt.length <= promptCharacters, "invalid_arguments");
+    check(validModelLimits(window, output), "invalid_limits");
     check(!experiment || (/^B[0-4]$/.test(experiment) && provider === "herding" && headless &&
         !resume && !latest && window === 16384 && output === 1536), "invalid_experiment");
     check(!repairFrom || (/^[a-f0-9]{64}$/.test(repairFrom) && !experiment && !prompt && !latest &&

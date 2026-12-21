@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { runReceipt } from "../lib/standalone/runs.ts";
+import { RunUsage } from "../lib/standalone/usage.ts";
+import { openSession, headlessSession } from "../lib/project/session.ts";
+import type { Operation } from "../lib/project/session.ts";
 import { db } from "hull:db";
 import { projectLauncher } from "../lib/project/gateway.ts";
 import { interactiveProject } from "../lib/project/interactive.ts";
@@ -168,4 +172,91 @@ test("failed repair after durable handoff cannot resend diagnostics on resume", 
     }, store(id), true);
     test.ok(refused);
     test.eq(idle.requests.length, 0);
+});
+
+test("terminal input refusal survives quit but a corrected prompt clears the receipt error", async () => {
+    for (const correct of [false, true]) {
+        const provider = new Scripted([edit("a.ts", "old", "new"), reply("first"), reply("corrected")]);
+        const commands = ["/reject", "x".repeat(8192)];
+        if (correct) commands.push("try again");
+        const result = await interactiveProject(launcher(provider), model, {
+            prompt: "begin", files: [{ path: "a.ts", content: "old" }], task: newTask(baseline, "test")
+        }, ["a.ts"], new Stop(), {
+            tasks: true, read: () => commands.shift() ?? null, show() {}
+        });
+        test.eq(result.pending, 0);
+        test.eq(result.rc, correct ? 0 : 1);
+        test.eq(result.error, correct ? undefined : "prompt_too_long");
+        const receipt = runReceipt(result, [{ id: "s", meter: new RunUsage(), tools: [], errors: 0 }],
+            { id: "s", runId: "run", baseline, model, provider: "scripted", host: "offline.invalid",
+                elapsedMs: 1, reuseReads: false, planContext: false });
+        test.eq(receipt.exit, correct ? 0 : 1);
+        test.eq(receipt.status, correct ? "completed" : "failed");
+        test.eq(receipt.error, result.error);
+        test.ok(!JSON.stringify(receipt).includes("corrected"));
+        test.eq(result.taskOutcome, correct ? "unverified" : "failed");
+        test.eq(provider.requests.length, correct ? 3 : 2);
+        if (correct) {
+            test.eq(result.answer, "corrected");
+            test.ok(JSON.stringify(provider.requests[2].messages).includes("rolled back"));
+        }
+    }
+});
+
+test("headless and terminal clients return the same typed outcome without display feedback", async () => {
+    const input = { prompt: "begin", files: [{ path: "a.ts", content: "old" }], task: newTask(baseline, "test") };
+    const outputs = [];
+    for (const terminal of [false, true]) {
+        const provider = new Scripted([edit("a.ts","old","new"), reply("proposed")]);
+        const tools: Operation[] = [];
+        const options = { tasks: true, operation(tool: Operation) { tools.push(tool); } };
+        const start = launcher(provider);
+        const writable = ["a.ts"];
+        const stop = new Stop();
+        const result = terminal
+            ? await interactiveProject(start, model, input, writable, stop, { ...options, read: () => null, show() {} })
+            : await headlessSession({ start, model, input, writable, stop, options });
+        test.eq(result.taskOutcome, "awaiting_approval");
+        test.eq(result.answer, "proposed");
+        test.eq(tools[0].phase, "completed");
+        outputs.push(JSON.stringify({ result, tools }));
+    }
+    test.eq(outputs[0], outputs[1]);
+});
+
+test("an editor client can use the session without a console and cannot override engine failure", async () => {
+    const provider = new Scripted([edit("a.ts","old","new"), reply("proposed")]);
+    const api = openSession({
+        start: launcher(provider), model, input: { prompt: "begin", files: [{ path: "a.ts", content: "old" }] },
+        writable: ["a.ts"], stop: new Stop(), options: {}
+    }, { drive: async run => { await run(() => {}); return "completed"; } });
+    await api.begin();
+    test.eq(api.preview()[0].after, "new");
+    test.eq(api.approve().status, "unreviewed");
+    api.review();
+    test.eq(api.approve().status, "approved");
+    await api.submit("no scripted response");
+    test.ok(api.closed);
+    test.eq(api.result().rc, 1);
+    test.eq(api.result().taskOutcome, "failed");
+    test.eq(api.result().result.patch.length, 1);
+});
+
+test("checkpoint refusal closes the session before a repair can be sent", async () => {
+    const provider = new Scripted([reply("ready")]);
+    const current = store("persistFailure");
+    const api = openSession({ start: launcher(provider), model,
+        input: { prompt: "start", files: [{ path: "a", content: "x" }], task: newTask(baseline, "fix") },
+        writable: ["a"], stop: new Stop(), options: { tasks: true }, store: current });
+    await api.begin();
+    api.verify({ kind: "request", recipe: "tests" });
+    const request = api.verification().request!;
+    api.verify({ kind: "report", json: JSON.stringify({ ...request, result: "failed", exit: 1, diagnostic: "failure" }) });
+    const concurrent = store("persistFailure");
+    concurrent.save(concurrent.read());
+    let refused = false;
+    try { await api.repair(request.operation); } catch { refused = true; }
+    test.ok(refused && api.closed);
+    test.eq(provider.requests.length, 1);
+    test.eq(api.result().rc, 1);
 });

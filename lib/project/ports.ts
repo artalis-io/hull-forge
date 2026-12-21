@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Observations } from "./evidence.ts";
 import type { Checkpoint } from "./checkpoints.ts";
-import type { Agent } from "../agent/engine.ts";
-import type { SessionEvent } from "../protocol/types.ts";
-import type { Journal } from "../sessions/journal.ts";
+import type { Stop } from "../protocol/cancel.ts";
+import type { SessionEvent, State } from "../protocol/types.ts";
 import type { prepare } from "./prepare.ts";
 
 export type { Checkpoint, SessionStore } from "./checkpoints.ts";
@@ -13,9 +12,13 @@ export type StartSession = (input: Record<string, unknown>, writable: string[],
         contextPlan?: () => { excerpts: string[], invalidated: string[], originalEstimate: number, projectedEstimate: number }
         observations?: Pick<Observations, "save" | "summary" | "resolve">
         prepared: ReturnType<typeof prepare>
-        agent: Pick<Agent, "remainingTurns" | "run" | "compact">
+        agent: {
+            readonly remainingTurns: number
+            run(prompt: string, model: string, stop: Stop): Promise<State>
+            compact(model: string, stop: Stop): Promise<boolean>
+        }
         enqueue(kind: "steering" | "follow", text: string): void
-        journal: Pick<Journal, "history">
+        journal: { history(): SessionEvent[] }
         target(): string | undefined
         select(names?: string[]): string[]
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Cancellation } from "../protocol/cancel.ts";
 import { collect } from "./response.ts";
+import { validModelLimits } from "../protocol/limits.ts";
 import { check } from "../protocol/types.ts";
 import type { Catalog } from "../protocol/types.ts";
 import { ChatCompletions } from "./chat.ts";
@@ -11,8 +12,7 @@ export class Compatible extends ChatCompletions {
     private configured: Catalog;
     constructor(origin: string, model: string, window: number, output: number, open: Open, options: GatewayOptions = {}) {
         super(origin, true, undefined, open, options);
-        check(Number.isSafeInteger(window) && window >= 2048 && window <= 1048576 &&
-            Number.isSafeInteger(output) && output >= 128 && output < window && output <= 8192, "invalid_limits");
+        check(validModelLimits(window, output), "invalid_limits");
         this.configured = { limits: {}, models: [{ id: model, tools: "unknown", context_length: window,
             max_completion_tokens: output }] };
     }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { sessionTurns, promptCharacters } from "../protocol/limits.ts";
 import { Fault, check } from "../protocol/types.ts";
 import type { Compaction, Fact, KeyLimits, Message, Model, Provider, Request, Schema, State } from "../protocol/types.ts";
 import { Stop, waiting } from "../protocol/cancel.ts";
@@ -85,7 +86,7 @@ export class Agent {
         return [...project, task, ...history];
     }
 
-    get remainingTurns() { return 16 - this.turn; }
+    get remainingTurns() { return sessionTurns - this.turn; }
 
     private emit(fact: Fact) { this.ports.journal.append(this.turn, this.attempt, fact); }
     private move(state: State, code?: string) {
@@ -176,7 +177,7 @@ export class Agent {
 
     async run(user: string, modelId: string, stop = new Stop()): Promise<State> {
         check(!this.active && (this.state === "idle" || this.state === "completed"), "session_closed");
-        check(this.remainingTurns > 0 && user.length > 0 && user.length <= 8192, "turn_limit");
+        check(this.remainingTurns > 0 && user.length > 0 && user.length <= promptCharacters, "turn_limit");
         this.active = true;
         this.turn++;
         this.attempt = 0;
