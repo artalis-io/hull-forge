@@ -2,13 +2,10 @@
 import { check } from "../protocol/types.ts";
 import type { Message } from "../protocol/types.ts";
 
-// Only operator commands mutate these facts. Tool and model output remain observations.
-export type TaskState = {
-    steps?: { text: string, done: boolean }[], blocker?: string,
-    baseline: string, objective: string, constraints: string[], decisions: string[],
-    evidence: { text: string, revision: string }[], obligations: string[]
-}
+import type { TaskState } from "./metadata.ts";
+export type { TaskState } from "./metadata.ts";
 
+// Only operator commands mutate these facts. Tool and model output remain observations.
 export function newTask(baseline: string, objective: string): TaskState {
     check(/^[a-f0-9]{64}$/.test(baseline) && objective.trim() && objective.length <= 8192, "invalid_objective");
     return { baseline, objective, constraints: [], decisions: [], evidence: [], obligations: [] };

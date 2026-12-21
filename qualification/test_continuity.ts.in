@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { VerificationBackend } from "../lib/verification/backend.ts";
+import { serveEditor } from "../lib/standalone/stdio.ts";
+import { gitPatch } from "../lib/project/export.ts";
 import { runReceipt } from "../lib/standalone/runs.ts";
 import { RunUsage } from "../lib/standalone/usage.ts";
 import { openSession, headlessSession } from "../lib/project/session.ts";
@@ -231,11 +234,11 @@ test("an editor client can use the session without a console and cannot override
         writable: ["a.ts"], stop: new Stop(), options: {}
     }, { drive: async run => { await run(() => {}); return "completed"; } });
     await api.begin();
-    test.eq(api.preview()[0].after, "new");
-    test.eq(api.approve().status, "unreviewed");
-    api.review();
-    test.eq(api.approve().status, "approved");
-    await api.submit("no scripted response");
+    test.eq(api.changes.preview()[0].after, "new");
+    test.eq(api.changes.approve().status, "unreviewed");
+    api.changes.review();
+    test.eq(api.changes.approve().status, "approved");
+    await api.turns.submit("no scripted response");
     test.ok(api.closed);
     test.eq(api.result().rc, 1);
     test.eq(api.result().taskOutcome, "failed");
@@ -249,14 +252,121 @@ test("checkpoint refusal closes the session before a repair can be sent", async 
         input: { prompt: "start", files: [{ path: "a", content: "x" }], task: newTask(baseline, "fix") },
         writable: ["a"], stop: new Stop(), options: { tasks: true }, store: current });
     await api.begin();
-    api.verify({ kind: "request", recipe: "tests" });
-    const request = api.verification().request!;
-    api.verify({ kind: "report", json: JSON.stringify({ ...request, result: "failed", exit: 1, diagnostic: "failure" }) });
+    api.checks.verify({ kind: "request", recipe: "tests" });
+    const request = api.checks.read().request!;
+    api.checks.verify({ kind: "report", json: JSON.stringify({ ...request, result: "failed", exit: 1, diagnostic: "failure" }) });
     const concurrent = store("persistFailure");
     concurrent.save(concurrent.read());
     let refused = false;
-    try { await api.repair(request.operation); } catch { refused = true; }
+    try { await api.checks.repair(request.operation); } catch { refused = true; }
     test.ok(refused && api.closed);
     test.eq(provider.requests.length, 1);
     test.eq(api.result().rc, 1);
+});
+
+test("stdio requires a fresh digest, preserves pending edits and never repeats a turn", async () => {
+    const files = [{ path: "a.ts", content: "old" }];
+    const provider = new Scripted([edit("a.ts", "old", "new"), reply("done")]);
+    const frame = (id: number, method: string, params = {}) => JSON.stringify({ v: 1, id, method, params });
+    async function run(lines: string[], resume = false, writable = ["a.ts"]) {
+        const responses: { error?: string, result?: { digest?: string, status?: string, patch?: string } }[] = [];
+        await serveEditor({ start: launcher(provider), model, input: { files }, writable,
+            stop: new Stop(), options: {}, resume, store: store("editorWire") }, {
+            baseline, read: () => lines.shift() ?? null, send(value) { responses.push(JSON.parse(JSON.stringify(value))); },
+            patch: r => gitPatch(files, r.patch, r.digest, writable)
+        });
+        return responses;
+    }
+    const turn = frame(3, "turn", { prompt: "change a.ts" });
+    const first = await run(["{", frame(1, "turn", { prompt: "bad", writable: ["b"] }),
+        frame(2, "turn", { prompt: "/verify export tests" }), turn, turn, frame(4, "export"), frame(5, "review")]);
+    test.eq(first[1].error, "invalid_json");
+    test.eq(first[2].error, "invalid_params");
+    test.eq(first[3].error, "verification_requires_idle_session");
+    test.eq(first[5].error, "stale_id");
+    test.eq(first[6].error, "approval_required");
+    const digest = first[7].result?.digest;
+    test.ok(digest);
+    const denied = await run([frame(1, "review"), frame(2, "approve", { digest })], true, []);
+    test.eq(denied[2].result?.status, "denied");
+    const next = await run([frame(1, "approve", { digest }), frame(2, "review"),
+        frame(3, "approve", { digest: "wrong" }), frame(4, "approve", { digest }), frame(5, "export"),
+        frame(6, "close"), turn], true);
+    test.eq(next[1].error, "review_required");
+    test.eq(next[3].error, "review_required");
+    test.eq(next[4].result?.status, "approved");
+    test.ok(next[5].result?.patch?.includes("+new"));
+    test.eq(next.length, 7);
+    test.eq(provider.requests.length, 2);
+    test.eq(store("editorWire").read().undo.length, 0);
+});
+
+test("stdio releases a reported failure only on an explicit single-use repair", async () => {
+    const provider = new Scripted([reply("ready"), reply("repair")]);
+    const current = store("editorRepair");
+    const methods = ["turn", "update", "inspect", "requestCheck", "reportCheck", "repair", "repair"];
+    let index = 0;
+    let operation = "";
+    let json = "";
+    const errors: string[] = [];
+    await serveEditor({ start: launcher(provider), model, input: { files: [{ path: "a.ts", content: "const x = 1;" }] },
+        writable: ["a.ts"], stop: new Stop(), options: {}, store: current }, {
+        baseline, patch: () => { throw Error("unexpected patch"); },
+        read() {
+            if (index === methods.length) return null;
+            const params = [{ prompt: "inspect" }, { field: "constraint", value: "keep API" },
+                { kind: "definition", value: "x" }, { recipe: "tests" }, { json }, { operation }, { operation }][index];
+            return JSON.stringify({ v: 1, method: methods[index], id: ++index, params });
+        },
+        send(frame) {
+            const response = JSON.parse(JSON.stringify(frame));
+            if (response.error) errors.push(response.error);
+            if (response.id === 4) {
+                const request = response.result.request;
+                operation = request.operation;
+                json = JSON.stringify({ ...request, result: "failed", exit: 1, diagnostic: "failure marker" });
+            }
+            if (response.id === 5) test.eq(provider.requests.length, 1);
+        }
+    });
+    test.eq(errors.join(","), "no_current_failure");
+    test.eq(provider.requests.length, 2);
+    test.ok(JSON.stringify(provider.requests[1].messages).includes("failure marker"));
+    test.ok(JSON.stringify(current.read().input.task).includes("keep API"));
+});
+
+test("substituted verifier owns checks across a session switch without execution fallback", async () => {
+    const current = store("backendSwitch");
+    const provider = new Scripted([reply("ready")]);
+    const calls: string[] = [];
+    const verifier: VerificationBackend = {
+        status(saved, scope) {
+            calls.push("status:" + scope.session);
+            return saved ? "awaiting_report" : "none";
+        },
+        apply(saved, scope, pending, action) {
+            test.ok(!saved && !pending && scope.baseline === baseline && action.kind === "request");
+            calls.push("apply:" + scope.overlay);
+            return { request: { ...scope, version: 1, operation: "fixture", recipe: "tests" } };
+        },
+        repair() { calls.push("repair"); throw Error("offline"); }
+    };
+    const start = projectLauncher("offline.invalid", model, async () => { throw Error("offline"); }, {
+        verifier, provider: confirm => { confirm(model); return provider; }
+    });
+    const request = { start, model, input: { prompt: "start", files: [{ path: "a", content: "x" }],
+        task: newTask(baseline, "test") }, writable: ["a"], stop: new Stop(), options: { tasks: true }, store: current };
+    const initial = openSession(request);
+    await initial.begin();
+    const api = openSession({ ...request, resume: true, switched: true });
+    await api.begin();
+    const checks = api.checks;
+    checks.verify({ kind: "request", recipe: "tests" });
+    test.eq(checks.read().request?.operation, "fixture");
+    let refused = false;
+    try { await checks.repair("fixture"); } catch (e) { refused = e instanceof Error && e.message === "offline"; }
+    test.ok(refused);
+    test.eq(calls.join(","), "apply:" + initial.result().result.digest + ",status:backendSwitch,repair");
+    test.eq(provider.requests.length, 1);
+    test.eq(current.read().input.external?.request.operation, "fixture");
 });

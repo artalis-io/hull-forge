@@ -160,7 +160,7 @@ test("S2 session reopens a reviewed batch and keeps imported diagnostics out of 
     test.eq(first.result.patch.length, 2);
     test.ok(!store().read().input.external);
     await run(["/verify export tests"], true);
-    const { request } = store().read().input.external as {request:Record<string,string>};
+    const { request } = store().read().input.external!;
     test.eq(request.overlay, first.result.digest);
     await run(["/verify import " + JSON.stringify({...request, exit:1, result:"failed",
         diagnostic:"LOCAL_ONLY_DIAGNOSTIC"}), "/unblock", "/done 1", "/compact"], true);

@@ -24,7 +24,7 @@ def inspect(name, source):
     # grammar. Keep scanning surrounding code, computed access and all module edges.
     literals = {
         "standalone/options.ts": '"--repair-from"',
-        "verification/external.ts": '"import "',
+        "verification/commands.ts": '"import "',
         "test_envelopes.ts.in": '"/verify import "',
         "test_continuity.ts.in": '"/verify import "',
         "repair-replay.ts.in": '"/verify import "',
@@ -70,7 +70,7 @@ def check(root, edges, closures):
 
 def controls():
     for name, literal in [("standalone/options.ts", '"--repair-from"'),
-                          ("verification/external.ts", '"import "'),
+                          ("verification/commands.ts", '"import "'),
                           ("test_envelopes.ts.in", '"/verify import "'),
                           ("test_continuity.ts.in", '"/verify import "'),
                           ("repair-replay.ts.in", '"/verify import "')]:

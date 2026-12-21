@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { validateInput } from "./checkpoint-input.ts";
 import { sessionTurns, promptCharacters } from "../protocol/limits.ts";
 import { budgetBoundary } from "../sessions/recovery.ts";
 import { check } from "../protocol/types.ts";
@@ -8,14 +9,14 @@ import type { Checkpoint, SessionStore, StartSession } from "./ports.ts";
 import { Changes } from "./changes.ts";
 import { review } from "./review.ts";
 import { inspect } from "./inspection.ts";
-import type { Inspection } from "./input.ts";
+import type { Session, SessionResult, SessionLifecycle } from "./session-api.ts";
+export type { Session, SessionResult } from "./session-api.ts";
 import { expandPrompt } from "../resources/prompts.ts";
 import { progress } from "./events.ts";
 import type { Progress } from "./events.ts";
 import { updateTask } from "./task.ts";
 import type { TaskState } from "./task.ts";
-import { exchange, externalStatus, repairHandoff } from "../verification/external.ts";
-import type { CheckCommand, Exchange } from "../verification/external.ts";
+import type { CheckCommand } from "../verification/backend.ts";
 
 export type Operation = { name: string, phase: "completed" | "failed" | "denied", reason?: string };
 export type Notice =
@@ -26,18 +27,6 @@ export type Notice =
     | { kind: "suspended", id: string, reason?: string }
     | { kind: "pending", files: number }
     | { kind: "reassess" };
-
-export type SessionResult = {
-    answer: string
-    error?: string
-    rc: 0 | 1 | 130
-    taskOutcome: "cancelled" | "suspended_budget" | "failed" | "awaiting_approval" | "unverified"
-    progress?: Record<string, number | string>
-    suspended: boolean
-    result: ReturnType<typeof review>
-    proposal: ReturnType<typeof review>
-    pending: number
-};
 
 export type SessionOptions = {
     tasks?: boolean
@@ -66,13 +55,15 @@ export type SessionObserver = {
     drive?: Drive
 };
 
-export function openSession(request: SessionRequest, observer: SessionObserver = {}) {
+export function openSession(request: SessionRequest, observer: SessionObserver = {}): Session {
     const { start, model, writable, stop, options, store, resume, switched } = request;
     const { notify: emit = () => {}, drive } = observer;
     let begun = false;
     const prior = resume ? store?.read() : options.seed;
     if (store) options.selected?.(store.id);
-    const input = prior?.input ?? request.input;
+    const source = prior?.input ?? request.input;
+    validateInput(source);
+    const input = source;
     if (!resume) store?.ensureNew();
     let observe: ((event: Progress) => void) | undefined;
     let answer = "", error: string | undefined;
@@ -96,10 +87,10 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
             emit({ kind: "failure", code: error });
         }
     }, prior, switched);
-    const { prepared, agent, journal, target, select, enqueue, observations, contextPlan } = runtime;
+    const { verifier, prepared, agent, journal, target, select, enqueue, observations, contextPlan } = runtime;
     const { original, snapshot, catalog } = prepared;
     const changes = new Changes(original, snapshot, prior);
-    let external = prior?.input.external as Exchange | undefined;
+    let external = prior?.input.external;
     let notice = prior?.notice ?? "";
     let suspended = prior?.events.findLast(e => e.type === "state")?.suspended === true;
     function save(events = journal.history()) {
@@ -184,13 +175,13 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
     }
     function task() {
         check(options.tasks && input.task, "missing_task");
-        return input.task as TaskState;
+        return input.task;
     }
     function scope() {
         return { session: store?.id ?? "", baseline: task().baseline, overlay: changes.result().digest };
     }
     function verification() {
-        return { status: externalStatus(external, scope(), !!changes.pendingTurns), ...external };
+        return { status: verifier.status(external, scope(), !!changes.pendingTurns), ...external };
     }
     function result(): SessionResult {
         check(!active, "turn_active");
@@ -210,68 +201,85 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
                 await turn(typeof options.continuation === "string" ? options.continuation : options.continuation(prior));
         },
         get closed() { return failed || stop.cancelled; },
-        get turnsLeft() { return agent.remainingTurns; },
-        get pendingTurns() { return changes.pendingTurns; },
-        get suspended() { return suspended; },
-        get context() { return prepared.context; },
-        catalog, contextPlan, result,
-        task: (): TaskState => JSON.parse(JSON.stringify(task())),
-        verification: (): ReturnType<typeof verification> => JSON.parse(JSON.stringify(verification())),
-        inspect: (query: Inspection, value: string) => inspect(snapshot, query, value),
-        expand: (text: string) => expandPrompt(original, text, catalog),
-        submit: turn,
-        tools(names?: string[] | null) {
-            idle();
-            if (names !== undefined) enabled = names === null ? select() : select(names);
-            return { enabled: enabled.slice(), defaults: defaults.slice() };
+        result,
+        turns: {
+            get turnsLeft() { return agent.remainingTurns; },
+            get suspended() { return suspended; },
+            submit: turn,
+            tools(names?: string[] | null) {
+                idle();
+                if (names !== undefined) enabled = names === null ? select() : select(names);
+                return { enabled: enabled.slice(), defaults: defaults.slice() };
+            },
+            async compact() {
+                const compacted = await bounded(() => agent.compact(model, stop));
+                if (compacted) save();
+                return compacted;
+            },
         },
-        async compact() {
-            const compacted = await bounded(() => agent.compact(model, stop));
-            if (compacted) save();
-            return compacted;
+        workspace: {
+            get context() { return prepared.context; },
+            catalog, contextPlan,
+            inspect: (query, value) => inspect(snapshot, query, value),
+            expand: (text: string) => expandPrompt(original, text, catalog),
         },
-        preview: () => changes.preview().patch,
-        review() { idle(); return changes.inspect(); },
-        approve() {
-            idle();
-            const diff = changes.approve(writable);
-            if (diff.status === "approved") save();
-            return diff;
+        changes: {
+            get pendingTurns() { return changes.pendingTurns; },
+            approvedPatch() {
+                idle();
+                const approved = changes.result();
+                check(!changes.pendingTurns && !changes.preview().patch.length && approved.patch.length, "approval_required");
+                return approved;
+            },
+            preview: () => changes.preview().patch,
+            review() { idle(); return changes.inspect(); },
+            approve() {
+                idle();
+                const diff = changes.approve(writable);
+                if (diff.status === "approved") save();
+                return diff;
+            },
+            rollback(mode: "undo" | "reject") {
+                idle();
+                const count = changes.rollback(mode);
+                if (count !== undefined) {
+                    notice = "The operator rolled back snapshot edits. Read current files before relying on earlier results.\n";
+                    save();
+                }
+                return count;
+            },
         },
-        rollback(mode: "undo" | "reject") {
-            idle();
-            const count = changes.rollback(mode);
-            if (count !== undefined) {
-                notice = "The operator rolled back snapshot edits. Read current files before relying on earlier results.\n";
+        tasks: {
+            read: (): TaskState => JSON.parse(JSON.stringify(task())),
+            update(field: string, value: string) {
+                idle();
+                const t = task();
+                input.task = updateTask(t, field, value, review(original, snapshot).digest);
+                if (field === "resolve") observations?.resolve(t.obligations[Number(value) - 1]);
                 save();
+            },
+        },
+        checks: {
+            read: (): ReturnType<typeof verification> => JSON.parse(JSON.stringify(verification())),
+            verify(command: CheckCommand) {
+                idle();
+                external = verifier.apply(external, scope(), !!changes.pendingTurns, command);
+                save();
+            },
+            repair(operation: string) {
+                idle();
+                check(store && agent.remainingTurns && writable.length, "saved_turn_and_write_grant_required");
+                const handoff = verifier.repair(external, scope(), !!changes.pendingTurns, operation);
+                external = handoff.saved;
+                save();
+                return turn(handoff.prompt);
             }
-            return count;
-        },
-        update(field: string, value: string) {
-            idle();
-            const t = task();
-            input.task = updateTask(t, field, value, review(original, snapshot).digest);
-            if (field === "resolve") observations?.resolve(t.obligations[Number(value) - 1]);
-            save();
-        },
-        verify(command: CheckCommand) {
-            idle();
-            external = exchange(external, scope(), !!changes.pendingTurns, command);
-            save();
-        },
-        repair(operation: string) {
-            idle();
-            check(store && agent.remainingTurns && writable.length, "saved_turn_and_write_grant_required");
-            const handoff = repairHandoff(external, scope(), !!changes.pendingTurns, operation);
-            external = handoff.saved;
-            save();
-            return turn(handoff.prompt);
         }
     };
 }
 
 export async function headlessSession(request: SessionRequest) {
-    const session = openSession(request);
+    const session: SessionLifecycle = openSession(request);
     await session.begin();
     return session.result();
 }

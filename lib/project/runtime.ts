@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { externalVerifier } from "../verification/external.ts";
+import type { VerificationBackend } from "../verification/backend.ts";
 import { planContext } from "./planner.ts";
 import { reuseReads } from "./reuse.ts";
 import { Agent } from "../agent/engine.ts";
@@ -8,17 +10,17 @@ import type { SessionEvent } from "../protocol/types.ts";
 import { reviewFile } from "./reviewer.ts";
 import { projectTools } from "./registry.ts";
 import { Observations } from "./evidence.ts";
-import type { Evidence } from "./evidence.ts";
 import { codingTools } from "./tools.ts";
 import { Snapshot } from "./snapshot.ts";
 import type { Checkpoint, StartSession } from "./ports.ts";
 import type { Provider } from "../protocol/types.ts";
 import { review } from "./review.ts";
-import type { TaskState } from "./task.ts";
+import { validateInput } from "./checkpoint-input.ts";
 import { taskMessage } from "./task.ts";
 import { prepare } from "./prepare.ts";
 
 export type RuntimeOptions = {
+    verifier?: VerificationBackend
     provider: (confirm: (id: string) => void, tools: boolean) => Provider
     readLines?: number
     planner?: boolean
@@ -33,9 +35,17 @@ export function projectRuntime(model: string, options: RuntimeOptions): StartSes
         let grants = options;
         if (switched) {
             const allowed = new Set(projectTools(writable.length > 0, new Set(), options.batches, options.readLines).map(tool => tool.schema.name));
-            grants = { readLines: options.readLines, planner: options.planner, batches: options.batches, reuse: options.reuse, provider: options.provider, taskWindow: options.taskWindow, maxOutput: options.maxOutput, tools: options.tools?.filter(name => allowed.has(name)) };
+            grants = { verifier: options.verifier, readLines: options.readLines, planner: options.planner, batches: options.batches, reuse: options.reuse, provider: options.provider, taskWindow: options.taskWindow, maxOutput: options.maxOutput, tools: options.tools?.filter(name => allowed.has(name)) };
         }
         return projectSession(model, input, writable, grants, notify, prior);
+    };
+}
+
+function validatedTask(input: Record<string, unknown>) {
+    validateInput(input);
+    return () => {
+        check(input.task, "missing_task");
+        return input.task;
     };
 }
 
@@ -52,8 +62,9 @@ function projectSession(model: string, input: Record<string, unknown>,
         target = served;
     }
     const provider = options.provider(confirmTarget, options.tools?.length !== 0);
-    const observations = options.taskWindow && input.task
-        ? new Observations(snapshot, prior?.input.observations as Evidence | undefined) : undefined;
+    const taskInput = options.taskWindow && input.task ? validatedTask(input) : undefined;
+    const observations = taskInput
+        ? new Observations(snapshot, prior?.input.observations) : undefined;
     const available = codingTools(snapshot, writable, options.reviewFiles?.length ? {
         paths: options.reviewFiles, run: (file, id, stop) => reviewFile(provider, model, id, file, stop)
     } : undefined, observations, options.batches, options.readLines);
@@ -65,7 +76,7 @@ function projectSession(model: string, input: Record<string, unknown>,
         projectForRequest: options.planner ? messages => plan([...messages]).messages : undefined,
         projectHistory: options.reuse ? reuseReads : undefined,
         autoCompact: !!options.taskWindow, maxContext: options.taskWindow,
-        task: options.taskWindow && input.task ? () => taskMessage(input.task as TaskState,
+        task: taskInput ? () => taskMessage(taskInput(),
             review(prepared.original, snapshot).digest, options.taskWindow ?? 8192) : undefined,
         dispatch, experimentalCalls: options.experimentalCalls, maxOutput: options.maxOutput, sleep: ms => hull.sleep(ms) });
     function select(names?: string[]) {
@@ -76,7 +87,7 @@ function projectSession(model: string, input: Record<string, unknown>,
         prepared.context = next;
         return enabled;
     }
-    return { prepared, agent, journal, select, observations,
+    return { verifier: options.verifier ?? externalVerifier, prepared, agent, journal, select, observations,
         contextPlan: options.planner ? () => plan(prepared.context.messages).summary : undefined, target: () => target,
         enqueue: (kind: "steering" | "follow", text: string) => agent.queue.add(kind, text) };
 }

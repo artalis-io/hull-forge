@@ -67,6 +67,8 @@ git apply --check ../forge.patch
 
 Export requires an approved patch with no pending edits. Git checks whether the patch applies. You still need to apply it and independently verify the resulting code.
 
+For a trusted local editor, use `forge --stdio --include PATH`. The [editor protocol](docs/editor-stdio.md) supports persistent turns, review, approval and Git patch export over private pipes. No plugin is required.
+
 For automation, `forge --headless --include PATH "TASK"` emits JSON. Inspect the proposal, tool outcomes, usage and verification status. A completed turn can include refused calls. A failed attempt can leave a resumable `suspended_budget` task with pending edits. See the [standalone guide](docs/standalone.md) for limits, recovery, cancellation and receipts.
 
 ## Connect to Herding Sparks

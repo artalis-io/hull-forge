@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { checkCommand } from "../verification/external.ts";
+import { checkCommand } from "../verification/commands.ts";
 import { Browser } from "./browsing.ts";
 import type { Progress } from "./events.ts";
 import type { State } from "../protocol/types.ts";
@@ -63,8 +63,8 @@ async function session(start: StartSession, model: string, input: Record<string,
             }
         })
     });
-    const { context, catalog } = api;
-    function displayDiff(patch: ReturnType<typeof api.preview>) {
+    const { context, catalog } = api.workspace;
+    function displayDiff(patch: ReturnType<typeof api.changes.preview>) {
         for (const { path, before, after } of patch) {
             const { removed, added, ...range } = changedLines(before ?? "", after);
             ui.show(before === null ? "Create" : "Modify", { path, ...range });
@@ -81,7 +81,7 @@ async function session(start: StartSession, model: string, input: Record<string,
     ui.show("Commands", commands);
     if (ui.tasks) ui.show("Task", "/task /objective /constraint /decision /evidence /obligation /resolve NUMBER /plan [STEP] /done N /reopen N /blocked REASON /unblock /progress /verify [export RECIPE | import JSON]");
     if (resume || ui.seed)
-        ui.show(resume ? "Resumed" : "Continued task", { id: store?.id, pendingTurns: api.pendingTurns });
+        ui.show(resume ? "Resumed" : "Continued task", { id: store?.id, pendingTurns: api.changes.pendingTurns });
     await api.begin();
     while (!api.closed) {
         const line = ui.read();
@@ -113,27 +113,27 @@ async function session(start: StartSession, model: string, input: Record<string,
             }
         }
         if (ui.tasks && text === "/context") {
-            const c = api.context;
+            const c = api.workspace.context;
             ui.show("Project context", { guidance: c.guidance, automatic: c.automatic, omitted: c.omitted, mapped: c.mapped,
-                estimatedTokens: c.estimatedTokens, plan: api.contextPlan?.() ?? "disabled" });
+                estimatedTokens: c.estimatedTokens, plan: api.workspace.contextPlan?.() ?? "disabled" });
             continue;
         }
         const command = text.split(/\s/, 1)[0];
         const query = ui.tasks && inspections.find(name => command === "/" + name);
         if (query) {
-            try { ui.show("Overlay " + query, api.inspect(query, text.slice(query.length + 1).trim())); }
+            try { ui.show("Overlay " + query, api.workspace.inspect(query, text.slice(query.length + 1).trim())); }
             catch (e) { ui.show("Inspection refused", e instanceof Fault ? e.message : "invalid_query"); }
             continue;
         }
         if (ui.tasks && text === "/status") {
-            const task = api.task();
-            const pending = api.preview();
+            const task = api.tasks.read();
+            const pending = api.changes.preview();
             const approved = api.result().result;
-            ui.show("Session", { id: store?.id, model, turnsLeft: api.turnsLeft, suspended: api.suspended,
+            ui.show("Session", { id: store?.id, model, turnsLeft: api.turns.turnsLeft, suspended: api.turns.suspended,
                 objective: task.objective, segmentUsage: ui.usage?.(),
                 blocker: task.blocker, next: task.steps?.find(step => !step.done)?.text,
                 obligations: task.obligations.length, approvedFiles: approved.patch.length,
-                external: api.verification().status });
+                external: api.checks.read().status });
             for (const { path, before, after } of pending) {
                 const delta = changedLines(before ?? "", after);
                 ui.show("Pending span", { path, first: delta.firstChangedLine,
@@ -143,14 +143,14 @@ async function session(start: StartSession, model: string, input: Record<string,
             continue;
         }
         if (ui.tasks && (text === "/next" || text === "/prev")) {
-            const file = browser.step(api.preview(), text === "/next");
+            const file = browser.step(api.changes.preview(), text === "/next");
             if (file) displayDiff([file]);
             ui.show(file ? "Preview only" : "No pending edits", "Use /diff to review all files");
             continue;
         }
         if (ui.tasks && /^\/diff\s/.test(text)) {
             const path = text.slice(6).trim();
-            const file = api.preview().find(item => item.path === path);
+            const file = api.changes.preview().find(item => item.path === path);
             if (file) displayDiff([file]);
             ui.show(file ? "Preview only" : "No pending edit for this path", "Use /diff to review all files");
             continue;
@@ -158,7 +158,7 @@ async function session(start: StartSession, model: string, input: Record<string,
         if (ui.tasks && /^\/verify(?:\s|$)/.test(text)) {
             if (text.startsWith("/verify repair ")) {
                 let attempt;
-                try { attempt = api.repair(text.slice(15).trim()); }
+                try { attempt = api.checks.repair(text.slice(15).trim()); }
                 catch (e) {
                     if (api.closed || !(e instanceof Fault)) throw e;
                     ui.show("Verification refused", e.message);
@@ -168,14 +168,14 @@ async function session(start: StartSession, model: string, input: Record<string,
                 continue;
             }
             if (text !== "/verify") {
-                try { api.verify(checkCommand(text.slice(8).trim())); }
+                try { api.checks.verify(checkCommand(text.slice(8).trim())); }
                 catch (e) {
                     if (api.closed || !(e instanceof Fault)) throw e;
                     ui.show("Verification refused", e.message);
                     continue;
                 }
             }
-            const external = api.verification();
+            const external = api.checks.read();
             ui.show("External verification (untrusted)", external);
             if (!external.handedOff && external.status === "reported_failure")
                 ui.show("Send diagnostic to the session provider for one repair turn", "/verify repair " + external.request!.operation);
@@ -184,15 +184,15 @@ async function session(start: StartSession, model: string, input: Record<string,
         if (ui.tasks && /^\/(task|objective|constraint|decision|evidence|obligation|resolve|plan|done|reopen|blocked|unblock|progress)(?:\s|$)/.test(text)) {
             const field = text.split(/\s/)[0].slice(1);
             if (field !== "task" && field !== "progress" && text !== "/plan") {
-                try { api.update(field, text.slice(field.length + 1).trim()); }
+                try { api.tasks.update(field, text.slice(field.length + 1).trim()); }
                 catch (e) {
                     if (api.closed || !(e instanceof Fault)) throw e;
                     ui.show("Task update refused", e.message);
                     continue;
                 }
             }
-            const current = api.task(), result = api.result();
-            ui.show("Progress", { ...result.progress, suspended: api.suspended, pending: api.pendingTurns,
+            const current = api.tasks.read(), result = api.result();
+            ui.show("Progress", { ...result.progress, suspended: api.turns.suspended, pending: api.changes.pendingTurns,
                 revision: result.proposal.digest, blocker: current.blocker,
                 steps: current.steps?.map((step, i) => ({ number: i + 1, ...step })) });
             ui.show("Task state", current);
@@ -201,13 +201,13 @@ async function session(start: StartSession, model: string, input: Record<string,
         if (text === "/tools" || text.startsWith("/tools ")) {
             try {
                 const value = text.slice(6).trim();
-                ui.show("Tools", api.tools(value === "reset" ? null : value ? toolNames(value) : undefined));
-            } catch { ui.show("Invalid tool selection", api.tools().defaults); }
+                ui.show("Tools", api.turns.tools(value === "reset" ? null : value ? toolNames(value) : undefined));
+            } catch { ui.show("Invalid tool selection", api.turns.tools().defaults); }
             continue;
         }
         switch (text) {
         case "/compact": {
-            try { ui.show("Compacted", await api.compact()); }
+            try { ui.show("Compacted", await api.turns.compact()); }
             catch (e) {
                 if (api.closed) throw e;
                 ui.show("Compaction failed", e instanceof Fault ? e.message : "provider_failed");
@@ -215,7 +215,7 @@ async function session(start: StartSession, model: string, input: Record<string,
             break;
         }
         case "/skills":
-            ui.show("Skills", { skills: catalog.skills, advertised: api.context.advertised, diagnostics: catalog.diagnostics });
+            ui.show("Skills", { skills: catalog.skills, advertised: api.workspace.context.advertised, diagnostics: catalog.diagnostics });
             break;
         case "/prompts":
             ui.show("Prompts", catalog.prompts);
@@ -224,16 +224,16 @@ async function session(start: StartSession, model: string, input: Record<string,
             ui.show("Commands", commands);
             break;
         case "/session":
-            ui.show("Session", { id: store?.id, model, turnsLeft: api.turnsLeft, pendingTurns: api.pendingTurns });
+            ui.show("Session", { id: store?.id, model, turnsLeft: api.turns.turnsLeft, pendingTurns: api.changes.pendingTurns });
             break;
         case "/diff": {
-            const diff = api.review();
+            const diff = api.changes.review();
             displayDiff(diff.patch);
             ui.show("Pending patch", { files: diff.patch.length, digest: diff.digest });
             break;
         }
         case "/approve": {
-            const diff = api.approve();
+            const diff = api.changes.approve();
             if (diff.status === "empty") { ui.show("Nothing pending", 0); break; }
             if (diff.status === "unreviewed") { ui.show("Review first", "/diff"); break; }
             if (diff.status === "denied") { ui.show("Approval requires fresh write grants", "/diff"); break; }
@@ -242,7 +242,7 @@ async function session(start: StartSession, model: string, input: Record<string,
         }
         case "/reject":
         case "/undo": {
-            const pendingFiles = api.rollback(text === "/undo" ? "undo" : "reject");
+            const pendingFiles = api.changes.rollback(text === "/undo" ? "undo" : "reject");
             if (pendingFiles === undefined) { ui.show("Nothing pending", 0); break; }
             ui.show(text === "/undo" ? "Undid last editing turn" : "Rejected pending patch",
                 { pendingFiles });
@@ -250,12 +250,12 @@ async function session(start: StartSession, model: string, input: Record<string,
         }
         default: {
             let prompt;
-            try { prompt = api.expand(text); }
+            try { prompt = api.workspace.expand(text); }
             catch (e) { ui.show("Invalid prompt", e instanceof Fault ? e.message : "invalid_prompt"); break; }
-            await api.submit(prompt);
+            await api.turns.submit(prompt);
         }
         }
     }
-    if (api.pendingTurns) ui.show(store ? "Saved pending turns" : "Discarding unapproved turns", api.pendingTurns);
+    if (api.changes.pendingTurns) ui.show(store ? "Saved pending turns" : "Discarding unapproved turns", api.changes.pendingTurns);
     return api.result();
 }

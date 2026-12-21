@@ -19,6 +19,8 @@ forge --include src --include tests --allow-write src/total.ts --allow-write tes
 
 Only run the last two commands with authorization. The probe sends two metered synthetic requests. It checks an echo tool call and a strict single-field JSON readiness response. This sample cannot establish support for arbitrary schemas. Normal coding sessions probe tool use independently. Chat Completions streaming, valid terminal frames, prompt and completion usage are required. The compatible adapter uses configured limits (`--context 8192 --output 1024` by default). Set them to the deployment’s actual limits. Reasoning deltas can be received. Reasoning controls are unqualified.
 
+For a persistent editor connection see [stdio v1](editor-stdio.md). It requires explicit file selection and uses a separate credential preamble for HTTPS. See [checkpoint compatibility](standalone-architecture.md#checkpoint-compatibility) before switching versions.
+
 Use a lowercase DNS hostname without port or scheme for HTTPS on port 443. Supply the bearer key through the hidden stdin prompt or protected stdin in headless mode. The only plain HTTP form is `127.0.0.1:PORT` without credentials. A local listener can forward data elsewhere. Use `--provider herding` with an approved HTTPS host to request Herding Sparks discovery. No automatic provider fallback is available.
 
 All inference bodies pass the existing authorization, reservation and attempt sequence. The loopback policy is limited to operator sessions and binds the exact port, route, model and serialized payload. Physical server identity, fine-grained provenance and general confidentiality remain unqualified. The enterprise broker is outside this execution path.

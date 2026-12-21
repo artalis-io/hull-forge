@@ -27,6 +27,8 @@ import { verificationStatus } from "../verification/status.ts";
 import { claimRepair } from "../verification/repair.ts";
 import { experiment } from "./experiment.ts";
 import { RunUsage } from "./usage.ts";
+import { serveEditor } from "./stdio.ts";
+import { gitPatch } from "../project/export.ts";
 import { options, usage } from "./options.ts";
 
 type Transport = (sql: Hull.DbConnection, id: string, host: string, key: string, model: string) => Open;
@@ -39,7 +41,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
     const display = (s: string) => { ctx.stderr.write(printable(s)); ctx.stderr.flush(); };
     let id = "";
     try {
-        if (ctx.args.includes("--help")) { ctx.stdout.write(usage + "\n"); return 0; }
+        if (ctx.args.includes("--help") && !ctx.args.includes("--stdio")) { ctx.stdout.write(usage + "\n"); return 0; }
         const opt = options(ctx.args, ctx.env.FORGE_MODEL ?? "");
         const { model, provider, writable, headless } = opt;
         const { files, baseline } = opt.probe ? { files: [], baseline: "" } : capture(opt.roots, writable);
@@ -71,7 +73,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
             } else ctx.stdout.write(exportSaved(saved, files, paths));
             return 0;
         }
-        if (!headless && !opt.probe) {
+        if (!opt.stdio && !headless && !opt.probe) {
             display("Forge · " + id + " · " + model + " @ " + host + "\nOverlay only · " + paths.length +
                 " files · baseline " + baseline.slice(0, 12) + "\n");
             if (!opt.roots.length) {
@@ -79,16 +81,20 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
                 if (ctx.stdin.read()?.trim() !== "y") return 2;
             }
         }
-        const key = local ? "" : ctx.stdin.readSecret("Provider key> ")?.trim();
+        let key = local ? "" : ctx.stdin.readSecret(opt.stdio ? "" : "Provider key> ")?.trim();
+        if (opt.stdio && !local) {
+            check(key && /^Bearer \S+$/.test(key), "missing_key");
+            key = key.slice(7);
+        }
         check(local || key, "missing_key");
         let prompt = opt.repairFrom && !resume
             ? claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content) : opt.prompt;
-        if (!resume && !prompt && !opt.probe) {
+        if (!opt.stdio && !resume && !prompt && !opt.probe) {
             display("Task> ");
             prompt = ctx.stdin.read()?.trim() ?? "";
         }
         check(!/^\/verify(?:\s|$)/.test(prompt.trim()), "verification_requires_idle_session");
-        let task = resume || opt.probe ? undefined : newTask(baseline, prompt);
+        let task = opt.stdio || resume || opt.probe ? undefined : newTask(baseline, prompt);
         for (const note of opt.constraints) task = updateTask(task!, "constraint", note, "");
         const endpoint = (local ? "http://" : "https://") + host;
         if (opt.probe) {
@@ -134,8 +140,13 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
                 if (tool.phase !== "completed") segment.errors++;
             }
         };
-        const outcome = headless
-            ? await headlessSession({ start: launcher, model, input, writable, stop, options: session, store, resume })
+        const request = { start: launcher, model, input, writable, stop, options: session, store, resume };
+        const outcome = opt.stdio ? await serveEditor(request, {
+            baseline, read: () => ctx.stdin.read(),
+            send(frame) { output(frame); ctx.stdout.flush(); },
+            patch: approved => gitPatch(files, approved.patch, approved.digest, paths)
+        }) : headless
+            ? await headlessSession(request)
             : await interactiveProject(launcher, model, input, writable, stop, {
                 ...session, selectedPaths: paths, live: opt.line ? undefined : live,
                 usage: () => segments[segments.length - 1].meter.report(),
@@ -144,6 +155,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
                     display(label + "  " + (typeof value === "string" ? value : JSON.stringify(value)) + "\n");
                 }
             }, store, resume);
+        if (!outcome) return stop.cancelled ? 130 : 0;
         const { rc: code, answer } = outcome;
         const proposal = code ? undefined : outcome.proposal;
         const receipt = runReceipt(outcome, segments, {
@@ -153,12 +165,13 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
             baseline, provider, host, model, elapsedMs: Date.now() - started
         });
         recordRun(sql, receipt);
-        output(headless ? { ...receipt, answer, proposal } : receipt);
+        if (!opt.stdio) output(headless ? { ...receipt, answer, proposal } : receipt);
         return code;
     } catch (e) {
         const exit = stop.cancelled ? 130 : 1;
         const failure = { id, exit, error: e instanceof Fault ? e.message : "workspace_or_runtime_error" };
-        if (ctx.args.includes("--export")) display(JSON.stringify(failure) + "\n");
+        if (ctx.args.includes("--stdio")) output({ v: 1, event: "fatal", session: id, error: failure.error, exit });
+        else if (ctx.args.includes("--export")) display(JSON.stringify(failure) + "\n");
         else output(failure);
         return exit;
     }

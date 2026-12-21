@@ -89,23 +89,31 @@ restrict("supervision/", *pure, *evidence)
 restrict("mcp/tools.ts", *pure, *evidence, "mcp/server.ts")
 restrict("resources/", *pure, "resources/")
 restrict("tools/dispatcher.ts", *pure, "tools/contracts.ts")
+restrict("project/metadata.ts", *pure)
+restrict("verification/backend.ts", *pure)
+restrict("verification/records.ts", *pure, "verification/backend.ts")
+restrict("verification/commands.ts", *pure, "verification/backend.ts")
 restrict("project/lines.ts", *pure)
 restrict("project/changes.ts", *pure, "project/review.ts", "project/snapshot.ts", "hull:crypto")
 restrict("project/symbols.ts", *pure)
-restrict("project/prepare.ts", *pure, "project/symbols.ts", "resources/", "project/context.ts", "project/index.ts", "project/snapshot.ts")
+restrict("project/prepare.ts", *pure, "project/metadata.ts", "project/symbols.ts", "resources/", "project/context.ts", "project/index.ts", "project/snapshot.ts")
 restrict("project/tools.ts", *pure, "tools/dispatcher.ts", "tools/contracts.ts", "project/snapshot.ts", "project/lines.ts", "project/registry.ts")
 for dep in closures["project/reviewer.ts"]:
     if dep in {"project/tools.ts", "project/gateway.ts", "project/store.ts", "providers/herding.ts",
                "hull:db", "hull:http-client", "hull:fs"}:
         raise SystemExit(f"Reviewer reaches concrete adapter {dep}")
-restrict("project/navigation.ts", *pure, "project/checkpoints.ts", "project/input.ts", "project/snapshot.ts",
+restrict("project/navigation.ts", *pure, "project/checkpoints.ts", "project/metadata.ts", "verification/backend.ts", "project/input.ts", "project/snapshot.ts",
          "project/changes.ts", "project/review.ts", "hull:crypto")
 restrict("project/events.ts", *pure)
 # The console translates commands. Only the shared session owns mutations.
+for dep in edges["standalone/stdio.ts"]:
+    if dep not in {"project/session.ts", "project/input.ts", "project/task.ts", "project/snapshot.ts",
+                   "protocol/types.ts", "protocol/limits.ts"}:
+        raise SystemExit(f"Editor adapter reaches outside session API: {dep}")
 for dep in edges["project/interactive.ts"]:
     if dep not in {"project/session.ts", "project/ports.ts", "project/events.ts", "project/lines.ts",
                    "project/browsing.ts", "project/navigation.ts", "project/input.ts",
-                   "protocol/cancel.ts", "protocol/types.ts", "verification/external.ts"}:
+                   "protocol/cancel.ts", "protocol/types.ts", "verification/commands.ts"}:
         raise SystemExit(f"Terminal command adapter reaches outside session API: {dep}")
 for name in ("project/session.ts", "project/ports.ts", "project/runtime.ts", "project/saved.ts", "agent/engine.ts"):
     for dep in closures[name]:
@@ -114,8 +122,14 @@ for name in ("project/session.ts", "project/ports.ts", "project/runtime.ts", "pr
                 dep.startswith("providers/") and dep != "providers/response.ts") or (
                 dep.startswith("hull:") and dep not in {"hull:encoding", "hull:crypto"}):
             raise SystemExit(f"Session or engine reaches a concrete adapter: {name} -> {dep}")
-for dep in closures["project/session.ts"] | closures["project/ports.ts"]:
-    if dep.startswith("agent/") or dep in {"project/runtime.ts", "project/tools.ts"}:
+session_sources = ("project/session.ts", "project/ports.ts")
+direct = set().union(*(edges[name] for name in session_sources))
+reachable = set().union(*(closures[name] for name in session_sources))
+for dep in sorted(reachable, key=lambda path: (path not in direct, path)):
+    concrete_verifier = dep.startswith("verification/") and dep not in {
+        "verification/backend.ts", "verification/records.ts"
+    }
+    if concrete_verifier or dep.startswith("agent/") or dep in {"project/runtime.ts", "project/tools.ts"}:
         raise SystemExit(f"Session must use injected runtime ports: {dep}")
 for name, deps in closures.items():
     if name.startswith("verification/") and any(d.startswith("standalone/") for d in deps):

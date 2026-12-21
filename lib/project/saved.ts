@@ -2,8 +2,6 @@
 import type { Snapshot } from "./snapshot.ts";
 import { check } from "../protocol/types.ts";
 import { externalStatus } from "../verification/external.ts";
-import type { Exchange } from "../verification/external.ts";
-import type { Evidence } from "./evidence.ts";
 import type { Checkpoint } from "./checkpoints.ts";
 import { revisionView } from "./revision.ts";
 import { gitPatch } from "./export.ts";
@@ -12,9 +10,9 @@ export function reviewSaved<T>(saved: Checkpoint, files: unknown, id: string, ba
     status: (overlay: string, approved: Pick<Snapshot, "get">, dirty: boolean) => T) {
     const { approved, changes, pending, dirty } = revisionView(files, saved);
     const state = saved.events.findLast(e => e.type === "state");
-    const progress = saved.input.observations as Evidence | undefined;
+    const progress = saved.input.observations;
     const verification = status(changes.digest, approved, dirty);
-    const external = externalStatus(saved.input.external as Exchange | undefined,
+    const external = externalStatus(saved.input.external,
         { session: id, baseline, overlay: changes.digest }, dirty);
     return { id, carriedFrom: saved.input.carriedFrom, baseline, approved: changes, pending,
         verification, externalReport: external, progress: progress && { counters: progress.counters, facts: progress.facts },

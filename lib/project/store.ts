@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { check } from "../protocol/types.ts";
-import { describe, decodeCheckpoint } from "./history.ts";
+import { describe, decodeCheckpoint, encodeCheckpoint } from "./history.ts";
 import type { Checkpoint, SessionStore, Page, Tree, SessionInfo } from "./checkpoints.ts";
-import { bytes } from "./snapshot.ts";
 
 type Branch = SessionInfo & { root: string, depth: number, version: number }
 const fields = "id,parent,forkTurn,earliest,turn,pending,updated";
@@ -128,7 +127,8 @@ export class ProjectStore implements SessionStore {
             check(parent.depth < 64, "branch_limit");
             const chosen = turn ?? parent.turn;
             const payload = this.at(parent, chosen);
-            child.insert(decodeCheckpoint(payload, chosen), payload, parent);
+            const state = decodeCheckpoint(payload, chosen);
+            child.insert(state, encodeCheckpoint(state), parent);
         });
         child.version = 1;
         return child;
@@ -153,8 +153,7 @@ export class ProjectStore implements SessionStore {
 
     save(state: Checkpoint) {
         const { turn, pending, search } = describe(state);
-        const payload = JSON.stringify(state);
-        check(bytes(payload) <= 16 * 1024 * 1024, "checkpoint_full");
+        const payload = encodeCheckpoint(state);
         this.sql.batch(() => {
             if (!this.version) return this.insert(state, payload);
             const head = this.branch(this.id);
