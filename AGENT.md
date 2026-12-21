@@ -9,7 +9,7 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Resource discovery and expansion | `lib/resources/`, `tests/test_resources.ts` |
 | Source eligibility, symbol ranking and prompt budgeting | `lib/project/index.ts`, `lib/project/symbols.ts`, `lib/project/context.ts` |
 | Project context and snapshot tools | `lib/project/`, `qualification/project.ts.in`, `tests/test_project.ts` |
-| Checkpoint contracts, recovery and SQLite | `lib/project/checkpoints.ts`, `lib/project/history.ts`, `lib/project/store.ts` |
+| Checkpoint contracts, recovery and SQLite | `lib/project/checkpoints.ts`, `lib/project/metadata.ts`, `lib/project/checkpoint-input.ts`, `lib/project/history.ts`, `lib/project/store.ts` |
 | Saved session navigation | `lib/project/navigation.ts`, `qualification/hs-project-session.ts.in` |
 | Offline worker routing | `lib/routing/`, `lib/evaluation/`, `lib/preview/`, [routing guide](docs/model-routing.md) |
 | Supervisor entry and step budgets | `lib/supervisor/`, `qualification/supervise.ts.in`, [guide](docs/supervisor.md) |
@@ -28,6 +28,9 @@ Read [README.md](README.md) for the pilot scope and [docs/roadmap.md](docs/roadm
 | Project tool selection and delegated review | `lib/project/registry.ts`, `lib/tools/dispatcher.ts`, `lib/project/reviewer.ts` |
 | Turn commands, progress projection and replay | `lib/project/client.ts`, `lib/project/events.ts`, `tests/test_events.ts` |
 | Optional live terminal | `lib/project/terminal.ts`, `qualification/terminal.sh`, `qualification/terminal.py` |
+| Editor stdio and verification ports | `lib/standalone/stdio.ts`, `lib/verification/backend.ts`, `lib/verification/external.ts`, `lib/verification/development.ts` |
+| Standalone session behavior and runtime assembly | `lib/project/session-api.ts`, `lib/project/session.ts`, `lib/project/ports.ts`, `lib/project/runtime.ts` |
+| Standalone composition, receipts and saved review | `lib/standalone/cli.ts`, `lib/standalone/runs.ts`, `lib/project/saved.ts`, `lib/project/revision.ts` |
 | Interactive snapshot editing | `lib/project/interactive.ts`, `lib/project/cli.ts`, `qualification/hs-project.sh` |
 | Interactive commands and display | `lib/interactive.ts` |
 | Compaction and regression tests | `lib/context/compact.ts`, `tests/test_compaction.ts` |

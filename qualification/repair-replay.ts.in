@@ -13,7 +13,6 @@ import { gitPatch } from "./lib/project/export.ts";
 import { interactiveProject } from "./lib/project/interactive.ts";
 import { ProjectStore } from "./lib/project/store.ts";
 import { projectLauncher } from "./lib/project/gateway.ts";
-import type { Exchange } from "./lib/verification/external.ts";
 
 app.manifest({
     modules: ["hull/db@1","hull/crypto@1","hull/fs@1","hull/encoding@1","hull/time@1","hull/sse-client@1","hull/http-client@1"],
@@ -31,7 +30,7 @@ app.main(async ctx => {
     const store = new ProjectStore(db.default(), "control", "offline.invalid", "scripted");
     const commands = ["/verify export discovery"];
     if (phase !== "start") {
-        const saved = store.read().input.external as Exchange;
+        const saved = store.read().input.external;
         check(saved && saved.request.operation === ctx.args[1] && !saved.report, "unexpected_request");
         const failed = phase === "failure";
         check(failed === !store.read().approved.changed.length, "wrong_phase");
@@ -55,8 +54,8 @@ app.main(async ctx => {
         }
     }, store, phase !== "start");
     check(!result.rc && !result.pending, "control_failed");
-    const saved = store.read().input.external as Exchange;
-    check(saved.request.overlay === result.result.digest, "wrong_revision");
+    const saved = store.read().input.external;
+    check(saved && saved.request.overlay === result.result.digest, "wrong_revision");
     if (phase === "failure") ctx.stdout.write(gitPatch(files, result.result.patch, result.result.digest, [source]));
     if (phase === "pass") check(saved.report?.outcome === "reported_pass" && !provider.requests.length, "missing_pass");
     ctx.stderr.write(JSON.stringify(saved) + "\n");

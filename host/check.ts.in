@@ -4,7 +4,7 @@ import { db } from "hull:db";
 import { exec } from "hull:exec";
 import { encoding } from "hull:encoding";
 import { check, Fault } from "./lib/protocol/types.ts";
-import { freezeConfig } from "./lib/verification/input.ts";
+import { freezeConfig } from "./lib/standalone/verifier.ts";
 import { ledger, digest } from "./lib/verification/ledger.ts";
 import { completeCapture, configVerdict, repair } from "./lib/verification/config.ts";
 

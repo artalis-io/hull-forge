@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { sessionTurns, promptCharacters, validModelLimits } from "../protocol/limits.ts";
 import { inspections } from "../project/input.ts";
 import type { Inspection } from "../project/input.ts";
 import { check } from "../protocol/types.ts";
 
 export const usage = [
+    "forge --stdio --include PATH [--resume ID] [--allow-write FILE]  Editor protocol v1",
     "forge [--model ID] [--include PATH ...] [--allow-write FILE ...] [TASK]",
-    "forge --carry SESSION --include PATH [--allow-write PATH] PROMPT  Continue a reviewed 16-turn task in a fresh session.",
+    `forge --carry SESSION --include PATH [--allow-write PATH] PROMPT  Continue a reviewed ${sessionTurns}-turn task in a fresh session.`,
     "      [--headless | --line] [--reuse-reads] [--resume ID | --continue] [--review | --export]",
     "      [--provider compatible|herding] [--context N] [--output N] [--constraint TEXT ...]",
     "forge --locate NAME --include PATH  Search the selected snapshot offline.",
@@ -29,7 +31,7 @@ export function options(args: string[], fallback: string) {
     let inspection: Inspection | undefined, projectTokens: number | undefined, readLines: number | undefined;
     let experiment = "", repairFrom = "", reuse = false, batches = false;
     let carry = "", resume = "", latest = false, prompt = "", headless = false, line = false;
-    let probe = false, review = false, exportPatch = false, list = false;
+    let stdio = false, probe = false, review = false, exportPatch = false, list = false;
     const roots: string[] = [], writable: string[] = [], constraints: string[] = [];
     for (let i = 0; i < args.length; i++) {
         const take = () => {
@@ -66,6 +68,7 @@ export function options(args: string[], fallback: string) {
         case "--carry": check(!carry, "duplicate_carry"); carry = take(); break;
         case "--continue": latest = true; break;
         case "--headless": headless = true; break;
+        case "--stdio": stdio = true; break;
         case "--line": line = true; break;
         case "--review": review = true; break;
         case "--export": exportPatch = true; break;
@@ -76,15 +79,16 @@ export function options(args: string[], fallback: string) {
             prompt = args[i];
         }
     }
+    check(!stdio || (roots.length && ![prompt, inspection, constraints.length, review, exportPatch, list, probe,
+        carry, latest, repairFrom, experiment, headless, line].some(Boolean)), "invalid_stdio");
     check(!carry || (prompt && roots.length && !resume && !latest && !constraints.length && !experiment && !repairFrom && !inspection && !projectTokens), "invalid_carry");
     check((provider === "compatible" || provider === "herding") && !(resume && latest)
         && [review, exportPatch, list, probe].filter(Boolean).length <= 1
         && (!probe || (provider === "compatible" && !roots.length && !resume && !latest && !constraints.length && !writable.length))
         && (!(review || exportPatch || list || probe) || (!prompt && !headless))
         && (!(resume || latest || review || exportPatch) || !constraints.length)
-        && (!headless || ((prompt || repairFrom) && roots.length)) && prompt.length <= 8192, "invalid_arguments");
-    check(Number.isSafeInteger(window) && window >= 2048 && window <= 1048576 &&
-        Number.isSafeInteger(output) && output >= 128 && output < window && output <= 8192, "invalid_limits");
+        && (!headless || ((prompt || repairFrom) && roots.length)) && prompt.length <= promptCharacters, "invalid_arguments");
+    check(validModelLimits(window, output), "invalid_limits");
     check(!experiment || (/^B[0-4]$/.test(experiment) && provider === "herding" && headless &&
         !resume && !latest && window === 16384 && output === 1536), "invalid_experiment");
     check(!repairFrom || (/^[a-f0-9]{64}$/.test(repairFrom) && !experiment && !prompt && !latest &&
@@ -103,6 +107,6 @@ export function options(args: string[], fallback: string) {
     if (projectTokens !== undefined)
         check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
             projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
-    return { carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    return { stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }

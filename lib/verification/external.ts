@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { crypto } from "hull:crypto";
 import { check, record } from "../protocol/types.ts";
+import { checkCommand } from "./commands.ts";
+import { validRecipe, validReport, validDiagnostic } from "./records.ts";
+import type { Scope, Exchange, CheckCommand, VerificationBackend } from "./backend.ts";
+export type { Exchange, CheckCommand } from "./backend.ts";
 
-// The operator, not a tool, exchanges these records. Matching proves correlation only.
-type Scope = { session: string, baseline: string, overlay: string }
-type Request = Scope & { version: 1, operation: string, recipe: string }
-export type Exchange = {
-    request: Request
-    handedOff?: boolean
-    report?: { outcome: "reported_pass" | "reported_failure" | "inconclusive", exit: number | null, diagnostic: string }
-}
-
+// Matching proves correlation only.
 export function externalStatus(saved: Exchange | undefined, scope: Scope, pending: boolean) {
     if (!saved) return "none";
     const r = saved.request;
@@ -19,31 +15,31 @@ export function externalStatus(saved: Exchange | undefined, scope: Scope, pendin
     return saved.report?.outcome ?? "awaiting_report";
 }
 
-export function exchange(saved: Exchange | undefined, scope: Scope, pending: boolean, command: string): Exchange {
+export function exchange(saved: Exchange | undefined, scope: Scope, pending: boolean, command: string | CheckCommand): Exchange {
     check(!pending, "review_pending_edits");
     check(scope.session && [scope.baseline, scope.overlay].every(d => /^[a-f0-9]{64}$/.test(d)), "invalid_scope");
-    if (command.startsWith("export ")) {
-        const recipe = command.slice(7);
-        check(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(recipe), "invalid_recipe");
+    const action = typeof command === "string" ? checkCommand(command) : command;
+    if (action.kind === "request") {
+        const recipe = action.recipe;
+        check(validRecipe(recipe), "invalid_recipe");
         return { request: { ...scope, version: 1, operation: crypto.randomToken(16), recipe } };
     }
-    check(command.startsWith("import ") && command.length <= 8192, "invalid_verification_command");
+    check(action.kind === "report" && typeof action.json === "string" && action.json.length + 7 <= 8192, "invalid_verification_command");
     check(saved && externalStatus(saved, scope, pending) === "awaiting_report", "no_open_request");
-    const raw = command.slice(7);
+    const raw = action.json;
     let data;
     try { data = JSON.parse(raw); } catch { check(false, "invalid_report"); }
-    const keys = Object.keys(saved.request) as (keyof Request)[];
+    const keys = Object.keys(saved.request) as (keyof Exchange["request"])[];
     check(record(data) && Object.keys(data).length === keys.length + 3 &&
         raw.match(/"(?:[^"\\]|\\.)*"(?:\s*:)?/g)?.filter(t => t.endsWith(":")).length === keys.length + 3 &&
         keys.every(key => data[key] === saved.request[key]), "report_mismatch");
     const { exit, diagnostic, result } = data;
-    check(typeof diagnostic === "string" && diagnostic.length <= 2048 &&
-        !/[\x00-\x1f\x7f-\x9f]/.test(diagnostic), "invalid_diagnostic");
-    check((result === "passed" && exit === 0) ||
-        (result === "failed" && typeof exit === "number" && Number.isInteger(exit) && exit > 0 && exit <= 255) ||
-        (result === "interrupted" && exit === null), "invalid_outcome");
-    const outcome = result === "passed" ? "reported_pass" : result === "failed" ? "reported_failure" : "inconclusive";
-    return { request: saved.request, report: { outcome, exit: exit as number | null, diagnostic } };
+    check(validDiagnostic(diagnostic), "invalid_diagnostic");
+    const outcome = result === "passed" ? "reported_pass" : result === "failed" ? "reported_failure" :
+        result === "interrupted" ? "inconclusive" : undefined;
+    const report = { outcome, exit, diagnostic };
+    check(validReport(report), "invalid_outcome");
+    return { request: saved.request, report };
 }
 
 // An operator explicitly releases only the matching failure to the session provider.
@@ -58,3 +54,7 @@ export function repairHandoff(saved: Exchange | undefined, scope: Scope, pending
         "A new independent check is required after review.\n" + JSON.stringify({ recipe, overlay, exit, diagnostic });
     return { saved: { ...saved, handedOff: true }, prompt };
 }
+
+export const externalVerifier: VerificationBackend = {
+    status: externalStatus, apply: exchange, repair: repairHandoff
+};

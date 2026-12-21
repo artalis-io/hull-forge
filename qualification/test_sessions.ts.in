@@ -152,6 +152,7 @@ test("psi compaction survives SQLite reopen and preserves sibling branches", asy
     test.ok(resumed.provider.requests[0].messages[0].content.endsWith("summary"));
 });
 
+import { decodeCheckpoint } from "../lib/project/history.ts";
 import { ProjectStore } from "../lib/project/store.ts";
 import { Snapshot } from "../lib/project/snapshot.ts";
 
@@ -215,7 +216,29 @@ test("coding branches preserve sealed workspace and review state across generati
         ["legacy", JSON.stringify(["example.invalid", "local"]), 3, JSON.stringify(second)]);
     test.eq(root.search("legacy").entries[0].earliest, 2);
     const old = root.sibling("legacy");
-    old.read();
+    const raw = (id: string) => JSON.parse(db.default().query<{payload:string}>(
+        "SELECT payload FROM forge_project_v1 WHERE id=?", [id])[0].payload);
+    const legacy = old.read();
+    test.eq(raw("legacy").schemaVersion, undefined);
+    test.eq(raw("timeline").schemaVersion, 1);
     rejects(() => old.fork("missing", 1), "turn_unavailable");
     test.eq(old.fork("available", 2).read().working.files[0].content, "two");
+    test.eq(raw("available").schemaVersion, 1);
+    old.save(legacy);
+    test.eq(raw("legacy").schemaVersion, 1);
+    const invalid = (input: Record<string, unknown>, code: string) => rejects(() => decodeCheckpoint(JSON.stringify({
+        ...legacy, input: { ...legacy.input, ...input }, schemaVersion: 1
+    })), code);
+    invalid({ task: {} }, "invalid_checkpoint_task");
+    invalid({ context: { selected: [12] } }, "invalid_checkpoint_context");
+    invalid({ observations: { counters: {}, seen: [], facts: [], entries: [], blobs: {} } },
+        "invalid_checkpoint_observations");
+    invalid({ external: { request: { version: 1 } } }, "invalid_checkpoint_exchange");
+    for (const schemaVersion of [null, 0, "1", 2]) {
+        db.default().exec("UPDATE forge_project_v1 SET payload=? WHERE id=?",
+            [JSON.stringify({ ...legacy, schemaVersion }), "legacy"]);
+        rejects(() => old.read(), "unsupported_checkpoint_version");
+        rejects(() => old.fork("unsupported"), "unsupported_checkpoint_version");
+        test.eq(raw("legacy").schemaVersion, schemaVersion);
+    }
 });

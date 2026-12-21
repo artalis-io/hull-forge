@@ -6,7 +6,12 @@ import { printable } from "../interactive.ts";
 import { loopback } from "../disclosure/kernel.ts";
 import type { Open } from "../providers/chat.ts";
 import { Compatible } from "../providers/compatible.ts";
-import { projectLauncher } from "../project/gateway.ts";
+import { projectRuntime } from "../project/runtime.ts";
+import { HerdingSparks } from "../providers/herding.ts";
+import { headlessSession } from "../project/session.ts";
+import type { SessionOptions } from "../project/session.ts";
+import { recordRun, runReceipt } from "./runs.ts";
+import type { Segment } from "./runs.ts";
 import { interactiveProject } from "../project/interactive.ts";
 import type { StartSession } from "../project/ports.ts";
 import type { LiveTurn } from "../project/interactive.ts";
@@ -15,17 +20,15 @@ import { continuation } from "../project/continuation.ts";
 import { inspect } from "../project/inspection.ts";
 import { projectContext } from "../project/context.ts";
 import { Snapshot } from "../project/snapshot.ts";
-import { review } from "../project/review.ts";
-import { gitPatch } from "../project/export.ts";
-import { externalStatus } from "../verification/external.ts";
-import type { Exchange } from "../verification/external.ts";
+import { reviewSaved, exportSaved } from "../project/saved.ts";
 import { newTask, updateTask } from "../project/task.ts";
-import { capture } from "./workspace.ts";
-import type { Evidence } from "../project/evidence.ts";
+import { capture, workspaceOrigin } from "./workspace.ts";
 import { verificationStatus } from "../verification/status.ts";
 import { claimRepair } from "../verification/repair.ts";
 import { experiment } from "./experiment.ts";
 import { RunUsage } from "./usage.ts";
+import { serveEditor } from "./stdio.ts";
+import { gitPatch } from "../project/export.ts";
 import { options, usage } from "./options.ts";
 
 type Transport = (sql: Hull.DbConnection, id: string, host: string, key: string, model: string) => Open;
@@ -38,7 +41,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
     const display = (s: string) => { ctx.stderr.write(printable(s)); ctx.stderr.flush(); };
     let id = "";
     try {
-        if (ctx.args.includes("--help")) { ctx.stdout.write(usage + "\n"); return 0; }
+        if (ctx.args.includes("--help") && !ctx.args.includes("--stdio")) { ctx.stdout.write(usage + "\n"); return 0; }
         const opt = options(ctx.args, ctx.env.FORGE_MODEL ?? "");
         const { model, provider, writable, headless } = opt;
         const { files, baseline } = opt.probe ? { files: [], baseline: "" } : capture(opt.roots, writable);
@@ -55,7 +58,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const local = loopback(host);
         check((local && provider === "compatible") || /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host), "invalid_host");
         check(/^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(model), "invalid_model");
-        const origin = JSON.stringify(["forge-v1", ctx.env.PWD, baseline, provider, host]);
+        const origin = workspaceOrigin(ctx.env.PWD, baseline, provider, host);
         const directory = new ProjectStore(sql, "catalog", origin, model);
         const resume = !!(opt.resume || opt.latest || opt.exportPatch || opt.review);
         id = opt.resume || (resume ? directory.search().entries[0]?.id : crypto.randomToken(16));
@@ -64,27 +67,13 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const seed = opt.carry ? continuation(directory.sibling(opt.carry).read(), opt.carry, baseline) : undefined;
         if (opt.exportPatch || opt.review) {
             const saved = store.read();
-            const base = new Snapshot(files);
-            const approved = Snapshot.load(saved.approved);
-            const result = review(base, approved);
             if (opt.review) {
-                const state = saved.events.findLast(e => e.type === "state");
-                const pending = review(approved, Snapshot.load(saved.working));
-                const progress = saved.input.observations as Evidence | undefined;
-                const verification = verificationStatus(sql, id, ctx.env.PWD, baseline, result.digest,
-                    approved.get("tsconfig.json")?.content, !!(saved.undo.length || pending.patch.length));
-                const external = externalStatus(saved.input.external as Exchange | undefined,
-                    { session: id, baseline, overlay: result.digest }, !!(saved.undo.length || pending.patch.length));
-                output({ id, carriedFrom: saved.input.carriedFrom, baseline, approved: result, pending, verification, externalReport: external,
-                    progress: progress && { counters: progress.counters, facts: progress.facts },
-                    task: saved.input.task, suspended: state?.suspended === true });
-            } else {
-                check(!saved.undo.length && result.patch.length, "approval_required");
-                ctx.stdout.write(gitPatch(files, result.patch, result.digest, paths));
-            }
+                output(reviewSaved(saved, files, id, baseline, (overlay, approved, dirty) =>
+                    verificationStatus(sql, id, ctx.env.PWD, baseline, overlay, approved.get("tsconfig.json")?.content, dirty)));
+            } else ctx.stdout.write(exportSaved(saved, files, paths));
             return 0;
         }
-        if (!headless && !opt.probe) {
+        if (!opt.stdio && !headless && !opt.probe) {
             display("Forge · " + id + " · " + model + " @ " + host + "\nOverlay only · " + paths.length +
                 " files · baseline " + baseline.slice(0, 12) + "\n");
             if (!opt.roots.length) {
@@ -92,16 +81,20 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
                 if (ctx.stdin.read()?.trim() !== "y") return 2;
             }
         }
-        const key = local ? "" : ctx.stdin.readSecret("Provider key> ")?.trim();
+        let key = local ? "" : ctx.stdin.readSecret(opt.stdio ? "" : "Provider key> ")?.trim();
+        if (opt.stdio && !local) {
+            check(key && /^Bearer \S+$/.test(key), "missing_key");
+            key = key.slice(7);
+        }
         check(local || key, "missing_key");
         let prompt = opt.repairFrom && !resume
             ? claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content) : opt.prompt;
-        if (!resume && !prompt && !opt.probe) {
+        if (!opt.stdio && !resume && !prompt && !opt.probe) {
             display("Task> ");
             prompt = ctx.stdin.read()?.trim() ?? "";
         }
         check(!/^\/verify(?:\s|$)/.test(prompt.trim()), "verification_requires_idle_session");
-        let task = resume || opt.probe ? undefined : newTask(baseline, prompt);
+        let task = opt.stdio || resume || opt.probe ? undefined : newTask(baseline, prompt);
         for (const note of opt.constraints) task = updateTask(task!, "constraint", note, "");
         const endpoint = (local ? "http://" : "https://") + host;
         if (opt.probe) {
@@ -119,68 +112,66 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
             void hull.sleep(remaining).then(() => stop.cancel());
         }
         const runId = crypto.randomToken(16);
-        const segments: { id: string, meter: RunUsage, tools: unknown[], errors: number }[] = [];
+        const segments: Segment[] = [];
         const launcher: StartSession = (input, grants, notify, prior, switched) => {
             const meter = new RunUsage(campaign);
             const open = transport(sql, id, host, key!, model);
             segments.push({ id, meter, tools: [], errors: 0 });
-            const start = projectLauncher(host, model, open, {
-                meter, readLines: opt.readLines, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
-                provider: provider === "compatible" ? confirmTarget => new Compatible(endpoint, model,
-                    opt.window, opt.output, open, { confirmTarget, meter }) : undefined
+            const start = projectRuntime(model, {
+                readLines: opt.readLines, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
+                provider: (confirmTarget, tools) => provider === "compatible"
+                    ? new Compatible(endpoint, model, opt.window, opt.output, open, { confirmTarget, meter })
+                    : new HerdingSparks(host, tools, undefined, open, { confirmTarget, meter })
             });
             return start(input, grants, notify, prior, switched);
         };
-        let answer = "", error = "";
-        const outcome = await interactiveProject(launcher, model, {
-            files, prompt, task, context: { auto: 3, mapTokens: 256, scoped: !!opt.projectTokens, tokens: opt.projectTokens ?? Math.min(2048, Math.floor(opt.window / 4)) }
-        }, writable, stop, {
-            usage: () => segments[segments.length - 1].meter.report(),
-            tasks: true, seed, selectedPaths: paths, continuation: opt.repairFrom && resume
+        const input = {
+            files, prompt, task, context: { auto: 3, mapTokens: 256, scoped: !!opt.projectTokens,
+                tokens: opt.projectTokens ?? Math.min(2048, Math.floor(opt.window / 4)) }
+        };
+        const session: SessionOptions = {
+            tasks: true, seed, continuation: opt.repairFrom && resume
                 ? saved => claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content, saved)
-                : prompt, live: headless || opt.line ? undefined : live,
-            selected(session) { id = session; answer = ""; error = ""; },
-            read() {
-                if (headless) return null;
-                display("forge> ");
-                return ctx.stdin.read();
-            },
-            show(label, value) {
-                if (label === "Assistant") answer = String(value);
-                if (label === "Tool") {
-                    const segment = segments[segments.length - 1];
-                    segment.tools.push(value);
-                    if ((value as { phase: string }).phase !== "completed") segment.errors++;
-                }
-                if (label === "Turn failed" || label === "Turn limit reached" || label === "Prompt too long")
-                    error = label + " " + String(value);
-                if (!headless) display(label + "  " + (typeof value === "string" ? value : JSON.stringify(value)) + "\n");
+                : prompt,
+            selected(sessionId) { id = sessionId; },
+            operation(tool) {
+                const segment = segments[segments.length - 1];
+                segment.tools.push(tool);
+                if (tool.phase !== "completed") segment.errors++;
             }
-        }, store, resume);
-        const code = outcome.rc || (error ? 1 : 0);
+        };
+        const request = { start: launcher, model, input, writable, stop, options: session, store, resume };
+        const outcome = opt.stdio ? await serveEditor(request, {
+            baseline, read: () => ctx.stdin.read(),
+            send(frame) { output(frame); ctx.stdout.flush(); },
+            patch: approved => gitPatch(files, approved.patch, approved.digest, paths)
+        }) : headless
+            ? await headlessSession(request)
+            : await interactiveProject(launcher, model, input, writable, stop, {
+                ...session, selectedPaths: paths, live: opt.line ? undefined : live,
+                usage: () => segments[segments.length - 1].meter.report(),
+                read() { display("forge> "); return ctx.stdin.read(); },
+                show(label, value) {
+                    display(label + "  " + (typeof value === "string" ? value : JSON.stringify(value)) + "\n");
+                }
+            }, store, resume);
+        if (!outcome) return stop.cancelled ? 130 : 0;
+        const { rc: code, answer } = outcome;
         const proposal = code ? undefined : outcome.proposal;
-        const { tools, errors: toolErrors, meter } = segments[segments.length - 1];
-        const receipt = { version: 1, id, runId, carriedFrom: seed && segments.length === 1 ? opt.carry : undefined,
-            progress: outcome.progress, reuseReads: opt.reuse, planContext: opt.planner,
-            repairFrom: opt.repairFrom || undefined,
+        const receipt = runReceipt(outcome, segments, {
+            id, runId, carriedFrom: seed && segments.length === 1 ? opt.carry : undefined,
+            reuseReads: opt.reuse, planContext: opt.planner, repairFrom: opt.repairFrom || undefined,
             experiment: campaign && { ...campaign.limits, trace: campaign.trace, remaining: campaign.balance() },
-            segments: segments.map(s => ({ id: s.id, usage: s.meter.report(), identities: s.meter.identities,
-                tools: s.tools, toolErrors: s.errors })),
-            baseline, provider, host, model, elapsedMs: Date.now() - started,
-            taskOutcome: code === 130 ? "cancelled" : outcome.suspended ? "suspended_budget" :
-                code ? "failed" : outcome.pending ? "awaiting_approval" : "unverified",
-            exit: code, error: error || undefined, status: code === 130 ? "cancelled" : code ? "failed" :
-                toolErrors ? "completed_with_tool_errors" : "completed", toolErrors,
-            usage: meter.report(), verification: "not_run", applied: false, approvedDigest: outcome.result.digest,
-            pending: outcome.pending, proposalDigest: proposal?.digest, tools };
-        sql.exec("CREATE TABLE IF NOT EXISTS forge_runs_v1 (id TEXT, receipt TEXT)");
-        sql.exec("INSERT INTO forge_runs_v1 VALUES (?,?)", [id, JSON.stringify(receipt)]);
-        output(headless ? { ...receipt, answer, proposal } : receipt);
+            baseline, provider, host, model, elapsedMs: Date.now() - started
+        });
+        recordRun(sql, receipt);
+        if (!opt.stdio) output(headless ? { ...receipt, answer, proposal } : receipt);
         return code;
     } catch (e) {
         const exit = stop.cancelled ? 130 : 1;
         const failure = { id, exit, error: e instanceof Fault ? e.message : "workspace_or_runtime_error" };
-        if (ctx.args.includes("--export")) display(JSON.stringify(failure) + "\n");
+        if (ctx.args.includes("--stdio")) output({ v: 1, event: "fatal", session: id, error: failure.error, exit });
+        else if (ctx.args.includes("--export")) display(JSON.stringify(failure) + "\n");
         else output(failure);
         return exit;
     }

@@ -10,7 +10,7 @@ import { Changes } from "./lib/project/changes.ts";
 import { Snapshot } from "./lib/project/snapshot.ts";
 import { ProjectStore } from "./lib/project/store.ts";
 import { MemoryJournal } from "./lib/sessions/journal.ts";
-import { freezeConfig } from "./lib/verification/input.ts";
+import { freezeConfig } from "./lib/standalone/verifier.ts";
 
 app.manifest({
     state: { name: "forge-controls" }, databases: { named: { default: "@state/controls.db" } },

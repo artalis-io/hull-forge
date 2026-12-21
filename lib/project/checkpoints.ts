@@ -1,9 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Exchange } from "../verification/backend.ts";
+import type { ContextOptions, TaskState, Evidence } from "./metadata.ts";
 import type { SavedChanges } from "./changes.ts";
 import type { SessionEvent } from "../protocol/types.ts";
 
+export type CheckpointInput = {
+    files: { path: string, content: string }[]
+    prompt?: string
+    context?: ContextOptions
+    carriedFrom?: string
+    task?: TaskState
+    observations?: Evidence
+    external?: Exchange
+}
+
 export type Checkpoint = SavedChanges & {
-    input: Record<string, unknown>, target: string, events: SessionEvent[], notice: string
+    input: CheckpointInput, target: string, events: SessionEvent[], notice: string
 }
 
 export type SessionInfo = {

@@ -7,12 +7,10 @@ import type { Plan } from "./registry.ts";
 import type { Outcome } from "../tools/contracts.ts";
 import { maxBytes } from "../tools/contracts.ts";
 
+import type { Entry, Counters, Fact, Evidence } from "./metadata.ts";
+export type { Evidence } from "./metadata.ts";
+
 function hash(text: string) { return encoding.hex.encode(crypto.sha256(text)); }
-type Entry = { path: string, version: string, key: string, digest: string }
-type Counters = { observations: number, repeated: number, cacheHits: number, changes: number,
-    resolved: number, repeatsInRow: number, reassessments: number }
-type Fact = { kind: "observation" | "changed" | "resolved" | "reassess", digest?: string }
-export type Evidence = { facts: Fact[], entries: Entry[], blobs: Record<string, string>, seen: string[], counters: Counters }
 const empty = () => ({ observations: 0, repeated: 0, cacheHits: 0, changes: 0, resolved: 0,
     repeatsInRow: 0, reassessments: 0 });
 

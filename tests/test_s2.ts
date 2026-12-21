@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { reviewSaved, exportSaved } from "../lib/project/saved.ts";
+import { checkSelection } from "../lib/standalone/verifier.ts";
 import { Browser } from "../lib/project/browsing.ts";
 import { codingTools } from "../lib/project/tools.ts";
 import { Snapshot } from "../lib/project/snapshot.ts";
@@ -103,4 +105,34 @@ test("review navigation wraps and follows paths across changes to the pending se
     test.eq(browser.step(files, true)?.path, "a");
     test.eq(browser.step(files.slice(1), true)?.path, "b");
     test.eq(browser.step([], false), undefined);
+});
+
+test("host selection stays independent of session grants and agent switches", () => {
+    const selection = checkSelection(["--resume","abc","--include","tsconfig.json","--provider","herding",
+        "--context","4096","--output","1024"], "local");
+    test.eq(selection.model, "local");
+    test.eq(selection.resume, "abc");
+    test.eq(selection.provider, "herding");
+    test.eq(selection.roots.join(","), "tsconfig.json");
+    for (const invalid of [["--allow-write","a"],["--carry","id"],["--experiment","B1"],["--context","1024"]])
+        rejects(() => checkSelection(invalid, "local"));
+});
+
+test("saved review, export and verification agree on the approved revision and pending state", () => {
+    const files = [{ path: "a.ts", content: "base" }];
+    const approved = new Snapshot(files);
+    approved.put("a.ts","approved",1);
+    const saved = { input: { files }, events: [], target: "test", notice: "", undo: [],
+        approved: approved.serialize(), working: approved.serialize() };
+    const read = () => reviewSaved(saved, files, "s", "a".repeat(64), (overlay, image, dirty) =>
+        ({ overlay, text: image.get("a.ts")?.content, dirty }));
+    test.eq(read().approved.digest, read().verification.overlay);
+    test.ok(exportSaved(saved, files, ["a.ts"]).includes("+approved"));
+    const working = approved.copy();
+    working.put("a.ts","pending",2);
+    saved.working = working.serialize();
+    test.eq(read().pending.patch[0].after, "pending");
+    test.eq(read().verification.text, "approved");
+    test.ok(read().verification.dirty);
+    rejects(() => exportSaved(saved, files, ["a.ts"]));
 });
