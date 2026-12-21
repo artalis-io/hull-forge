@@ -31,18 +31,32 @@ import { experiment } from "./experiment.ts";
 import { RunUsage } from "./usage.ts";
 import { serveEditor } from "./stdio.ts";
 import { gitPatch } from "../project/export.ts";
-import { options, usage } from "./options.ts";
+import { options, usage, version } from "./options.ts";
+
+type ScreenFactory = (model: string, host: string, selection: string, mono: boolean) => {
+    enter(): void
+    leave(): void
+    show(label: string, value: unknown): void
+    read(initial?: boolean): Promise<string | null>
+    live: LiveTurn
+};
 
 type Transport = (sql: Hull.DbConnection, id: string, host: string, key: string, model: string) => Open;
 
-export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: LiveTurn, transport: Transport) {
+export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen: ScreenFactory, transport: Transport) {
     const stop = new Stop();
     ctx.signal.onabort = () => stop.cancel();
     const started = Date.now();
     const output = (data: unknown) => ctx.stdout.write(JSON.stringify(data) + "\n");
     const display = (s: string) => { ctx.stderr.write(printable(s)); ctx.stderr.flush(); };
     let id = "";
+    let panel: ReturnType<ScreenFactory> | undefined;
+    function leave() {
+        panel?.leave();
+        panel = undefined;
+    }
     try {
+        if (ctx.args.length === 1 && ctx.args[0] === "--version") { ctx.stdout.write(version + "\n"); return 0; }
         if (ctx.args.includes("--help") && !ctx.args.includes("--stdio")) { ctx.stdout.write(usage + "\n"); return 0; }
         if (ctx.args[0] === "--sessions" || ctx.args[0] === "--history") {
             const [action, value] = ctx.args;
@@ -102,11 +116,23 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
             key = key.slice(7);
         }
         check(local || key, "missing_key");
+        if (!opt.stdio && !headless && !opt.probe && !opt.line && ctx.env.TERM !== "dumb") {
+            const view = screen(model, host, "Overlay  /  " + paths.length + " files  /  " + baseline.slice(0, 10), !!ctx.env.NO_COLOR);
+            view.enter();
+            panel = view;
+        }
         let prompt = opt.repairFrom && !resume
             ? claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content) : opt.prompt;
         if (!opt.stdio && !resume && !prompt && !opt.probe) {
-            display("Task> ");
-            prompt = ctx.stdin.read()?.trim() ?? "";
+            if (panel) {
+                prompt = await panel.read(true) ?? "";
+                if (!prompt) return 0;
+            } else {
+                display("Task> ");
+                prompt = ctx.stdin.read()?.trim() ?? "";
+            }
+        } else if (panel && prompt) {
+            panel.show("You", prompt);
         }
         check(!/^\/verify(?:\s|$)/.test(prompt.trim()), "verification_requires_idle_session");
         let task = opt.stdio || resume || opt.probe ? undefined : newTask(baseline, prompt);
@@ -160,13 +186,15 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         }) : headless
             ? await headlessSession(request)
             : await interactiveProject(launcher, model, input, writable, stop, {
-                ...session, selectedPaths: paths, live: opt.line ? undefined : live,
+                ...session, selectedPaths: paths, live: panel?.live,
                 usage: () => segments[segments.length - 1].meter.report(),
-                read() { display("forge> "); return ctx.stdin.read(); },
+                read() { if (panel) return panel.read(); display("forge> "); return ctx.stdin.read(); },
                 show(label, value) {
+                    if (panel) return panel.show(label, value);
                     display(label + "  " + (typeof value === "string" ? value : JSON.stringify(value)) + "\n");
                 }
             }, store, resume);
+        leave();
         if (!outcome) return stop.cancelled ? 130 : 0;
         const { rc: code, answer } = outcome;
         const proposal = code ? undefined : outcome.proposal;
@@ -180,11 +208,12 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         if (!opt.stdio) output(headless ? { ...receipt, answer, proposal } : receipt);
         return code;
     } catch (e) {
+        leave();
         const exit = stop.cancelled ? 130 : 1;
         const failure = { id, exit, error: e instanceof Fault ? e.message : "workspace_or_runtime_error" };
         if (ctx.args.includes("--stdio")) output({ v: 1, event: "fatal", session: id, error: failure.error, exit });
         else if (ctx.args.includes("--export")) display(JSON.stringify(failure) + "\n");
         else output(failure);
         return exit;
-    }
+    } finally { leave(); }
 }

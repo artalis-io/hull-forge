@@ -20,7 +20,7 @@ type Console = SessionOptions & {
     live?: LiveTurn
     usage?(): { input: number, output: number, unreported: number, requests: number }
     selectedPaths?: readonly string[]
-    read(): string | null
+    read(): string | null | Promise<string | null>
     show(label: string, value: unknown): void
 }
 
@@ -85,7 +85,7 @@ async function session(start: StartSession, model: string, input: Record<string,
         ui.show(resume ? "Resumed" : "Continued task", { id: store?.id, pendingTurns: api.changes.pendingTurns });
     await api.begin();
     while (!api.closed) {
-        const line = ui.read();
+        const line = await ui.read();
         if (line === null || stop.cancelled) break;
         let text = line.trim();
         if (!text) continue;

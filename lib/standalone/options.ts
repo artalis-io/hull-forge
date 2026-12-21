@@ -4,7 +4,11 @@ import { inspections } from "../project/input.ts";
 import type { Inspection } from "../project/input.ts";
 import { check } from "../protocol/types.ts";
 
+export const version = "Hull Forge 0.1.0";
+
 export const usage = [
+    version + "   --version   --help",
+    "Interactive: Enter starts a task, /help lists commands. --line uses plain text.",
     "forge --sessions [OFFSET] | --history ID  Browse this directory offline across baselines.",
     "forge --reconcile ID --include PATH [--accept-plan DIGEST --allow-write FILE TASK]",
     "forge --stdio --include PATH [--resume ID] [--allow-write FILE]  Editor protocol v1",

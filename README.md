@@ -2,13 +2,30 @@
 
 Hull Forge is a standalone coding agent written in Hull TypeScript. It reads selected files from an existing repository, works with a configured model, and proposes edits in a persistent overlay. You can steer a turn, inspect the diff, resume a session and export an approved Git patch. **Forge leaves the checkout and Git index untouched.**
 
-**Status · Standalone engineering pilot.** The native executable has been exercised on macOS ARM64. Qwen3 4B on llama.cpp demonstrated live streaming, tool calls and guided editing. In the [budget trial](docs/evidence/standalone-live-2026-12-20/envelopes.md), Forge independently proposed a correct two-file rename under three profiles. External checks verified those proposals. The historical repair remained unsolved. Linux qualification is open. Forge does not yet apply changes, run builds or tests, or repair failures autonomously.
+**v0.1.0 · Supervised engineering.** Native builds cover macOS ARM64, Linux ARM64 and Linux x86-64. In the [Forge and Keel trial](docs/evidence/supervised-2026-12-21/README.md), a two-file TypeScript refactor passed external checks and a guided build-script edit matched the historical fix. Two answers contained incorrect source references. Check citations and verify patches independently. Forge does not apply changes to the checkout or run a general build–test–repair loop.
+
+## Install
+
+Download the archive for your machine and `SHA256SUMS` from [the v0.1.0 release](https://github.com/artalis-io/hull-forge/releases/tag/v0.1.0). Run the following in the download directory. Choose `linux-arm64` or `linux-x86_64` on Linux and use `sha256sum -c -` if `shasum` is unavailable.
+
+```sh
+platform=macos-arm64
+package="forge-0.1.0-$platform"
+grep -F "  $package.tar.gz" SHA256SUMS | shasum -a 256 -c - &&
+  tar -xzf "$package.tar.gz" &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m 755 "$package/forge" "$HOME/.local/bin/forge"
+export PATH="$HOME/.local/bin:$PATH"
+forge --version
+```
+
+Begin with [a project](#try-a-project). You can inspect files and saved sessions offline. For reasoning, configure an OpenAI-compatible endpoint or [Herding Sparks](#connect-to-herding-sparks).
 
 The [S2 operator guide](docs/standalone-s2.md) covers atomic overlay edits, task plans, opt-in context planning, terminal review, offline symbol lookup and local external verification reports. Imported reports are advisory and require independent verification.
 
 See [standalone hardening](docs/standalone-hardening.md) for offline definitions, callers and impact queries, large project instructions, bounded read pages, terminal review, 16-turn session continuation and explicit external repair handoffs. The [matched S2 trial](docs/evidence/standalone-live-2026-12-20/s2-matched.md) found higher token use with planning and reuse. Both options remain off by default.
 
-## Standalone Forge
+## Build from source
 
 Build from a trusted checkout with [Hull 0.30.3](https://github.com/artalis-io/hull/tree/v0.30.3). For a release installation missing the terminal feature, run `hull feature install tui` once on the build machine.
 
@@ -47,7 +64,15 @@ forge --include lib/project/changes.ts --include lib/project/review.ts \
   "Explain how pending edits are approved and clarify the lifecycle in comments"
 ```
 
-`--allow-write` permits proposals for selected files. It grants no checkout write access. During generation, type to steer, use `/follow TEXT` to queue a follow-up, or press Ctrl-C to cancel.
+`--allow-write` permits proposals for selected files. It grants no checkout write access.
+
+### Terminal controls
+
+Omit the initial task to open the full-screen composer with the Forge banner. Enter a task to start. During generation, type to steer, use `/follow TEXT` to queue a follow-up, or press Ctrl-C to cancel. Once idle, use `/help` for commands.
+
+- Use Left/Right and Home/End to edit, Up/Down to recall input, and Escape to clear. Pasted lines become one draft. Enter submits it.
+- Scroll the transcript with Ctrl-B and Ctrl-F. The screen adapts to resizing. Diffs use both signs and colors.
+- Set `NO_COLOR=1` for monochrome or pass `--line` for plain prompts without live steering. A dumb terminal uses line mode. Use `--headless` or `--stdio` for automation.
 
 | At the prompt | Effect |
 |---|---|
@@ -104,7 +129,7 @@ The [qualification record](docs/standalone.md#qualification--macos-arm64) distin
 - [Roadmap](docs/roadmap.md) and [standalone architecture assessment](docs/standalone-harness-plan.md)
 - [Task state and workspace limits](docs/standalone.md#workspace-and-control) and [disclosure policy](docs/disclosure.md)
 - Optional [MCP supervision](docs/supervision.md), [budgeted delegation](docs/delegation.md) and [offline routing](docs/model-routing.md)
-- [Contributor instructions](AGENT.md) and [Claude Code instructions](CLAUDE.md)
+- [Contributor instructions](AGENTS.md) and [Claude Code instructions](CLAUDE.md)
 
 ## Contributing and licensing
 
