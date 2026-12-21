@@ -70,6 +70,18 @@ export class Snapshot {
         return copy;
     }
 
+    withFileFrom(source: Snapshot, path: string) {
+        const copy = this.copy();
+        const desired = source.get(path), current = copy.get(path);
+        if (desired) copy.put(path, desired.content, current?.revision ?? 0);
+        else if (current) {
+            copy.size -= bytes(current.content);
+            copy.files.delete(path);
+            copy.changed.delete(path);
+        }
+        return copy;
+    }
+
     restore(checkpoint: Snapshot) {
         const files = new Map<string, Entry>();
         for (const [path, entry] of checkpoint.files) {

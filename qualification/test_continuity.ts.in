@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { VerificationBackend } from "../lib/verification/backend.ts";
+import { archive } from "../lib/standalone/archive.ts";
+import { workspaceOrigin } from "../lib/standalone/workspace.ts";
+import { reconcile } from "../lib/project/reconcile.ts";
 import { serveEditor } from "../lib/standalone/stdio.ts";
 import { gitPatch } from "../lib/project/export.ts";
 import { runReceipt } from "../lib/standalone/runs.ts";
@@ -27,8 +30,8 @@ function launcher(provider: Scripted) {
     });
 }
 function store(id: string) { return new ProjectStore(db.default(), id, "offline.invalid", model); }
-function edit(path: string, before: string, after: string): Frame[] {
-    return [{ kind: "delta", calls: [{ index: 0, id: "edit1", name: "edit",
+function edit(path: string, before: string, after: string, id = "edit1"): Frame[] {
+    return [{ kind: "delta", calls: [{ index: 0, id, name: "edit",
         args: JSON.stringify({ path, revision: 1, oldText: before, newText: after }) }] },
         { kind: "finish", reason: "tool_calls" }, { kind: "done" }];
 }
@@ -369,4 +372,237 @@ test("substituted verifier owns checks across a session switch without execution
     test.eq(calls.join(","), "apply:" + initial.result().result.digest + ",status:backendSwitch,repair");
     test.eq(provider.requests.length, 1);
     test.eq(current.read().input.external?.request.operation, "fixture");
+});
+
+test("archive isolates directories and reconciliation invalidates evidence and approval", async () => {
+    const dir = "/repo_1", host = "offline.invalid", id = "archiveParent";
+    const dbh = db.default();
+    const parent = new ProjectStore(dbh, id, workspaceOrigin(dir, baseline, "compatible", host), model);
+    const files = [{ path: "a.ts", content: "old" }, { path: "b.ts", content: "other" }];
+    const task = updateTask(newTask(baseline, "fix"), "evidence", "old fact", "c".repeat(64));
+    const api = openSession({ start: launcher(new Scripted([edit("a.ts", "old", "new"), reply("done")])),
+        input: { files, prompt: "fix", task }, model, writable: ["a.ts"], options: { tasks: true },
+        store: parent, stop: new Stop() });
+    await api.begin();
+    api.changes.review();
+    api.changes.approve();
+    api.checks.verify({ kind: "request", recipe: "tests" });
+    const catalog = archive(dbh, dir);
+    test.eq(catalog.list(0).entries[0].id, id);
+    test.eq(archive(dbh, "/repo").list(0).entries.length, 0);
+    test.eq(catalog.history(id).approved.patch.length, 1);
+    function refusal(action: () => unknown, code: string) {
+        let reason = "";
+        try { action(); } catch (e) { if (e instanceof Error) reason = e.message; }
+        test.eq(reason, code);
+    }
+    refusal(() => archive(dbh, "/repo").history(id), "session_not_found");
+    refusal(() => catalog.source(id, "compatible", "different", model), "session_origin_mismatch");
+    const saved = catalog.source(id, "compatible", host, model);
+    const next = [files[0], { path: "b.ts", content: "local" }];
+    const plan = reconcile(saved, id, next, "b".repeat(64));
+    test.eq(plan.preview.changed.join(), "b.ts");
+    refusal(() => plan.accept("stale", ["a.ts"], {}, "go"), "stale_plan");
+    refusal(() => plan.accept(plan.preview.digest, [], {}, "go"), "fresh_write_grants_required");
+    const conflict = reconcile(saved, id, [{ path: "a.ts", content: "mine" }], "c".repeat(64));
+    test.eq(conflict.preview.conflicts.join(), "a.ts");
+    refusal(() => conflict.accept(conflict.preview.digest, ["a.ts"], {}, "go"), "reconciliation_conflict");
+    const seed = plan.accept(plan.preview.digest, ["a.ts"], {}, "go");
+    test.ok(!seed.input.external && !seed.input.task?.evidence.length && !seed.input.observations);
+    test.eq(seed.undo.length, 1);
+    test.eq(seed.working.files[1].content, "local");
+    const child = openSession({ start: launcher(new Scripted([reply("resumed")])), input: {}, writable: ["a.ts"],
+        stop: new Stop(), options: { seed, continuation: "go", tasks: true }, model });
+    await child.begin();
+    test.eq(child.changes.approve().status, "unreviewed");
+    test.eq(child.changes.review().patch[0].after, "new");
+    test.eq(parent.read().undo.length, 0);
+});
+
+test("editor streams only the requested turn and previews never authorize file approval", async () => {
+    const provider = new Scripted([edit("a.ts", "old", "new"), reply("ready"), reply("second")]);
+    let digest = "", seq = 0, index = 0, text = "";
+    const calls = ["streamTurn", "files", "preview", "approveFile", "review", "approveFile", "turn", "close"];
+    const results: string[] = [];
+    const result = await serveEditor({ start: launcher(provider), model, writable: ["a.ts"], stop: new Stop(),
+        input: { files: [{ path: "a.ts", content: "old" }] }, options: {}, store: store("streamFiles") }, {
+        baseline, patch() { throw Error("unexpected patch"); },
+        read() {
+            if (index >= calls.length) return null;
+            const method = calls[index++];
+            const params = method === "approveFile" ? { digest: digest || "not-reviewed", path: "a.ts" } :
+                method === "preview" ? { path: "a.ts" } :
+                method === "turn" || method === "streamTurn" ? { prompt: "go" } : {};
+            return JSON.stringify({ v: 1, method, id: index, params });
+        },
+        send(frame) {
+            const item = JSON.parse(JSON.stringify(frame));
+            if (item.event === "progress") {
+                if (item.id !== 1 || item.sequence !== ++seq) text += "bad-sequence";
+                if (item.progress.type === "text") text += item.progress.delta;
+            } else if (item.id) {
+                if (item.id === 5) digest = item.result.digest;
+                results.push(JSON.stringify(item));
+            }
+        }
+    });
+    test.eq(text, "ready");
+    test.eq(results.length, 8);
+    test.ok(results[1].includes("firstChangedLine") && !results[1].includes('"old"'));
+    test.ok(results[2].includes('"old"') && results[3].includes("review_required"));
+    test.ok(results[5].includes("approved"));
+    test.eq(result?.result.patch[0].after, "new");
+});
+
+test("terminal file decisions enforce full review and retain the other file", async () => {
+    const provider = new Scripted([edit("a", "x", "A"), reply("first"), edit("b", "y", "B", "edit2"), reply("second")]);
+    const commands = ["more", "/files", "/usage", "/diff a", "/approve a", "/diff", "/approve a", "/diff", "/reject b"];
+    const decisions: string[] = [];
+    const result = await interactiveProject(launcher(provider), model, {
+        prompt: "start", files: [{ path: "a", content: "x" }, { path: "b", content: "y" }],
+        task: newTask(baseline, "change")
+    }, ["a", "b"], new Stop(), {
+        tasks: true, read: () => commands.shift() ?? null,
+        show(label, value) { if (label === "File decision") decisions.push(JSON.parse(JSON.stringify(value)).status); }
+    }, store("terminalFiles"));
+    test.eq(decisions.join(), "unreviewed,approved,rejected");
+    test.eq(result.pending, 0);
+    test.eq(result.result.patch.length, 1);
+    test.eq(result.result.patch[0].after, "A");
+});
+
+test("partial header approval survives lost acknowledgement and rejected implementation stays out of the transfer", async () => {
+    const files = [{path:"x.h", content:"old declaration"}, {path:"x.c", content:"old implementation"}];
+    const task = updateTask(updateTask(updateTask(newTask(baseline, "change API"), "constraint", "preserve ABI", ""),
+        "obligation", "verify implementation and header together", ""), "decision", "keep C99", "");
+    const provider = new Scripted([edit("x.h","old","new"), reply("header"), edit("x.c","old","new","impl"),reply("impl")]);
+    const current = store("dropApproval");
+    const request = { start: launcher(provider), input:{ files, prompt:"begin", task }, model, writable:["x.h","x.c"],
+        options:{tasks:true}, store:current, stop:new Stop() };
+    const api = openSession(request);
+    await api.begin();
+    await api.turns.submit("continue");
+    const initial = api.changes.review();
+    test.eq(initial.patch.length, 2);
+    let id = 0, lost = false;
+    try {
+        await serveEditor({...request, resume:true}, {baseline, patch: () => "", read() {
+            if (++id === 1) return JSON.stringify({v:1,id,method:"review"});
+            if (id === 2) return JSON.stringify({v:1,id,method:"approveFile",params:{digest:initial.digest,path:"x.h"}});
+            return null;
+        },send(raw) {
+            if (JSON.parse(JSON.stringify(raw)).id === 2) throw Error("editor disconnected");
+        }});
+    } catch (e) { lost = e instanceof Error && e.message === "editor disconnected"; }
+    test.ok(lost);
+    const reopened = openSession({...request, store:store("dropApproval"), resume:true});
+    await reopened.begin();
+    test.eq(reopened.result().result.patch[0].path, "x.h");
+    test.eq(reopened.changes.decide("x.c","reject").status,"unreviewed");
+    test.eq(reopened.changes.review().patch[0].path,"x.c");
+    test.eq(reopened.changes.decide("x.c","reject").status,"rejected");
+    test.eq(reopened.result().taskOutcome,"unverified");
+    test.eq(reopened.checks.read().status,"none");
+    const saved = store("dropApproval").read();
+    const next = [files[0],{path:"x.c",content:"concurrent implementation"}];
+    const plan = reconcile(saved, current.id, next, "d".repeat(64));
+    test.eq(plan.preview.conflicts.length,0);
+    test.eq(plan.preview.proposed.patch.length,1);
+    test.eq(plan.preview.proposed.patch[0].path,"x.h");
+    const seed = plan.accept(plan.preview.digest, ["x.h"], {}, "continue");
+    test.eq(seed.working.files[1].content, "concurrent implementation");
+    test.eq(seed.input.task?.obligations[0],task.obligations[0]);
+    test.eq(seed.input.task?.constraints[0],task.constraints[0]);
+    test.eq(seed.input.task?.decisions[0],task.decisions[0]);
+    test.eq(seed.input.task?.objective,task.objective);
+    test.eq(provider.requests.length,4);
+});
+
+test("competing rejection wins over stale approval and invalidates earlier transfer plan", async () => {
+    const shared = store("decisionRace");
+    const files = [{path:"a.ts", content:"old"}];
+    const request = { start:launcher(new Scripted([edit("a.ts","old","new"),reply("proposal")])),
+        input:{files, prompt:"begin", task:newTask(baseline, "fix")}, model, writable:["a.ts"],
+        options:{tasks:true}, store:shared, stop:new Stop() };
+    const stale = openSession(request);
+    await stale.begin();
+    stale.changes.review();
+    const next = [...files, {path:"b.ts",content:"local"}];
+    const preview = reconcile(store(shared.id).read(),shared.id,next,"b".repeat(64)).preview;
+    const winner = openSession({...request,store:store(shared.id),resume:true});
+    await winner.begin();
+    winner.changes.review();
+    test.eq(winner.changes.decide("a.ts","reject").status,"rejected");
+    let reason = "";
+    try { stale.changes.decide("a.ts","approve"); } catch (e) { if (e instanceof Error) reason = e.message; }
+    test.eq(reason,"stale_writer");
+    test.ok(stale.closed);
+    const fresh = reconcile(store(shared.id).read(),shared.id,next,"b".repeat(64));
+    test.eq(fresh.preview.proposed.patch.length,0);
+    try { fresh.accept(preview.digest,["a.ts"],{},"go"); } catch (e) { if (e instanceof Error) reason = e.message; }
+    test.eq(reason,"stale_plan");
+});
+
+test("transferred context follows pending code and maps while guidance stays on the checkout", async () => {
+    const files = [{ path: "a.ts", content: "export function oldSymbol() {}" },
+        { path: "AGENTS.md", content: "trusted baseline" }];
+    const writable = files.map(f => f.path);
+    const parent = store("transferProjection");
+    const api = openSession({ start: launcher(new Scripted([
+        edit("a.ts", "oldSymbol", "newSymbol"), reply("code"),
+        edit("AGENTS.md", "trusted baseline", "pending policy", "policy"), reply("guide")
+    ])), input: { prompt: "change", files, task: newTask(baseline, "change") },
+        model, writable, stop: new Stop(), options: { tasks: true }, store: parent });
+    await api.begin();
+    await api.turns.submit("also update guidance");
+    const saved = parent.read();
+    const next = [...files, { path: "b.ts", content: "const concurrent = 42;" }];
+    const plan = reconcile(saved, parent.id, next, "d".repeat(64));
+    const seed = plan.accept(plan.preview.digest, writable, { auto: 2, mapTokens: 256 }, "inspect a.ts");
+    const provider = new Scripted([reply("answer")]);
+    const child = openSession({ start: launcher(provider), input: {}, writable, model, stop: new Stop(),
+        options: { tasks: true, seed, continuation: "inspect a.ts" } });
+    await child.begin();
+    const messages = provider.requests[0].messages.map(m => m.content);
+    const source = messages.find(m => m.startsWith('{"guidance":false,"path":"a.ts"'));
+    test.ok(source && JSON.parse(source).revision === 2 && source.includes("newSymbol"));
+    test.ok(messages.some(m => m.startsWith('{"symbolMap":') && m.includes("newSymbol")));
+    const all = messages.join("\n");
+    test.ok(all.includes("trusted baseline") && all.includes("concurrent"));
+    test.ok(!all.includes("oldSymbol") && !all.includes("pending policy"));
+    test.eq(child.changes.approve().status, "unreviewed");
+});
+
+test("reconciliation preserves its decision inputs across preview and caller mutations", async () => {
+    const parent = store("privateTransfer");
+    const files = [{ path: "a.ts", content: "base" }];
+    const task = updateTask(newTask(baseline, "change"), "obligation", "verify both", "");
+    const api = openSession({ start: launcher(new Scripted([edit("a.ts", "base", "proposal"), reply("ok")])),
+        input: { prompt: "begin", files, task }, writable: ["a.ts"], model, stop: new Stop(),
+        options: { tasks: true }, store: parent });
+    await api.begin();
+    const saved = parent.read();
+    const plan = reconcile(saved, parent.id, files, baseline);
+    const blocked = reconcile(saved, parent.id, [{ path: "a.ts", content: "local" }], "b".repeat(64));
+    const { digest } = plan.preview;
+    plan.preview.proposed.patch.length = 0;
+    plan.preview.task.obligations.length = 0;
+    blocked.preview.conflicts.length = 0;
+    saved.input.task!.obligations.length = 0;
+    saved.target = "other";
+    files[0].content = "replaced";
+    const accept = (paths: string[]) => plan.accept(digest, paths, {}, "go");
+    let refused = "";
+    try { accept([]); } catch (e) { if (e instanceof Error) refused = e.message; }
+    test.eq(refused, "fresh_write_grants_required");
+    try { blocked.accept(blocked.preview.digest, ["a.ts"], {}, "go"); }
+    catch (e) { if (e instanceof Error) refused = e.message; }
+    test.eq(refused, "reconciliation_conflict");
+    const seed = accept(["a.ts"]);
+    test.eq(seed.input.files[0].content, "base");
+    test.eq(seed.target, model);
+    test.eq(seed.undo.length, 1);
+    test.eq(seed.input.task?.obligations[0], "verify both");
+    seed.input.task!.obligations.length = 0;
+    test.eq(accept(["a.ts"]).input.task?.obligations[0], "verify both");
 });

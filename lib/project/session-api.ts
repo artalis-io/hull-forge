@@ -47,6 +47,8 @@ export interface ChangeReview {
     preview(): Diff["patch"]
     review(): { patch: Diff["patch"], digest?: string }
     approve(): { status: "empty" } | { status: "unreviewed" } | { status: "denied" } | { status: "approved", digest: string }
+    decide(path: string, action: "approve" | "reject"): { status: "unreviewed" | "missing" | "denied" }
+        | { status: "approved" | "rejected", remaining: number }
     rollback(mode: "undo" | "reject"): number | undefined
     approvedPatch(): Diff
 }

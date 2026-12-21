@@ -16,6 +16,8 @@ import { interactiveProject } from "../project/interactive.ts";
 import type { StartSession } from "../project/ports.ts";
 import type { LiveTurn } from "../project/interactive.ts";
 import { ProjectStore } from "../project/store.ts";
+import { archive } from "./archive.ts";
+import { reconcile } from "../project/reconcile.ts";
 import { continuation } from "../project/continuation.ts";
 import { inspect } from "../project/inspection.ts";
 import { projectContext } from "../project/context.ts";
@@ -42,6 +44,14 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
     let id = "";
     try {
         if (ctx.args.includes("--help") && !ctx.args.includes("--stdio")) { ctx.stdout.write(usage + "\n"); return 0; }
+        if (ctx.args[0] === "--sessions" || ctx.args[0] === "--history") {
+            const [action, value] = ctx.args;
+            check(ctx.args.length <= 2 && (action === "--sessions" ? value === undefined || /^\d+$/.test(value)
+                : value && !value.startsWith("-")), "invalid_arguments");
+            const saved = archive(sql, ctx.env.PWD);
+            output(action === "--sessions" ? saved.list(Number(value ?? 0)) : saved.history(value));
+            return 0;
+        }
         const opt = options(ctx.args, ctx.env.FORGE_MODEL ?? "");
         const { model, provider, writable, headless } = opt;
         const { files, baseline } = opt.probe ? { files: [], baseline: "" } : capture(opt.roots, writable);
@@ -64,7 +74,12 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         id = opt.resume || (resume ? directory.search().entries[0]?.id : crypto.randomToken(16));
         check(id, "no_matching_session");
         const store = directory.sibling(id);
-        const seed = opt.carry ? continuation(directory.sibling(opt.carry).read(), opt.carry, baseline) : undefined;
+        const context = { auto: 3, mapTokens: 256, scoped: !!opt.projectTokens,
+            tokens: opt.projectTokens ?? Math.min(2048, Math.floor(opt.window / 4)) };
+        const plan = opt.reconcile ? reconcile(archive(sql, ctx.env.PWD).source(opt.reconcile, provider, host, model),
+            opt.reconcile, files, baseline) : undefined;
+        if (plan && !opt.acceptPlan) { output(plan.preview); return 0; }
+        const seed = plan ? plan.accept(opt.acceptPlan, writable, context, opt.prompt) : opt.carry ? continuation(directory.sibling(opt.carry).read(), opt.carry, baseline) : undefined;
         if (opt.exportPatch || opt.review) {
             const saved = store.read();
             if (opt.review) {
@@ -125,10 +140,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
             });
             return start(input, grants, notify, prior, switched);
         };
-        const input = {
-            files, prompt, task, context: { auto: 3, mapTokens: 256, scoped: !!opt.projectTokens,
-                tokens: opt.projectTokens ?? Math.min(2048, Math.floor(opt.window / 4)) }
-        };
+        const input = { files, prompt, task, context };
         const session: SessionOptions = {
             tasks: true, seed, continuation: opt.repairFrom && resume
                 ? saved => claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content, saved)
@@ -142,7 +154,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         };
         const request = { start: launcher, model, input, writable, stop, options: session, store, resume };
         const outcome = opt.stdio ? await serveEditor(request, {
-            baseline, read: () => ctx.stdin.read(),
+            baseline, read: () => ctx.stdin.read(), usage: () => segments[segments.length - 1].meter.report(),
             send(frame) { output(frame); ctx.stdout.flush(); },
             patch: approved => gitPatch(files, approved.patch, approved.digest, paths)
         }) : headless
@@ -159,7 +171,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, live: L
         const { rc: code, answer } = outcome;
         const proposal = code ? undefined : outcome.proposal;
         const receipt = runReceipt(outcome, segments, {
-            id, runId, carriedFrom: seed && segments.length === 1 ? opt.carry : undefined,
+            id, runId, carriedFrom: seed && segments.length === 1 ? opt.carry || opt.reconcile : undefined,
             reuseReads: opt.reuse, planContext: opt.planner, repairFrom: opt.repairFrom || undefined,
             experiment: campaign && { ...campaign.limits, trace: campaign.trace, remaining: campaign.balance() },
             baseline, provider, host, model, elapsedMs: Date.now() - started

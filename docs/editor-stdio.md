@@ -33,6 +33,10 @@ The adapter checks a 65,536-byte request limit after reading each line. Send onl
 |---|---|---|
 | status, close | None | Return current status. Close ends the loop. EOF also ends it. |
 | turn | prompt | Start or continue inference. Inspect answer, taskOutcome, error, pending and suspended. |
+| streamTurn | prompt | Run a turn with ordered progress events before the final response. |
+| files, context | None | List pending spans or inspect the context summary. Neither marks edits reviewed. |
+| preview | path | Read one pending file change without granting approval. |
+| approveFile, rejectFile | digest, path | Decide one path from the latest full review. Review again for the remaining files. |
 | inspect | kind, value | Query the overlay using locate, definition, references, callers, dependencies, impact or instructions. |
 | task, update, unblock | None, or field and value for update | Read or change persistent operator notes using [task fields](standalone.md). |
 | review | None | Return the pending patch against the approved overlay and its digest when nonempty. |
@@ -44,6 +48,8 @@ The adapter checks a 65,536-byte request limit after reading each line. Send onl
 | verification | None | Read the request, reported outcome and handoff status. |
 | repair | operation | Explicitly release the matching failure diagnostic to the provider for one repair turn. |
 
-Only status, turn and close are available before starting a session. Display the entire review to the operator. Send approve only after explicit approval of that exact digest in this process. A further turn, rollback or reconnect requires another review. Export never writes the checkout. A reported pass is untrusted.
+For `streamTurn`, read all frames with the request ID until the final result or error. Progress frames have `event` set to `progress`, a sequence starting at 1 and a nested `progress` object containing text deltas, operation phases or state. Treat deltas as provisional. Non-text events and started status responses include cumulative request and token usage when available. Ordinary `turn` retains one response per request.
 
-The loop is sequential. It cannot consume steering or cancellation frames during inference. Use SIGINT to request cancellation and wait for process exit. A failed or suspended turn can end the loop after its result. A fatal error ends it with an event carrying an error code and exit status. Check the process exit even after close because final run accounting can fail. Resume from the last saved boundary. See [standalone limits](standalone.md) and [checkpoint compatibility](standalone-architecture.md#checkpoint-compatibility).
+Only status, turn, streamTurn and close are available before starting a session. Display the entire review to the operator. Send approve only after explicit approval of that exact digest in this process. A further turn, rollback or reconnect requires another review. Export never writes the checkout. A reported pass is untrusted.
+
+The loop is sequential. It cannot consume steering or cancellation frames during inference. Use SIGINT to request cancellation and wait for process exit. Background signal delivery can be unreliable. A failed or suspended turn can end the loop after its result. A fatal error ends it with an event carrying an error code and exit status. Check the process exit even after close because final run accounting can fail. Resume from the last saved boundary. See [standalone limits](standalone.md) and [checkpoint compatibility](standalone-architecture.md#checkpoint-compatibility).

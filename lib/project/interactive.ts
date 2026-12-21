@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { checkCommand } from "../verification/commands.ts";
+import { pendingFiles, contextSummary } from "./presentation.ts";
 import { Browser } from "./browsing.ts";
 import type { Progress } from "./events.ts";
 import type { State } from "../protocol/types.ts";
@@ -74,8 +75,8 @@ async function session(start: StartSession, model: string, input: Record<string,
     }
 
     const browser = new Browser();
-    const commands = "/tools /skills /prompts /diff /approve /reject /undo /session /compact /quit" +
-        (ui.tasks ? " /status /context /diff PATH /next /prev /pick N /verify repair OP /" + inspections.join(" /") : "") +
+    const commands = "/tools /skills /prompts /diff /approve [PATH] /reject [PATH] /undo /session /compact /quit" +
+        (ui.tasks ? " /status /files /usage /context /diff PATH /next /prev /pick N /verify repair OP /" + inspections.join(" /") : "") +
         (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
     ui.show("Project", { id: store?.id, model, mapped: context.mapped, automatic: context.automatic, omitted: context.omitted, writable });
     ui.show("Commands", commands);
@@ -112,10 +113,18 @@ async function session(start: StartSession, model: string, input: Record<string,
                 continue;
             }
         }
+        if (/^\/(approve|reject)\s/.test(text)) {
+            const action = text.startsWith("/approve") ? "approve" : "reject";
+            const path = text.slice(action.length + 1).trim();
+            try { ui.show("File decision", { path, ...api.changes.decide(path, action) }); }
+            catch (e) {
+                if (api.closed || !(e instanceof Fault)) throw e;
+                ui.show("File decision refused", e.message);
+            }
+            continue;
+        }
         if (ui.tasks && text === "/context") {
-            const c = api.workspace.context;
-            ui.show("Project context", { guidance: c.guidance, automatic: c.automatic, omitted: c.omitted, mapped: c.mapped,
-                estimatedTokens: c.estimatedTokens, plan: api.workspace.contextPlan?.() ?? "disabled" });
+            ui.show("Project context", contextSummary(api.workspace));
             continue;
         }
         const command = text.split(/\s/, 1)[0];
@@ -125,20 +134,26 @@ async function session(start: StartSession, model: string, input: Record<string,
             catch (e) { ui.show("Inspection refused", e instanceof Fault ? e.message : "invalid_query"); }
             continue;
         }
+        if (ui.tasks && text === "/usage") {
+            ui.show("Provider usage", { ...ui.usage?.(), estimatedProjectTokens: api.workspace.context.estimatedTokens,
+                turnsLeft: api.turns.turnsLeft });
+            continue;
+        }
+        if (ui.tasks && text === "/files") {
+            ui.show("Pending files", pendingFiles(api.changes));
+            continue;
+        }
         if (ui.tasks && text === "/status") {
             const task = api.tasks.read();
-            const pending = api.changes.preview();
+            const pending = pendingFiles(api.changes);
             const approved = api.result().result;
             ui.show("Session", { id: store?.id, model, turnsLeft: api.turns.turnsLeft, suspended: api.turns.suspended,
                 objective: task.objective, segmentUsage: ui.usage?.(),
                 blocker: task.blocker, next: task.steps?.find(step => !step.done)?.text,
                 obligations: task.obligations.length, approvedFiles: approved.patch.length,
                 external: api.checks.read().status });
-            for (const { path, before, after } of pending) {
-                const delta = changedLines(before ?? "", after);
-                ui.show("Pending span", { path, first: delta.firstChangedLine,
-                    beforeLines: delta.removed.length, afterLines: delta.added.length });
-            }
+            for (const file of pending) ui.show("Pending span", { path: file.path, first: file.firstChangedLine,
+                beforeLines: file.removedLines, afterLines: file.addedLines });
             if (pending.length) ui.show("Review all files", "/diff then /approve");
             continue;
         }

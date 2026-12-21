@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { reviewSaved, exportSaved } from "../lib/project/saved.ts";
 import { checkSelection } from "../lib/standalone/verifier.ts";
+import { Changes } from "../lib/project/changes.ts";
 import { Browser } from "../lib/project/browsing.ts";
 import { codingTools } from "../lib/project/tools.ts";
 import { Snapshot } from "../lib/project/snapshot.ts";
@@ -32,12 +33,18 @@ test("edit_batch checks every grant and revision before publishing either file",
     test.eq((await run([a,{ ...b, revision: 2 }])).content, "stale_revision");
     test.eq((await run([a,{ ...b, oldText: "y" }])).content, "ambiguous_match");
     test.eq((await run([a,{ ...b, newText: "x".repeat(32768) }])).content, "snapshot_limit");
+    test.eq((await run([b, a, { ...a, oldText: "x\r\n" }])).content, "overlapping_edits");
+    test.eq((await run([a, { ...a, oldText: "yy", revision: 2 }])).content, "stale_revision");
     test.eq(JSON.stringify(s.serialize()), before);
     test.ok(!(await run([a,b])).error);
     for (const path of s.paths()) {
         test.eq(s.get(path)?.revision, 2);
         test.eq(s.get(path)?.content, "z\r\nyy");
     }
+    const first = { ...a, revision: 2, oldText: "z", newText: "yy" };
+    test.ok(!(await run([{ ...first, oldText: "yy", newText: "z" }, first])).error);
+    test.eq(s.get("a")?.content, "yy\r\nz");
+    test.eq(s.get("a")?.revision, 3);
     rejects(() => options(["--batch-edits"], "fixture"));
     test.ok(options(["--batch-edits","--allow-write","a"], "fixture").batches);
 });
@@ -135,4 +142,28 @@ test("saved review, export and verification agree on the approved revision and p
     test.eq(read().verification.text, "approved");
     test.ok(read().verification.dirty);
     rejects(() => exportSaved(saved, files, ["a.ts"]));
+});
+
+test("selective decisions invalidate review and undo preserves accepted files", () => {
+    const base = new Snapshot([{ path: "a", content: "a" }, { path: "b", content: "b" }]);
+    const work = base.copy(), changes = new Changes(base, work);
+    const before = changes.begin();
+    work.put("a", "A", 1);
+    work.put("b", "B", 1);
+    work.put("c", "C", 0);
+    changes.complete(before);
+    test.eq(changes.decide("a", "approve", ["a"]).status, "unreviewed");
+    changes.inspect();
+    test.eq(changes.decide("a", "approve", []).status, "denied");
+    test.eq(changes.decide("a", "approve", ["a"]).status, "approved");
+    test.eq(changes.decide("b", "approve", ["b"]).status, "unreviewed");
+    changes.inspect();
+    test.eq(changes.decide("c", "reject", []).status, "rejected");
+    test.ok(!work.get("c"));
+    test.eq(changes.preview().patch[0].path, "b");
+    changes.rollback("undo");
+    test.eq(work.get("a")?.content, "A");
+    test.eq(work.get("b")?.content, "b");
+    test.eq(changes.result().patch.length, 1);
+    test.eq(changes.pendingTurns, 0);
 });

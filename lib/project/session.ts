@@ -239,6 +239,13 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
                 if (diff.status === "approved") save();
                 return diff;
             },
+            decide(path, action) {
+                idle();
+                const decision = changes.decide(path, action, writable);
+                if (decision.status === "rejected") notice = "An operator rejected a file. Reread the overlay before editing.\n";
+                if (decision.status === "approved" || decision.status === "rejected") save();
+                return decision;
+            },
             rollback(mode: "undo" | "reject") {
                 idle();
                 const count = changes.rollback(mode);

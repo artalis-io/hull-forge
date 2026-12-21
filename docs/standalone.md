@@ -25,13 +25,41 @@ Use a lowercase DNS hostname without port or scheme for HTTPS on port 443. Suppl
 
 All inference bodies pass the existing authorization, reservation and attempt sequence. The loopback policy is limited to operator sessions and binds the exact port, route, model and serialized payload. Physical server identity, fine-grained provenance and general confidentiality remain unqualified. The enterprise broker is outside this execution path.
 
+## When the checkout changes
+
+Ordinary resume still checks the exact baseline. To find earlier work, run these offline commands in the original project directory. They read private state without scanning the current checkout or needing provider credentials.
+
+```sh
+forge --sessions
+forge --history SESSION_ID
+```
+
+The list returns up to 50 entries. Use `--sessions 50` for the next page. History includes saved user and assistant messages, task notes, selected paths and patch bodies. Compaction may limit the available messages. Treat the output as confidential.
+
+Configure the original provider, host and model. Select the new files explicitly. Previewing a transfer does not contact the endpoint.
+
+```sh
+forge --reconcile SESSION_ID --include src --include tests
+```
+
+Inspect the changed paths, integrated edits, conflicts, remaining proposal and carried task state. A file matching the original or previously approved intermediate version can receive the remaining edit. A file already matching the proposal needs no edit. Diverging content or a missing edited file blocks the whole transfer. Resolve conflicts outside Forge and preview again. This comparison operates on whole files.
+
+To start inference on a fresh session, supply the top-level preview digest, repeat the selection and grant each transferred path. Include any other paths the new turn may edit.
+
+```sh
+forge --reconcile SESSION_ID --include src --include tests \
+  --accept-plan DIGEST --allow-write src/total.ts "Recheck the proposed fix"
+```
+
+Accepting the plan authorizes the new turn. Transferred changes remain pending review. Forge retains objectives, constraints, decisions, obligations and the deployment pin. It reopens plan steps and drops old evidence, cached reads, chat history and verification reports. The source session and checkout stay unchanged. A changed plan requires another preview.
+
 ## Workspace and control
 
 - `--include` selects individual UTF-8 files or directories. Supplying paths authorizes disclosure of their selected contents, task notes, tool results and history to the configured endpoint. Preview the paths first. Directory discovery uses a [source suffix list](../lib/standalone/workspace.ts), skips hidden paths, symlinks and common build directories, and does **not** implement Git ignore rules. Include AGENTS.md explicitly when selecting subdirectories. Without selections interactive mode asks for confirmation. Headless mode requires explicit selection.
 - The root filesystem grant is broader than the application selection. Use a trusted, stable checkout. The baseline digest covers selected paths and text, including uncommitted changes. It is not a Git commit or an atomic snapshot. Limits are 256 files, 32 KiB per ordinary file, 64 KiB per recognized instruction file and 256 KiB combined. See [large instructions and bounded reads](standalone-hardening.md). Narrow the selection when needed.
 - Repeating `--allow-write FILE` permits proposed edits to selected files only. During generation type to steer, use `/follow TEXT` to queue a follow-up or Ctrl-C to cancel. Use `--line` for line input without active steering.
 - `/task` shows the objective, constraints, decisions, evidence and open obligations. Add notes with `/constraint`, `/decision`, `/evidence` or `/obligation` followed by text. Change the goal with `/objective TEXT`. Resolve an obligation with `/resolve N` using one-based order. Only operator commands update these fields. They survive `/compact`, forks and resume. Each engineering request includes the current task projection. It drops stale evidence when the overlay digest changes and limits evidence to the configured context budget. Mandatory facts can exhaust a small context.
-- Inspect `/diff` before `/approve`. Use `/undo` or `/reject` for pending changes. Approval records an overlay revision. No file is applied. Quit with `/quit`.
+- Use `/files` to list pending spans and `/usage` for provider totals and the estimated project allocation. Inspect `/diff` before `/approve`. Use `/approve PATH` or `/reject PATH` after a full review to decide one file. Each decision clears the review receipt and groups remaining edits into one undo step. Review again before the next decision. Use `/undo` or `/reject` for pending changes. Approval records an overlay revision. No file is applied. Quit with `/quit`.
 - Repeat the same selection, endpoint and model for `--resume ID` or `--continue` (most recently updated matching session). Repeat write grants to edit or approve. The directory hint comes from PWD. It is not authenticated. A changed baseline prevents matching. Use `--review` to inspect JSON locally and `--export` to print the approved patch when nothing remains pending. Save the patch outside the selection and run `git apply --check` independently.
 
 ```sh

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { check, Fault, record } from "../protocol/types.ts";
 import { promptCharacters } from "../protocol/limits.ts";
+import { pendingFiles, contextSummary } from "../project/presentation.ts";
 import { inspections } from "../project/input.ts";
 import { openSession } from "../project/session.ts";
 import type { Session, SessionRequest, SessionResult } from "../project/session.ts";
@@ -11,6 +12,7 @@ type Client = {
     baseline: string
     read(): string | null
     send(frame: unknown): void
+    usage?(): { requests: number, input: number, output: number, unreported: number }
     patch(approved: SessionResult["result"]): string
 };
 
@@ -26,15 +28,28 @@ export async function serveEditor(request: SessionRequest, client: Client) {
     let last = 0;
     const { baseline, send } = client;
     const options = { ...request.options, continuation: undefined, tasks: true };
+    let streaming: number | undefined;
+    function open(input: SessionRequest["input"]) {
+        return openSession({ ...request, options, input }, {
+            drive: run => {
+                const id = streaming;
+                let sequence = 0;
+                return run(progress => {
+                    if (id !== undefined) send({ v: 1, id, event: "progress", sequence: ++sequence, progress,
+                        usage: progress.type === "text" ? undefined : client.usage?.() });
+                });
+            }
+        });
+    }
     if (request.resume) {
-        api = openSession({ ...request, options });
+        api = open(request.input);
         await api.begin();
     }
     function status() {
         if (!api) return { started: false };
         const { taskOutcome, pending, suspended, error, result, progress } = api.result();
         return { started: true, taskOutcome, pending, suspended, error, progress,
-            turnsLeft: api.turns.turnsLeft, approvedDigest: result.digest };
+            usage: client.usage?.(), turnsLeft: api.turns.turnsLeft, approvedDigest: result.digest };
     }
     send({ v: 1, event: "ready", session: request.store?.id, baseline, model: request.model,
         writable: request.writable, ...status() });
@@ -46,6 +61,7 @@ export async function serveEditor(request: SessionRequest, client: Client) {
         let close = false;
         let result: unknown;
         try {
+            streaming = undefined;
             const frame = parse(line);
             check(record(frame) && frame.v === 1 && typeof frame.id === "number"
                 && Number.isSafeInteger(frame.id) && frame.id > 0, "invalid_frame");
@@ -60,16 +76,17 @@ export async function serveEditor(request: SessionRequest, client: Client) {
                     names.every(k => typeof params[k] === "string" && params[k].trim()), "invalid_params");
                 return names.map(k => params[k] as string);
             }
-            if (method === "turn") {
+            if (method === "turn" || method === "streamTurn") {
                 const [prompt] = fields("prompt");
                 check(prompt.length <= promptCharacters, "prompt_too_long");
                 check(!/^\/verify(?:\s|$)/.test(prompt.trim()), "verification_requires_idle_session");
                 reviewed = undefined;
+                streaming = method === "streamTurn" ? id : undefined;
                 const expanded = api ? api.workspace.expand(prompt) : prompt;
                 fatal = true;
                 if (!api) {
                     const input = { ...request.input, prompt, task: newTask(baseline, prompt) };
-                    api = openSession({ ...request, options, input });
+                    api = open(input);
                     await api.begin();
                 } else await api.turns.submit(expanded);
                 result = { ...status(), answer: api.result().answer };
@@ -80,6 +97,15 @@ export async function serveEditor(request: SessionRequest, client: Client) {
             } else {
                 check(api, "turn_required");
                 switch (method) {
+                case "files": fields(); result = pendingFiles(api.changes); break;
+                case "context": fields(); result = contextSummary(api.workspace); break;
+                case "preview": {
+                    const [path] = fields("path");
+                    const file = api.changes.preview().find(f => f.path === path);
+                    check(file, "no_pending_edit");
+                    result = file;
+                    break;
+                }
                 case "inspect": {
                     const [kind, value] = fields("kind", "value");
                     const query = inspections.find(name => name === kind);
@@ -92,6 +118,14 @@ export async function serveEditor(request: SessionRequest, client: Client) {
                     const diff = api.changes.review();
                     reviewed = diff.digest;
                     result = diff;
+                    break;
+                }
+                case "approveFile":
+                case "rejectFile": {
+                    const [digest, path] = fields("digest", "path");
+                    check(reviewed === digest, "review_required");
+                    reviewed = undefined;
+                    result = api.changes.decide(path, method === "approveFile" ? "approve" : "reject");
                     break;
                 }
                 case "approve": {

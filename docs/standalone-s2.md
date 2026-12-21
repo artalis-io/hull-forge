@@ -12,7 +12,7 @@ forge --batch-edits --include src/a.ts --include src/b.ts \
   "Use edit_batch to replace the unique oldName in each file with newName."
 ```
 
-The optional model tool takes an object with an edits array of 1–16 distinct existing files. The serialized arguments for a provider tool call must also fit within 4,096 characters. Each item has path, revision, oldText and newText. Use the revision returned by read. Every oldText must occur exactly once. A missing grant, repeated path, stale revision, ambiguous match, ineffective edit or size failure rejects the entire operation. Existing single-file tools remain available. Providers must support nested tool schemas to use this option.
+The optional model tool takes an object with an edits array of 1–16 exact replacements in existing files. The serialized arguments for a provider tool call must also fit within 4,096 characters. Each item has path, revision, oldText and newText. Use the revision returned by read. Every oldText must occur exactly once in the original revision. Replacements on the same path must share that revision and cover disjoint spans. They publish one new revision per changed file. A missing grant, overlapping span, stale revision, ambiguous match, ineffective edit or size failure rejects the entire operation. Existing single-file tools remain available. Providers must support nested tool schemas to use this option.
 
 Atomicity covers one in-memory operation. Other calls in the same turn are separate. Use /diff to inspect pending edits, /undo for the last editing turn and /approve to save approval. No checkout files change. Use --export for a reviewed Git patch.
 
