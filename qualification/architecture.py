@@ -107,11 +107,11 @@ restrict("project/navigation.ts", *pure, "project/checkpoints.ts", "project/meta
 restrict("project/events.ts", *pure)
 # The console translates commands. Only the shared session owns mutations.
 for dep in edges["standalone/stdio.ts"]:
-    if dep not in {"project/session.ts", "project/input.ts", "project/task.ts", "project/snapshot.ts",
+    if dep not in {"project/session.ts", "project/presentation.ts", "project/input.ts", "project/task.ts", "project/snapshot.ts",
                    "protocol/types.ts", "protocol/limits.ts"}:
         raise SystemExit(f"Editor adapter reaches outside session API: {dep}")
 for dep in edges["project/interactive.ts"]:
-    if dep not in {"project/session.ts", "project/ports.ts", "project/events.ts", "project/lines.ts",
+    if dep not in {"project/session.ts", "project/presentation.ts", "project/ports.ts", "project/events.ts", "project/lines.ts",
                    "project/browsing.ts", "project/navigation.ts", "project/input.ts",
                    "protocol/cancel.ts", "protocol/types.ts", "verification/commands.ts"}:
         raise SystemExit(f"Terminal command adapter reaches outside session API: {dep}")

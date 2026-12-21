@@ -49,6 +49,21 @@ export class Changes {
         return { patch: diff.patch, digest: this.reviewed };
     }
 
+    decide(path: string, action: "approve" | "reject", writable: readonly string[]) {
+        const diff = this.preview();
+        if (!this.reviewed || this.reviewed !== diff.digest) return { status: "unreviewed" as const };
+        if (!diff.patch.some(item => item.path === path)) return { status: "missing" as const };
+        if (action === "approve") {
+            if (!writable.includes(path)) return { status: "denied" as const };
+            this.approved = this.approved.withFileFrom(this.working, path);
+        } else this.working.restore(this.working.withFileFrom(this.approved, path));
+        this.reviewed = undefined;
+        // An older turn snapshot could reverse a file decision. Undo only the remaining proposal.
+        const remaining = this.preview().patch.length;
+        this.history = remaining ? [this.approved.copy()] : [];
+        return { status: action === "approve" ? "approved" as const : "rejected" as const, remaining };
+    }
+
     approve(writable: readonly string[]) {
         const diff = review(this.approved, this.working);
         if (!diff.patch.length) return { status: "empty" as const };

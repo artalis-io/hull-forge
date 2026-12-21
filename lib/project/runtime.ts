@@ -52,7 +52,9 @@ function validatedTask(input: Record<string, unknown>) {
 function projectSession(model: string, input: Record<string, unknown>,
     writable: string[], options: RuntimeOptions, notify?: (event: SessionEvent) => void, prior?: Checkpoint) {
     check(/^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(model) && !("calls" in input), "invalid_project_turn");
-    const carried = prior?.input.carriedFrom ? Snapshot.load(prior.approved) : undefined;
+    // A transfer starts with no edit transcript. Source and maps must describe the
+    // working overlay, while prepare still discovers instructions in the checkout.
+    const carried = prior?.input.carriedFrom ? Snapshot.load(prior.working) : undefined;
     const prepared = prepare(input, writable, options.tools, options.planner, carried);
     if (prior) prepared.snapshot = Snapshot.load(prior.working);
     const { snapshot, context } = prepared;

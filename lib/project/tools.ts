@@ -88,6 +88,26 @@ function query(snapshot: Snapshot, p: Plan) {
     return output({ items, truncated: false });
 }
 
+function replaceExact(file: { content: string, revision: number }, edits: Plan[]) {
+    const spans = edits.map(e => {
+        check(file.revision === e.revision, "stale_revision");
+        const at = file.content.indexOf(e.oldText!);
+        check(at >= 0, "no_match");
+        check(file.content.lastIndexOf(e.oldText!) === at, "ambiguous_match");
+        check(e.oldText !== e.newText, "unchanged");
+        return { at, end: at + e.oldText!.length, text: e.newText! };
+    }).sort((a, b) => a.at - b.at);
+    let cursor = 0, text = "";
+    for (const span of spans) {
+        check(cursor <= span.at, "overlapping_edits");
+        text += file.content.slice(cursor, span.at) + span.text;
+        cursor = span.end;
+    }
+    const content = text + file.content.slice(cursor);
+    check(content !== file.content, "unchanged");
+    return content;
+}
+
 function mutate(snapshot: Snapshot, p: Plan) {
     const file = snapshot.get(p.path);
     const previous = file?.content ?? "";
@@ -95,10 +115,7 @@ function mutate(snapshot: Snapshot, p: Plan) {
     let content = p.content!;
     if (p.kind === "edit") {
         check(file, "missing_file");
-        const at = previous.indexOf(p.oldText!);
-        check(at >= 0, "no_match");
-        check(previous.lastIndexOf(p.oldText!) === at, "ambiguous_match");
-        content = previous.slice(0, at) + p.newText! + previous.slice(at + p.oldText!.length);
+        content = replaceExact(file, [p]);
     }
     check(!file || previous !== content, "unchanged");
     const { removed, added, ...range } = changedLines(previous, content);
@@ -111,8 +128,13 @@ function mutate(snapshot: Snapshot, p: Plan) {
 
 function batch(snapshot: Snapshot, edits: Plan[]) {
     const staged = snapshot.copy();
-    for (const edit of edits) mutate(staged, edit);
-    const result = output({ updated: edits.map(({ path }) => ({ path, revision: staged.get(path)!.revision })) });
+    const paths = [...new Set(edits.map(e => e.path))];
+    for (const path of paths) {
+        const file = snapshot.get(path);
+        check(file, "missing_file");
+        staged.put(path, replaceExact(file, edits.filter(e => e.path === path)), file.revision);
+    }
+    const result = output({ updated: paths.map(path => ({ path, revision: staged.get(path)!.revision })) });
     // One synchronous publication after every match, size check and result encoding succeeds.
     snapshot.restore(staged);
     return result;

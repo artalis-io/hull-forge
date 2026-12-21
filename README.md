@@ -54,8 +54,11 @@ forge --include lib/project/changes.ts --include lib/project/review.ts \
 | `/task`, `/constraint TEXT`, `/decision TEXT` | Inspect the goal and record durable requirements |
 | `/evidence TEXT`, `/obligation TEXT`, `/resolve N` | Track revision-specific evidence and open checks |
 | `/compact`, `/sessions`, `/fork ID` | Condense history, find saved sessions or branch a proposal |
-| `/diff`, then `/approve` | Review pending changes and save approval |
+| `/files`, `/usage` | Inspect pending file ranges and provider token accounting |
+| `/diff`, then `/approve` or `/approve PATH` | Review pending changes and approve all or one file |
 | `/undo`, `/reject`, `/quit` | Undo a pending turn, discard pending edits or exit |
+
+Use `forge --sessions` and `forge --history SESSION_ID` to browse saved work offline. If selected files changed, [preview reconciliation](docs/standalone.md#when-the-checkout-changes) before starting a new session.
 
 Repeat the same selection, endpoint and model to resume or export. Use the session ID shown by Forge. Changed selected content invalidates the baseline. Regrant editable paths when continuing work.
 

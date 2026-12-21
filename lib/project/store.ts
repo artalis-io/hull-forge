@@ -26,6 +26,37 @@ function initialize(sql: Hull.DbConnection) {
     });
 }
 
+// Browse origin metadata without granting a cross-origin checkpoint reader.
+export function projectCatalog(sql: Hull.DbConnection, hostPrefix: string) {
+    initialize(sql);
+    check(hostPrefix.length, "missing_origin_prefix");
+    // Match the escaped prefix of the first element in the persisted [host, model] pair.
+    const prefix = "[" + JSON.stringify(hostPrefix).slice(0, -1);
+    function unpack(origin: string) {
+        const [host, model] = JSON.parse(origin);
+        check(typeof host === "string" && host.startsWith(hostPrefix) && typeof model === "string",
+            "session_origin_mismatch");
+        return { host, model };
+    }
+    return {
+        lookup(id: string) {
+            validId(id);
+            const row = sql.query<{origin: string}>("SELECT origin FROM forge_project_v1 WHERE id=?", [id])[0];
+            check(row && row.origin.startsWith(prefix), "session_not_found");
+            return unpack(row.origin);
+        },
+        page(offset: number) {
+            check(Number.isSafeInteger(offset) && offset >= 0, "invalid_offset");
+            const rows = sql.query<{id:string, origin:string, turn:number|null, pending:number|null, updated:number|null}>(
+                `SELECT p.id,p.origin,b.turn,b.pending,b.updated FROM forge_project_v1 p
+                 LEFT JOIN forge_branches_v1 b ON p.id=b.id AND p.origin=b.origin
+                 WHERE instr(p.origin,?)=1 ORDER BY b.updated DESC,p.id LIMIT 51 OFFSET ?`, [prefix, offset]);
+            return { entries: rows.slice(0, 50).map(({ origin, ...row }) => ({ ...row, ...unpack(origin) })),
+                more: rows.length > 50 };
+        }
+    };
+}
+
 // Maintain search metadata separately from the checkpoint. A legacy database has
 // only its latest workspace. Older conversation events cannot reconstruct files.
 export class ProjectStore implements SessionStore {
