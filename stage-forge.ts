@@ -28,6 +28,10 @@ app.main(ctx => {
         throw Error("Set HULL_STATE_DIR to a fresh temporary directory");
     const controls = ctx.args.includes("--host-controls");
     const host = controls || ctx.args.includes("--host-check");
+    // Display-only native build target. Unlabelled stages omit the architecture.
+    const target = ctx.args.find(arg => arg.startsWith("--arch="))?.slice(7);
+    const arch = target === "aarch64" ? "arm64" : target;
+    if (target !== undefined && arch !== "arm64" && arch !== "x86_64") throw Error("Unknown build architecture");
     const allowed = new Set(["app", "db", "fs", "crypto", "encoding", "time"]);
     const seen = new Set<string>();
     function stage(input: string, output: string) {
@@ -51,7 +55,10 @@ app.main(ctx => {
             const dependency = resolve(output, spec);
             stage(dependency, dependency);
         }
-        fs.write("@state/src/" + output, source, { private: true });
+        const content = arch && output === "lib/standalone/options.ts"
+            ? source.replace('export const architecture = "";', 'export const architecture = "' + arch + '";')
+            : source;
+        fs.write("@state/src/" + output, content, { private: true });
     }
     if (host) {
         if (ctx.args.length !== 1) throw Error("host profile must be selected alone");

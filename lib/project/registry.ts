@@ -86,8 +86,14 @@ function pagedRead(cap: number): Tool<Plan> {
     } };
 }
 
-export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>, batches = false, readLines?: number) {
+export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>, batches = false, readLines?: number, indexed = false) {
     const active = registry.filter(t => canWrite || !["edit", "write"].includes(t.schema.name));
+    if (indexed) active.forEach(({ schema }, i) => {
+        if (["ls", "find", "grep"].includes(schema.name)) {
+            active[i] = tool(schema.name, schema.description + " Continue at one-based next_offset using offset.",
+                schema.name === "ls" ? ["path"] : ["path", "pattern"], ["limit", "offset"]);
+        }
+    });
     if (readLines !== undefined) active[active.findIndex(t => t.schema.name === "read")] = pagedRead(readLines);
     if (canWrite && batches) active.push(batch);
     if (reviewPaths.size) {

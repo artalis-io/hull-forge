@@ -12,15 +12,17 @@ import type { Notice, SessionOptions } from "./session.ts";
 import { changedLines } from "./lines.ts";
 import { navigate } from "./navigation.ts";
 import { inspections, toolNames } from "./input.ts";
+import type { CompletionSource } from "./presentation.ts";
 
 export type LiveTurn = (run: (observe: (event: Progress) => void) => Promise<State>,
     enqueue: (kind: "steering" | "follow", text: string) => void, stop: Stop, usage?: Console["usage"]) => Promise<State>;
 
 type Console = SessionOptions & {
+    suggestions?(source: CompletionSource): void
     live?: LiveTurn
     usage?(): { input: number, output: number, unreported: number, requests: number }
     selectedPaths?: readonly string[]
-    read(): string | null
+    read(): string | null | Promise<string | null>
     show(label: string, value: unknown): void
 }
 
@@ -80,12 +82,19 @@ async function session(start: StartSession, model: string, input: Record<string,
         (store ? " /sessions [query] /tree [ID] /fork ID [turn] /resume ID" : "");
     ui.show("Project", { id: store?.id, model, mapped: context.mapped, automatic: context.automatic, omitted: context.omitted, writable });
     ui.show("Commands", commands);
-    if (ui.tasks) ui.show("Task", "/task /objective /constraint /decision /evidence /obligation /resolve NUMBER /plan [STEP] /done N /reopen N /blocked REASON /unblock /progress /verify [export RECIPE | import JSON]");
+    const taskCommands = ui.tasks ? "/task /objective /constraint /decision /evidence /obligation /resolve NUMBER /plan [STEP] /done N /reopen N /blocked REASON /unblock /progress /verify [export RECIPE | import JSON]" : "";
+    if (taskCommands) ui.show("Task", taskCommands);
+    ui.suggestions?.({
+        commands: [...new Set(["help", ...Array.from((commands + " " + taskCommands).matchAll(/(?:^| )\/([\w-]+)/g), m => m[1]),
+            ...catalog.prompts.map(p => "prompt:" + p.name), ...catalog.skills.map(s => "skill:" + s.name)])],
+        paths: ui.selectedPaths ?? [],
+        pending: () => api.changes.preview().map(file => file.path)
+    });
     if (resume || ui.seed)
         ui.show(resume ? "Resumed" : "Continued task", { id: store?.id, pendingTurns: api.changes.pendingTurns });
     await api.begin();
     while (!api.closed) {
-        const line = ui.read();
+        const line = await ui.read();
         if (line === null || stop.cancelled) break;
         let text = line.trim();
         if (!text) continue;

@@ -29,6 +29,7 @@ export type Notice =
     | { kind: "reassess" };
 
 export type SessionOptions = {
+    timeoutMs?: number
     tasks?: boolean
     seed?: Checkpoint
     continuation?: string | ((saved: Checkpoint) => string)
@@ -113,7 +114,7 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
         idle();
         active = true;
         let running = true;
-        void hull.sleep(180000).then(() => { if (running) stop.cancel(); });
+        void hull.sleep(options.timeoutMs ?? 180000).then(() => { if (running) stop.cancel(); });
         try { return await run(); }
         finally { active = running = false; observe = undefined; }
     }
@@ -220,7 +221,7 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
         workspace: {
             get context() { return prepared.context; },
             catalog, contextPlan,
-            inspect: (query, value) => inspect(snapshot, query, value),
+            inspect: (query, value) => inspect(runtime.source ?? snapshot, query, value),
             expand: (text: string) => expandPrompt(original, text, catalog),
         },
         changes: {

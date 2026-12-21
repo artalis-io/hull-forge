@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { resourcePath } from "../resources/catalog.ts";
-import type { Snapshot } from "./snapshot.ts";
+import type { SourceView } from "./snapshot.ts";
 
 import { guidanceNames } from "./snapshot.ts";
 
 // Only directories and guidance present in the selected snapshot are visible.
-export function instructionsFor(snapshot: Snapshot, directory: string) {
+export function instructionsFor(snapshot: SourceView, directory: string) {
     const paths: string[] = [];
     let prefix = "";
     for (const part of ["", ...(directory === "." ? [] : directory.split("/"))]) {
@@ -21,7 +21,7 @@ function terms(text: string) {
 }
 
 // Build only from the supplied snapshot. Avoid implicitly selecting templates and sibling guidance.
-export function sourceFiles(snapshot: Snapshot) {
+export function sourceFiles(snapshot: SourceView) {
     const files = [];
     for (const path of snapshot.paths()) {
         if (/(^|\/)(?:agents?(?:\.override)?|claude)\.md$/i.test(path) || resourcePath(path)) continue;
@@ -30,7 +30,7 @@ export function sourceFiles(snapshot: Snapshot) {
     return files;
 }
 
-export function rankFiles(snapshot: Snapshot, prompt: string, focus: string) {
+export function rankFiles(snapshot: SourceView, prompt: string, focus: string) {
     const query = terms(prompt);
     const mentions = new Set(prompt.split(/[\s"'(),:]+/));
     const postings = new Map<string, string[]>();

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { run as standaloneRun } from "../lib/standalone/cli.ts";
+import { db } from "hull:db";
+import { operator } from "../lib/egress/profiles.ts";
 import type { HttpStream } from "hull:http-client";
 import { Compatible } from "../lib/providers/compatible.ts";
 import { collect } from "../lib/providers/response.ts";
@@ -103,4 +106,57 @@ test("meter retains its reservation on missing or inconsistent terminal framing"
         test.eq(meter.report().requests, 1);
         test.eq(meter.report().unreported, 1);
     }
+});
+
+test("indexed standalone workspace reads on demand, saves only editable base and exports after restart", async () => {
+    const path = "lib/project/lines.ts";
+    const selection = ["--include","lib","--include","tests"];
+    const grants = ["--allow-write",path];
+    let calls = 0, finalWithoutTools = false;
+    async function launch(args: string[], input: string[] = []) {
+        let text = "";
+        const ctx = {
+            args: [...selection,...args],
+            env: { FORGE_HOST: "127.0.0.1:8080", FORGE_MODEL: "fixture", PWD: "/test/indexed" },
+            signal: {}, stdin: { read: () => input.shift() ?? null },
+            stdout: { write(s: string) { text += s; }, flush() {} }, stderr: { write() {}, flush() {} }
+        } as unknown as Hull.MainContext;
+        const rc = await standaloneRun(ctx, db.default(), () => { throw Error("unexpected terminal"); },
+            (_sql, _id, host, key, model) => operator("project", host, key, [model], async (_method, _url, opts) => {
+                calls++;
+                const body = JSON.parse(String(opts.body));
+                if (calls === 1) return stream(true);
+                if (calls === 3) {
+                    finalWithoutTools = !body.tools && body.messages.at(-1).content.includes("existing evidence");
+                    return stream(false);
+                }
+                const tool = (index: number, name: string, args: object) => ({ index, id: "call" + index,
+                    function: { name, arguments: JSON.stringify(args) } });
+                const delta = { tool_calls: [
+                    tool(0, "read", { path: "tests/test_continuity.ts", limit: 1 }),
+                    tool(1, "edit", { path, revision: 1, oldText: "function lines(", newText: "function rows(" })
+                ] };
+                let data = "data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] }) +
+                    '\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\ndata: ' +
+                    JSON.stringify({ choices: [], usage }) + "\n\ndata: [DONE]\n\n";
+                return { status: 200, headers: { "content-type": "text/event-stream" },
+                    async readText() { const s = data; data = ""; return s || null; }, close() {} } as unknown as HttpStream;
+            }));
+        test.eq(rc, 0);
+        return text;
+    }
+    const result = JSON.parse(await launch([...grants,"--tool-calls","2","--headless","Rename a helper"]));
+    test.eq(result.pending, 1);
+    test.eq(result.toolErrors, 0);
+    test.ok(finalWithoutTools);
+    const resume = ["--resume",result.id];
+    const saved = JSON.parse(await launch([...resume,"--review"]));
+    const commands = ["review","approve","close"].map((method, i) => JSON.stringify({
+        v:1, id:i+1, method, params: i === 1 ? {digest:saved.pending.digest} : undefined
+    }));
+    const frames = (await launch([...resume,...grants,"--stdio"], commands)).trim().split("\n");
+    test.eq(JSON.parse(frames[2]).result.status, "approved");
+    const patch = await launch([...resume,"--export"]);
+    test.ok(patch.includes("+export function rows("));
+    test.eq(calls, 3);
 });

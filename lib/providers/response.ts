@@ -10,18 +10,20 @@ const identifier = /^[a-zA-Z0-9_.:-]{1,128}$/;
 
 // The adapter owns wire framing. This layer enforces one coherent assistant response.
 export async function collect(stream: Stream, stop: Cancellation,
-    emit: (e: Fact) => void, maxCalls: number, maxTokens: number): Promise<Response> {
+    emit: (e: Fact) => void, maxCalls: number, maxTokens: number, extended = false): Promise<Response> {
+    // Reasoning and tool arguments may arrive one token per frame.
+    const scale = extended ? Math.min(8, Math.max(1, Math.ceil(maxTokens / 1024))) : 1;
     let content = "", finish = "", partial = false, size = 0;
     const calls: Call[] = [];
     let usage: Usage | undefined;
     try {
-        for (let count = 0; count < 2048; count++) {
+        for (let count = 0; count < 2048 * scale; count++) {
             stop.check();
             const f = await waiting(stop, stream.next());
             check(f, "premature_eof");
             check(record(f));
             size += JSON.stringify(f).length;
-            check(size <= 131072, "response_too_large");
+            check(size <= 131072 * scale, "response_too_large");
             switch (f.kind) {
             case "metadata":
                 check([f.id, f.model, f.route, f.routeReason, f.node, f.fallback].every(s => s === undefined ||

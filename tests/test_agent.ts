@@ -21,6 +21,7 @@ function tools(...frames: Frame[]): Frame[] {
     return [...frames, { kind: "finish", reason: "tool_calls" }, { kind: "done" }];
 }
 function setup(scripts: Script[], options: {
+    limits?: { calls: number, rounds: number, autoOutput: boolean }, output?: number,
     approve?: Approve, backend?: MockBackend, on?: (e: SessionEvent) => void,
     registry?: typeof read[], models?: typeof catalog, now?: () => number
 } = {}) {
@@ -31,12 +32,22 @@ function setup(scripts: Script[], options: {
     const policy = new Policy(now, options.approve);
     const provider = new Scripted(scripts, options.models);
     const delays: number[] = [];
-    const agent = new Agent({ journal, provider, dispatch: new Dispatcher(backend, policy, options.registry),
+    const agent = new Agent({ journal, provider, limits: options.limits, maxOutput: options.output, dispatch: new Dispatcher(backend, policy, options.registry),
         sleep: async ms => { delays.push(ms); } });
     const run = () => agent.run("start", "scripted", stop);
     const operations = () => journal.history().filter(e => e.type === "operation");
     return { run, stop, journal, operations, backend, policy, provider, agent, delays };
 }
+
+test("development accepts long fragmented reasoning inside the negotiated output allowance", async () => {
+    const frames: Frame[] = Array.from({ length: 3000 }, () => ({ kind: "delta", reasoning: "private" }));
+    const r = setup([[...frames, ...reply("answer")]], {
+        limits: { calls: 64, rounds: 48, autoOutput: false }, output: 4096,
+        models: { models: [{ ...catalog.models[0], max_completion_tokens: 4096 }], limits: {} }
+    });
+    test.eq(await r.run(), "completed");
+    test.ok(!JSON.stringify(r.journal.history()).includes("private"));
+});
 
 test("psi control_queues_default_one_at_a_time", () => {
     const q = new Queues();
@@ -392,5 +403,50 @@ test("malformed call indices do not masquerade as budget exhaustion", async () =
         const end = s.journal.history().at(-1);
         test.ok(end?.type === "state" && end.code === "invalid_call_index");
         test.eq(s.backend.starts.length, 0);
+    }
+});
+
+test("development can exceed eight reads and reserves a tool-free final response", async () => {
+    const scripts = Array.from({ length: 10 }, (_, i) => tools(call("read-" + i)));
+    const r = setup([...scripts, reply("supported by observations")], {
+        approve: allow, limits: { calls: 10, rounds: 48, autoOutput: false }
+    });
+    test.eq(await r.run(), "completed");
+    test.eq(r.backend.starts.length, 10);
+    test.eq(r.provider.requests.length, 11);
+    test.eq(r.provider.requests[10].tools.length, 0);
+    test.ok(r.provider.requests[10].messages.at(-1)?.content.includes("existing evidence"));
+    test.ok(!r.journal.history().some(e => e.type === "message" && e.message.content.includes("existing evidence")));
+});
+
+test("final round removes tools before exhaustion and rejects further calls", async () => {
+    const limits = { calls: 64, rounds: 2, autoOutput: false };
+    const r = setup([tools(call()), tools(call("again"))], { approve: allow, limits });
+    test.eq(await r.run(), "failed");
+    test.eq(r.backend.starts.length, 1);
+    test.eq(r.provider.requests[1].tools.length, 0);
+    const ok = setup([tools(call()), reply("result")], { approve: allow, limits });
+    test.eq(await ok.run(), "completed");
+    test.eq(ok.provider.requests[1].tools.length, 0);
+});
+
+test("oversized tool batches never dispatch a partial prefix", async () => {
+    const r = setup([tools(call(), call("b", "read", args, 1)), reply("need more evidence")], {
+        approve: allow, limits: { calls: 1, rounds: 3, autoOutput: false }
+    });
+    test.eq(await r.run(), "completed");
+    test.eq(r.backend.starts.length, 0);
+    test.eq(r.provider.requests[1].tools.length, 0);
+});
+
+test("discovered window and key caps independently bound the development output", async () => {
+    for (const [window, key, expected] of [[2048, 4096, 512], [65536, 2000, 2000], [65536, 8192, 4096]]) {
+        const r = setup([reply("answer")], {
+            limits: { calls: 64, rounds: 48, autoOutput: true }, output: 4096,
+            models: { models: [{ id: "scripted", tools: "yes", context_length: 131072, model_context: window,
+                max_completion_tokens: 8192 }], limits: { max_tokens: key } }
+        });
+        test.eq(await r.run(), "completed");
+        test.eq(r.provider.requests[0].maxTokens, expected);
     }
 });

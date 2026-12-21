@@ -2,19 +2,36 @@
 
 Hull Forge is a standalone coding agent written in Hull TypeScript. It reads selected files from an existing repository, works with a configured model, and proposes edits in a persistent overlay. You can steer a turn, inspect the diff, resume a session and export an approved Git patch. **Forge leaves the checkout and Git index untouched.**
 
-**Status · Standalone engineering pilot.** The native executable has been exercised on macOS ARM64. Qwen3 4B on llama.cpp demonstrated live streaming, tool calls and guided editing. In the [budget trial](docs/evidence/standalone-live-2026-12-20/envelopes.md), Forge independently proposed a correct two-file rename under three profiles. External checks verified those proposals. The historical repair remained unsolved. Linux qualification is open. Forge does not yet apply changes, run builds or tests, or repair failures autonomously.
+**v0.1.0 · Supervised engineering.** Native builds cover macOS ARM64, Linux ARM64 and Linux x86-64. In the [Forge and Keel trial](docs/evidence/supervised-2026-12-21/README.md), a two-file TypeScript refactor passed external checks and a guided build-script edit matched the historical fix. Two answers contained incorrect source references. Check citations and verify patches independently. Forge does not apply changes to the checkout or run a general build–test–repair loop.
+
+## Install
+
+Download the archive for your machine and `SHA256SUMS` from [the v0.1.0 release](https://github.com/artalis-io/hull-forge/releases/tag/v0.1.0). Run the following in the download directory. Choose `linux-arm64` or `linux-x86_64` on Linux and use `sha256sum -c -` if `shasum` is unavailable.
+
+```sh
+platform=macos-arm64
+package="forge-0.1.0-$platform"
+grep -F "  $package.tar.gz" SHA256SUMS | shasum -a 256 -c - &&
+  tar -xzf "$package.tar.gz" &&
+  mkdir -p "$HOME/.local/bin" &&
+  install -m 755 "$package/forge" "$HOME/.local/bin/forge"
+export PATH="$HOME/.local/bin:$PATH"
+forge --version
+```
+
+Begin with [a project](#try-a-project). You can inspect files and saved sessions offline. For reasoning, configure an OpenAI-compatible endpoint or [Herding Sparks](#connect-to-herding-sparks).
 
 The [S2 operator guide](docs/standalone-s2.md) covers atomic overlay edits, task plans, opt-in context planning, terminal review, offline symbol lookup and local external verification reports. Imported reports are advisory and require independent verification.
 
 See [standalone hardening](docs/standalone-hardening.md) for offline definitions, callers and impact queries, large project instructions, bounded read pages, terminal review, 16-turn session continuation and explicit external repair handoffs. The [matched S2 trial](docs/evidence/standalone-live-2026-12-20/s2-matched.md) found higher token use with planning and reuse. Both options remain off by default.
 
-## Standalone Forge
+## Build from source
 
 Build from a trusted checkout with [Hull 0.30.3](https://github.com/artalis-io/hull/tree/v0.30.3). For a release installation missing the terminal feature, run `hull feature install tui` once on the build machine.
 
 ```sh
 stage=$(mktemp -d)
-HULL_STATE_DIR="$stage" hull stage-forge.ts -d :memory:
+HULL_STATE_DIR="$stage" hull stage-forge.ts -d :memory: -- --arch="$(uname -m)"
 hull build "$stage/src" -o "$PWD/forge"
 ./forge --help
 ./forge --list --include lib/project/changes.ts --include lib/project/review.ts
@@ -47,7 +64,31 @@ forge --include lib/project/changes.ts --include lib/project/review.ts \
   "Explain how pending edits are approved and clarify the lifecycle in comments"
 ```
 
-`--allow-write` permits proposals for selected files. It grants no checkout write access. During generation, type to steer, use `/follow TEXT` to queue a follow-up, or press Ctrl-C to cancel.
+`--allow-write` permits proposals for selected files. It grants no checkout write access.
+
+For a larger directory, preview the full selection offline. Development mode indexes larger selections and reads files on demand. Every selected file is eligible for disclosure. Keep write grants narrow.
+
+```sh
+forge --list --include lib
+forge --provider herding --include lib --tool-calls 12 --rounds 8 --timeout 180
+```
+
+The default development profile allows 64 tool calls and 48 rounds per turn with a 900-second timeout. Longer turns can cost more. Use `--profile qualification` for the previous 8-call, 12-round, 180-second profile and small snapshots. See [turn budgets](docs/standalone.md#turn-budgets) for provider limits and continuation.
+
+### Terminal controls
+
+Omit the initial task to open the full-screen composer. The anvil banner shows the provider, model, runtime, workspace and execution mode. A fresh composer waits for a task. A restored session shows **Session ready** once initialization succeeds. This describes local session state and makes no provider health claim. The runtime label includes the architecture when staged with `--arch` for the native target.
+
+The full-screen TUI formats assistant replies during streaming and in scrollback. It supports Markdown headings, emphasis, inline code, fenced blocks, lists and quotes. Use `--line` for the original Markdown. Diffs and tool output stay literal.
+
+During generation, type to steer, use `/follow TEXT` to queue a follow-up, or press Ctrl-C to cancel. Once idle, use `/help` for commands.
+
+- Press Tab on an empty draft for local task suggestions. Type `/` to see available commands. Use Up/Down to select, Tab to fill the draft, Escape to dismiss, and Enter to submit the typed line. Before the first task, the menu offers starter prompts and `/quit`. During generation it offers `/follow`.
+- After a space, `/diff`, `/approve` and `/reject` suggest pending files. `/instructions`, `/dependencies` and `/impact` suggest selected paths. Suggestions are local and do not call the provider.
+- Use Left/Right and Home/End to edit, Up/Down to recall input, and Escape to clear. Pasted lines become one draft. Enter submits it.
+- Scroll the transcript with Ctrl-B and Ctrl-F. The screen adapts to resizing. Diffs use both signs and colors.
+- Each tool call has a status row with its requested path, range or revision and its reported result size or failure reason. Ctrl-T reveals or hides search patterns across the current scrollback. Avoid revealing them while screen sharing. Tool rows omit file bodies, replacement text and results.
+- Set `NO_COLOR=1` for monochrome or pass `--line` for plain prompts without live steering. Dumb terminals and redirected input or output use line mode. Use `--headless` or `--stdio` for automation.
 
 | At the prompt | Effect |
 |---|---|
@@ -104,7 +145,7 @@ The [qualification record](docs/standalone.md#qualification--macos-arm64) distin
 - [Roadmap](docs/roadmap.md) and [standalone architecture assessment](docs/standalone-harness-plan.md)
 - [Task state and workspace limits](docs/standalone.md#workspace-and-control) and [disclosure policy](docs/disclosure.md)
 - Optional [MCP supervision](docs/supervision.md), [budgeted delegation](docs/delegation.md) and [offline routing](docs/model-routing.md)
-- [Contributor instructions](AGENT.md) and [Claude Code instructions](CLAUDE.md)
+- [Contributor instructions](AGENTS.md) and [Claude Code instructions](CLAUDE.md)
 
 ## Contributing and licensing
 

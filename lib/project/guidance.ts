@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { check } from "../protocol/types.ts";
 import { bytes } from "./snapshot.ts";
-import type { Snapshot } from "./snapshot.ts";
+import type { SourceView } from "./snapshot.ts";
 import { instructionsFor } from "./index.ts";
 
 // ATX headings are navigation hints only. Never use a heading to waive a constraint.
@@ -25,7 +25,7 @@ export function outline(content: string) {
     return { sections, total, truncated: total > sections.length };
 }
 
-export function inspectGuidance(snapshot: Snapshot, target: string) {
+export function inspectGuidance(snapshot: SourceView, target: string) {
     check(target === "." || snapshot.get(target), "missing_file");
     const directory = target.split("/").slice(0, -1).join("/") || ".";
     const instructions = instructionsFor(snapshot, directory).map(path => {

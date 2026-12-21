@@ -1,10 +1,10 @@
-# Hull Forge for Claude Code
+# Working on Hull Forge with Claude Code
 
-@AGENT.md
+@AGENTS.md
 
-Use the shared project guide above for runtime constraints, code ownership and validation. Start with the offline profile unless the task specifically concerns the gateway.
+The standalone entry point is `qualification/forge.ts.in`. Build with `stage-forge.ts` in a fresh temporary directory. The root application runs offline fixtures.
 
-- For turn or policy changes, reproduce the behavior with the scripted provider in `tests/test_agent.ts`.
-- For streaming changes, inject responses in `qualification/test_herding.ts.in` and run `./qualification/herding.sh`. Edit the source templates directly. The staging directory is temporary.
-- `qualification/live.sh` sends data to an external service and can incur charges. Keep routine checks offline.
-- When reporting results, identify the profile tested and any checks skipped. Use [the P2 report](docs/p2-qualification.md) for historical live results.
+- Keep terminal presentation in the terminal adapter. Route commands through the shared session API so the TUI, editor and headless workflows preserve the same review and recovery rules.
+- For agent changes use the scripted provider in `tests/test_agent.ts`. For streaming and compatibility use the staged templates in `qualification/`. Exercise terminal changes with the composer tests and a real pseudo-terminal.
+- Keep routine checks offline. Live calls require explicit endpoint, data scope and budget authorization. Never place keys in arguments, transcripts or fixtures.
+- Report what ran, what remains unverified and whether verification happened outside Forge. An approved overlay can still fail engineering acceptance.
