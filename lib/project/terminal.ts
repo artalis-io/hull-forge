@@ -13,11 +13,14 @@ import { clip, copper, muted, wrap } from "./display.ts";
 import type { Span } from "./display.ts";
 import { markdown } from "./markdown.ts";
 import type { ToolTrace } from "./tool-trace.ts";
+import { activityRows } from "./activity.ts";
+import type { Activity } from "./activity.ts";
 
 export function terminalScreen(model: string, host: string, selection: string, mono: boolean, info?: Startup, writer?: Hull.MainOutput) {
     const log = new Transcript();
     let input = new Composer();
     const menu = new Completion();
+    let activity: (() => Activity) | undefined;
     const phase = () => active ? "active" : first ? "initial" : "idle";
     let status = "Ready", feedback = "", output = "", tokens = "", tools = "";
     let scroll = 0, page = 1, active = false, first = true, project = "";
@@ -53,7 +56,10 @@ export function terminalScreen(model: string, host: string, selection: string, m
                 put("  FORGE   " + (first && !active ? "New task" : status) + "   /   " + model + " @ " + host, copper);
                 put("  " + selection + (project ? "   /   " + project : ""), muted);
             }
-            page = Math.max(1, rows - 3 - frame.length - choices.length);
+            const meter = activity && !welcome && !choices.length && !feedback && !scroll
+                ? activityRows(activity(), width) : [];
+            const footer = 2 + Math.max(1, meter.length);
+            page = Math.max(1, rows - footer - frame.length - choices.length);
             scroll = Math.min(scroll, Math.max(0, count - page));
             const end = count - scroll;
             for (let i = Math.max(0, end - page); i < end; i++) {
@@ -63,14 +69,15 @@ export function terminalScreen(model: string, host: string, selection: string, m
             }
             const hint = active ? "Enter: steer   /follow TEXT   Ctrl+C: cancel   Ctrl+T: patterns" :
                 first ? "Enter  start    Esc  clear    Ctrl+C  quit" : "/help  commands    Ctrl+T  patterns    Ctrl+B/F  scroll    Up/Down  history    /quit";
-            if (!welcome) while (frame.length < rows - 3 - choices.length) put("");
+            if (!welcome) while (frame.length < rows - footer - choices.length) put("");
             for (const item of choices) {
                 line([{ text: (item.selected ? "  › " : "    ") + item.value.trimEnd().padEnd(17),
                     color: item.selected ? copper : undefined, bold: item.selected },
                     { text: " " + item.detail, color: muted }]);
             }
             const selected = choices.find(item => item.selected);
-            put(selected ? "  " + selected.index + "/" + selected.total + "   ↑↓ select   Tab fill   Esc dismiss" :
+            if (meter.length) for (const spans of meter) line(spans);
+            else put(selected ? "  " + selected.index + "/" + selected.total + "   ↑↓ select   Tab fill   Esc dismiss" :
                 (scroll ? "↑ " + scroll + " lines   " : "") + (feedback || tools + tokens), muted);
             const left = clip(input.left, input.right ? Math.floor((width - 12) / 2) : width - 12, true);
             line([{ text: "  forge ❯ ", color: copper }, { text: left + "▏" + input.right }]);
@@ -165,6 +172,7 @@ export function terminalScreen(model: string, host: string, selection: string, m
     }
     const live: LiveTurn = async (run, enqueue, stop, usage) => {
         active = true;
+        intro = false;
         status = "Preparing";
         tools = output = feedback = "";
         let done = false, dirty = true, completed = 0, refused = 0;
@@ -218,6 +226,7 @@ export function terminalScreen(model: string, host: string, selection: string, m
     return {
         show, read, live,
         trace(tool: ToolTrace) { log.trace(tool); },
+        activity(read: () => Activity) { activity = read; },
         suggestions(source: CompletionSource) { menu.setSource(source); },
         enter() {
             try { tui.enter(); }

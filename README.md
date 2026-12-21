@@ -2,15 +2,15 @@
 
 Hull Forge is a standalone coding agent written in Hull TypeScript. It reads selected files from an existing repository, works with a configured model, and proposes edits in a persistent overlay. You can steer a turn, inspect the diff, resume a session and export an approved Git patch. **Forge leaves the checkout and Git index untouched.**
 
-**v0.1.0 · Supervised engineering.** Native builds cover macOS ARM64, Linux ARM64 and Linux x86-64. In the [Forge and Keel trial](docs/evidence/supervised-2026-12-21/README.md), a two-file TypeScript refactor passed external checks and a guided build-script edit matched the historical fix. Two answers contained incorrect source references. Check citations and verify patches independently. Forge does not apply changes to the checkout or run a general build–test–repair loop.
+**v0.1.1 · Supervised engineering.** Native builds cover macOS ARM64, Linux ARM64 and Linux x86-64. In the [Forge and Keel trial](docs/evidence/supervised-2026-12-21/README.md), a two-file TypeScript refactor passed external checks and a guided build-script edit matched the historical fix. Two answers contained incorrect source references. Check citations and verify patches independently. Forge does not apply changes to the checkout or run a general build–test–repair loop.
 
 ## Install
 
-Download the archive for your machine and `SHA256SUMS` from [the v0.1.0 release](https://github.com/artalis-io/hull-forge/releases/tag/v0.1.0). Run the following in the download directory. Choose `linux-arm64` or `linux-x86_64` on Linux and use `sha256sum -c -` if `shasum` is unavailable.
+Download the archive for your machine and `SHA256SUMS` from [the v0.1.1 release](https://github.com/artalis-io/hull-forge/releases/tag/v0.1.1). Run the following in the download directory. Choose `linux-arm64` or `linux-x86_64` on Linux and use `sha256sum -c -` if `shasum` is unavailable.
 
 ```sh
 platform=macos-arm64
-package="forge-0.1.0-$platform"
+package="forge-0.1.1-$platform"
 grep -F "  $package.tar.gz" SHA256SUMS | shasum -a 256 -c - &&
   tar -xzf "$package.tar.gz" &&
   mkdir -p "$HOME/.local/bin" &&
@@ -82,6 +82,8 @@ Omit the initial task to open the full-screen composer. The anvil banner shows t
 The full-screen TUI formats assistant replies during streaming and in scrollback. It supports Markdown headings, emphasis, inline code, fenced blocks, lists and quotes. Use `--line` for the original Markdown. Diffs and tool output stay literal.
 
 During generation, type to steer, use `/follow TEXT` to queue a follow-up, or press Ctrl-C to cancel. Once idle, use `/help` for commands.
+
+The terminal footer shows the latest agent request against its context window. A `~` marks estimated input. Once usage arrives, the count includes the reported output. Compaction clears the old measurement until the next request. Tool calls reset each turn. The token totals cover this session segment, including probes and compactions. A request without a usage report appears as unreported, including while it is in flight. On narrow screens, `C` counts compactions and `*` flags incomplete usage.
 
 - Press Tab on an empty draft for local task suggestions. Type `/` to see available commands. Use Up/Down to select, Tab to fill the draft, Escape to dismiss, and Enter to submit the typed line. Before the first task, the menu offers starter prompts and `/quit`. During generation it offers `/follow`.
 - After a space, `/diff`, `/approve` and `/reject` suggest pending files. `/instructions`, `/dependencies` and `/impact` suggest selected paths. Suggestions are local and do not call the provider.

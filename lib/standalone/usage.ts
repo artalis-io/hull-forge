@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { check } from "../protocol/types.ts";
+import { contextWindow } from "../context/budget.ts";
 import type { InferenceMeter, Request, Usage, Model, KeyLimits } from "../protocol/types.ts";
 
 interface Campaign {
@@ -15,14 +16,24 @@ export class RunUsage implements InferenceMeter {
     private input = 0;
     private output = 0;
     private campaign?: Campaign;
+    private model?: Model;
+    private watched?: { request: number, tokens?: number, window?: number };
     constructor(campaign?: Campaign) { this.campaign = campaign; }
     confirmLimits(model: Model, limits: KeyLimits) {
         this.campaign?.confirmLimits(model, limits);
+        this.model = model;
+    }
+    // A probe or compaction must never replace a turn's context measurement.
+    watchNext(ceiling: number): Readonly<{ window?: number, tokens?: number }> {
+        this.watched = { request: this.identities.length + 1,
+            window: this.model ? contextWindow(this.model, ceiling) : undefined };
+        return this.watched;
     }
     reserve(request: Request) {
         const sample = this.campaign?.reserve(request);
         const identity: { requested: string, served: string | null } = { requested: request.model, served: null };
         this.identities.push(identity);
+        const ordinal = this.identities.length;
         let done = false;
         return { maxTokens: request.maxTokens, observeFinish: sample?.finish, observeModel: (served: string) => {
             if (/^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(served)) identity.served = served;
@@ -37,6 +48,7 @@ export class RunUsage implements InferenceMeter {
             this.settled++;
             this.input += input;
             this.output += output;
+            if (this.watched?.request === ordinal) this.watched.tokens = usage.total_tokens ?? input + output;
         } };
     }
     report() {

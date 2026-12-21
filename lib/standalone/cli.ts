@@ -29,6 +29,8 @@ import { verificationStatus } from "../verification/status.ts";
 import { claimRepair } from "../verification/repair.ts";
 import { experiment } from "./experiment.ts";
 import { RunUsage } from "./usage.ts";
+import { activity } from "./activity.ts";
+import type { Activity } from "../project/activity.ts";
 import { serveEditor } from "./stdio.ts";
 import { gitPatch } from "../project/export.ts";
 import { architecture, options, release, usage, version } from "./options.ts";
@@ -43,6 +45,7 @@ type ScreenFactory = (model: string, host: string, selection: string, mono: bool
     leave(): void
     show(label: string, value: unknown): void
     trace?(row: ToolTrace): void
+    activity?(read: () => Activity): void
     suggestions?(source: CompletionSource): void
     read(initial?: boolean): Promise<string | null>
     live: LiveTurn
@@ -192,7 +195,13 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
                         maxContext: opt.window, maxOutput: opt.output })
             });
             const trace = panel?.trace && toolTrace(panel.trace);
-            return start(input, grants, trace ? event => { notify(event); trace(event); } : notify, prior, switched);
+            const counters = panel?.activity && activity(meter, opt.window, opt.limits?.calls ?? 8, prior?.events);
+            if (counters) panel?.activity?.(counters.read);
+            return start(input, grants, trace || counters ? event => {
+                notify(event);
+                counters?.observe(event);
+                trace?.(event);
+            } : notify, prior, switched);
         };
         const input = { files, prompt, task, context };
         const session: SessionOptions = {

@@ -18,8 +18,12 @@ export function anchor(model: string, count: number, schemas: Schema[], usage?: 
     return { model, count, tokens, schemas: JSON.stringify(schemas) };
 }
 
+export function contextWindow(model: Model, ceiling = Infinity) {
+    return Math.min(least(least(model.max_model_len, model.context_length), model.model_context), ceiling);
+}
+
 export function capacity(model: Model, key: KeyLimits, requested: number, ceiling = Infinity) {
-    const window = Math.min(least(least(model.max_model_len, model.context_length), model.model_context), ceiling);
+    const window = contextWindow(model, ceiling);
     const maxTokens = least(requested, least(model.max_completion_tokens, key.max_tokens));
     return { window, maxTokens, input: Math.min(window - maxTokens,
         least(window, model.max_prompt_tokens, key.max_prompt_tokens)) };
