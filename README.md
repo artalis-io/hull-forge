@@ -66,6 +66,15 @@ forge --include lib/project/changes.ts --include lib/project/review.ts \
 
 `--allow-write` permits proposals for selected files. It grants no checkout write access.
 
+For a larger directory, preview the full selection offline. Development mode indexes larger selections and reads files on demand. Every selected file is eligible for disclosure. Keep write grants narrow.
+
+```sh
+forge --list --include lib
+forge --provider herding --include lib --tool-calls 12 --rounds 8 --timeout 180
+```
+
+The default development profile allows 64 tool calls and 48 rounds per turn with a 900-second timeout. Longer turns can cost more. Use `--profile qualification` for the previous 8-call, 12-round, 180-second profile and small snapshots. See [turn budgets](docs/standalone.md#turn-budgets) for provider limits and continuation.
+
 ### Terminal controls
 
 Omit the initial task to open the full-screen composer with the Forge banner. Enter a task to start. During generation, type to steer, use `/follow TEXT` to queue a follow-up, or press Ctrl-C to cancel. Once idle, use `/help` for commands.

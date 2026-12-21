@@ -18,8 +18,13 @@ import { review } from "./review.ts";
 import { validateInput } from "./checkpoint-input.ts";
 import { taskMessage } from "./task.ts";
 import { prepare } from "./prepare.ts";
+import type { TurnLimits } from "../protocol/limits.ts";
+import { repositoryView } from "./repository.ts";
+import type { SourceView } from "./snapshot.ts";
 
 export type RuntimeOptions = {
+    limits?: TurnLimits
+    index?: SourceView
     verifier?: VerificationBackend
     provider: (confirm: (id: string) => void, tools: boolean) => Provider
     readLines?: number
@@ -35,9 +40,9 @@ export function projectRuntime(model: string, options: RuntimeOptions): StartSes
         let grants = options;
         if (switched) {
             const allowed = new Set(projectTools(writable.length > 0, new Set(), options.batches, options.readLines).map(tool => tool.schema.name));
-            grants = { verifier: options.verifier, readLines: options.readLines, planner: options.planner, batches: options.batches, reuse: options.reuse, provider: options.provider, taskWindow: options.taskWindow, maxOutput: options.maxOutput, tools: options.tools?.filter(name => allowed.has(name)) };
+            grants = { limits: options.limits, verifier: options.verifier, readLines: options.readLines, planner: options.planner, batches: options.batches, reuse: options.reuse, provider: options.provider, taskWindow: options.taskWindow, maxOutput: options.maxOutput, tools: options.tools?.filter(name => allowed.has(name)) };
         }
-        return projectSession(model, input, writable, grants, notify, prior);
+        return projectSession(model, input, writable, { ...grants, index: options.index }, notify, prior);
     };
 }
 
@@ -58,6 +63,8 @@ function projectSession(model: string, input: Record<string, unknown>,
     const prepared = prepare(input, writable, options.tools, options.planner, carried);
     if (prior) prepared.snapshot = Snapshot.load(prior.working);
     const { snapshot, context } = prepared;
+    if (options.index) check(writable.every(path => prepared.original.get(path)), "indexed_write_requires_new_session");
+    const source = repositoryView(snapshot, options.index);
     let target = prior?.target;
     function confirmTarget(served: string) {
         check(target === undefined || target === served, "deployment_changed");
@@ -69,12 +76,12 @@ function projectSession(model: string, input: Record<string, unknown>,
         ? new Observations(snapshot, prior?.input.observations) : undefined;
     const available = codingTools(snapshot, writable, options.reviewFiles?.length ? {
         paths: options.reviewFiles, run: (file, id, stop) => reviewFile(provider, model, id, file, stop)
-    } : undefined, observations, options.batches, options.readLines);
+    } : undefined, observations, options.batches, options.readLines, source);
     const dispatch = options.tools ? available.select(options.tools) : available;
     const journal = new MemoryJournal("project", () => Date.now(), notify, prior?.events);
     const plan = (messages: typeof context.messages) =>
         planContext(messages, snapshot, prepared.context.automatic, prepared.prompt);
-    const agent = new Agent({ provider, journal, project: context.messages,
+    const agent = new Agent({ provider, journal, limits: options.limits, project: context.messages,
         projectForRequest: options.planner ? messages => plan([...messages]).messages : undefined,
         projectHistory: options.reuse ? reuseReads : undefined,
         autoCompact: !!options.taskWindow, maxContext: options.taskWindow,
@@ -89,7 +96,7 @@ function projectSession(model: string, input: Record<string, unknown>,
         prepared.context = next;
         return enabled;
     }
-    return { verifier: options.verifier ?? externalVerifier, prepared, agent, journal, select, observations,
+    return { verifier: options.verifier ?? externalVerifier, prepared, source, agent, journal, select, observations,
         contextPlan: options.planner ? () => plan(prepared.context.messages).summary : undefined, target: () => target,
         enqueue: (kind: "steering" | "follow", text: string) => agent.queue.add(kind, text) };
 }

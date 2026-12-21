@@ -68,13 +68,14 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         }
         const opt = options(ctx.args, ctx.env.FORGE_MODEL ?? "");
         const { model, provider, writable, headless } = opt;
-        const { files, baseline } = opt.probe ? { files: [], baseline: "" } : capture(opt.roots, writable);
-        const paths = files.map(f => f.path);
-        if (opt.inspection) { output({ baseline, ...inspect(new Snapshot(files), opt.inspection, opt.locate) }); return 0; }
+        const { files, baseline, index } = opt.probe ? { files: [], baseline: "", index: undefined } :
+            capture(opt.roots, writable, !!opt.limits);
+        const paths = index?.paths() ?? files.map(f => f.path);
+        if (opt.inspection) { output({ baseline, ...inspect(index ?? new Snapshot(files), opt.inspection, opt.locate) }); return 0; }
         if (opt.list) {
             const preview = opt.projectTokens && projectContext(new Snapshot(files), { tokens: opt.projectTokens },
                 "", writable, undefined, writable);
-            output({ baseline, paths, instructionPreview: preview ? {
+            output({ baseline, paths, indexed: index ? true : undefined, instructionPreview: preview ? {
                 guidance: preview.guidance, estimatedTokens: preview.estimatedTokens } : undefined });
             return 0;
         }
@@ -90,16 +91,26 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         const store = directory.sibling(id);
         const context = { auto: 3, mapTokens: 256, scoped: !!opt.projectTokens,
             tokens: opt.projectTokens ?? Math.min(2048, Math.floor(opt.window / 4)) };
-        const plan = opt.reconcile ? reconcile(archive(sql, ctx.env.PWD).source(opt.reconcile, provider, host, model),
-            opt.reconcile, files, baseline) : undefined;
+        const parent = opt.reconcile ? archive(sql, ctx.env.PWD).source(opt.reconcile, provider, host, model) : undefined;
+        if (parent && index) {
+            const pinned = new Set(files.map(f => f.path));
+            const modified = new Set([...parent.working.changed, ...parent.approved.changed]);
+            for (const path of modified) {
+                if (pinned.has(path)) continue;
+                const entry = index.get(path);
+                if (entry) files.push({ path, content: entry.content });
+            }
+            files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+        }
+        const plan = parent ? reconcile(parent, opt.reconcile, files, baseline) : undefined;
         if (plan && !opt.acceptPlan) { output(plan.preview); return 0; }
         const seed = plan ? plan.accept(opt.acceptPlan, writable, context, opt.prompt) : opt.carry ? continuation(directory.sibling(opt.carry).read(), opt.carry, baseline) : undefined;
         if (opt.exportPatch || opt.review) {
             const saved = store.read();
             if (opt.review) {
-                output(reviewSaved(saved, files, id, baseline, (overlay, approved, dirty) =>
+                output(reviewSaved(saved, index ? saved.input.files : files, id, baseline, (overlay, approved, dirty) =>
                     verificationStatus(sql, id, ctx.env.PWD, baseline, overlay, approved.get("tsconfig.json")?.content, dirty)));
-            } else ctx.stdout.write(exportSaved(saved, files, paths));
+            } else ctx.stdout.write(exportSaved(saved, index ? saved.input.files : files, paths));
             return 0;
         }
         if (!opt.stdio && !headless && !opt.probe) {
@@ -154,20 +165,25 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         }
         const runId = crypto.randomToken(16);
         const segments: Segment[] = [];
+        let exportBase = files;
         const launcher: StartSession = (input, grants, notify, prior, switched) => {
+            if (index && prior) exportBase = prior.input.files;
             const meter = new RunUsage(campaign);
             const open = transport(sql, id, host, key!, model);
             segments.push({ id, meter, tools: [], errors: 0 });
             const start = projectRuntime(model, {
+                limits: opt.limits, index,
                 readLines: opt.readLines, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
                 provider: (confirmTarget, tools) => provider === "compatible"
                     ? new Compatible(endpoint, model, opt.window, opt.output, open, { confirmTarget, meter })
-                    : new HerdingSparks(host, tools, undefined, open, { confirmTarget, meter })
+                    : new HerdingSparks(host, tools, undefined, open, { confirmTarget, meter,
+                        maxContext: opt.window, maxOutput: opt.output })
             });
             return start(input, grants, notify, prior, switched);
         };
         const input = { files, prompt, task, context };
         const session: SessionOptions = {
+            timeoutMs: opt.seconds * 1000,
             tasks: true, seed, continuation: opt.repairFrom && resume
                 ? saved => claimRepair(sql, opt.repairFrom, id, ctx.env.PWD, baseline, files[0].content, saved)
                 : prompt,
@@ -182,7 +198,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         const outcome = opt.stdio ? await serveEditor(request, {
             baseline, read: () => ctx.stdin.read(), usage: () => segments[segments.length - 1].meter.report(),
             send(frame) { output(frame); ctx.stdout.flush(); },
-            patch: approved => gitPatch(files, approved.patch, approved.digest, paths)
+            patch: approved => gitPatch(exportBase, approved.patch, approved.digest, paths)
         }) : headless
             ? await headlessSession(request)
             : await interactiveProject(launcher, model, input, writable, stop, {

@@ -16,6 +16,7 @@ export function validPath(path: string) {
 }
 
 type Entry = Readonly<{ path: string, content: string, revision: number }>
+export type SourceView = Pick<Snapshot, "get" | "paths">;
 
 export class Snapshot {
     private files = new Map<string, Entry>();

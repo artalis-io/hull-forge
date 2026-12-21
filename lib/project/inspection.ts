@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { check } from "../protocol/types.ts";
-import type { Snapshot } from "./snapshot.ts";
+import type { SourceView } from "./snapshot.ts";
 import { inspectGuidance } from "./guidance.ts";
 import { sourceFiles } from "./index.ts";
 import { locate } from "./lookup.ts";
@@ -11,7 +11,7 @@ import type { Inspection } from "./input.ts";
 const js = /\.[cm]?[jt]sx?$/i;
 const c = /\.[ch]$/i;
 
-function sites(snapshot: Snapshot, kind: Inspection, name: string) {
+function sites(snapshot: SourceView, kind: Inspection, name: string) {
     check(/^[A-Za-z_$][\w$]{0,127}$/.test(name), "invalid_identifier");
     const files = sourceFiles(snapshot).filter(f => js.test(f.path) || c.test(f.path));
     const declarations = new Set(rankSymbols(files, name, ".").filter(d => d.name === name)
@@ -59,7 +59,7 @@ function resolve(files: Set<string>, path: string, spec: string) {
     if (found.length === 1) return found[0];
 }
 
-function dependencies(snapshot: Snapshot, kind: "impact" | "dependencies", target: string) {
+function dependencies(snapshot: SourceView, kind: "impact" | "dependencies", target: string) {
     check(snapshot.get(target), "missing_file");
     const files = new Set(snapshot.paths());
     const matches = [];
@@ -81,7 +81,7 @@ function dependencies(snapshot: Snapshot, kind: "impact" | "dependencies", targe
     return { kind, target, total, matches, truncated: total > matches.length };
 }
 
-export function inspect(snapshot: Snapshot, kind: Inspection, target: string) {
+export function inspect(snapshot: SourceView, kind: Inspection, target: string) {
     switch (kind) {
     case "locate": return locate(snapshot, target);
     case "instructions": return inspectGuidance(snapshot, target);

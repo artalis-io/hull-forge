@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { check } from "../protocol/types.ts";
-import type { Snapshot } from "./snapshot.ts";
+import type { SourceView } from "./snapshot.ts";
 import { sourceFiles, instructionsFor } from "./index.ts";
 import { rankSymbols } from "./symbols.ts";
 
-export function locate(snapshot: Snapshot, name: string) {
+export function locate(snapshot: SourceView, name: string) {
     check(/^[A-Za-z_$][\w$]{0,127}$/.test(name), "invalid_identifier");
     const files = sourceFiles(snapshot);
     const definitions = rankSymbols(files, name, ".").filter(d => d.name === name);

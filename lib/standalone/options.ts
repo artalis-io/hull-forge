@@ -9,6 +9,10 @@ export const version = "Hull Forge 0.1.0";
 export const usage = [
     version + "   --version   --help",
     "Interactive: Enter starts a task, /help lists commands. --line uses plain text.",
+    "Development defaults: --tool-calls 64 --rounds 48 --timeout 900 (seconds, includes final answer).",
+    "--profile qualification restores 8 calls, 12 rounds, 180 seconds and bounded snapshots.",
+    "Development indexes larger selections for read access. Use --list --include PATH to preview scope.",
+    "Context/output defaults: Herding Sparks up to 65536/4096, compatible or qualification 8192/1024.",
     "forge --sessions [OFFSET] | --history ID  Browse this directory offline across baselines.",
     "forge --reconcile ID --include PATH [--accept-plan DIGEST --allow-write FILE TASK]",
     "forge --stdio --include PATH [--resume ID] [--allow-write FILE]  Editor protocol v1",
@@ -33,6 +37,8 @@ export const usage = [
 
 export function options(args: string[], fallback: string) {
     let model = fallback, provider = "compatible", window = 8192, output = 1024;
+    let profile = "development", calls = 64, rounds = 48, seconds = 900;
+    const overrides = new Set<string>();
     let planner = false, locate = "";
     let inspection: Inspection | undefined, projectTokens: number | undefined, readLines: number | undefined;
     let experiment = "", repairFrom = "", reuse = false, batches = false;
@@ -53,7 +59,16 @@ export function options(args: string[], fallback: string) {
             locate = take();
             continue;
         }
-        switch (args[i]) {
+        const flag = args[i];
+        if (["--profile", "--tool-calls", "--rounds", "--timeout", "--context", "--output"].includes(flag)) {
+            check(!overrides.has(flag), "duplicate_limit");
+            overrides.add(flag);
+        }
+        switch (flag) {
+        case "--profile": profile = take(); break;
+        case "--tool-calls": calls = Number(take()); break;
+        case "--rounds": rounds = Number(take()); break;
+        case "--timeout": seconds = Number(take()); break;
         case "--plan-context": planner = true; break;
         case "--project-tokens": projectTokens = Number(take()); break;
         case "--read-lines": readLines = Number(take()); break;
@@ -100,7 +115,20 @@ export function options(args: string[], fallback: string) {
         && (!(review || exportPatch || list || probe) || (!prompt && !headless))
         && (!(resume || latest || review || exportPatch) || !constraints.length)
         && (!headless || ((prompt || repairFrom) && roots.length)) && prompt.length <= promptCharacters, "invalid_arguments");
-    check(validModelLimits(window, output), "invalid_limits");
+    check(profile === "development" || profile === "qualification", "invalid_profile");
+    const development = profile === "development" && !experiment && !repairFrom;
+    if (!development) {
+        check(!["--tool-calls", "--rounds", "--timeout"].some(flag => overrides.has(flag)), "fixed_profile");
+        calls = 8; rounds = 12; seconds = 180;
+    }
+    const discovered = development && provider === "herding";
+    if (discovered && !overrides.has("--context")) window = 65536;
+    const autoOutput = discovered && !overrides.has("--output");
+    if (autoOutput) output = Math.min(4096, Math.floor(window / 4));
+    check(validModelLimits(window, output) && Number.isSafeInteger(calls) && calls >= 1 && calls <= 128 &&
+        Number.isSafeInteger(rounds) && rounds >= 2 && rounds <= 96 &&
+        Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 900, "invalid_limits");
+    const limits = development ? { calls, rounds, autoOutput } : undefined;
     check(!experiment || (/^B[0-4]$/.test(experiment) && provider === "herding" && headless &&
         !resume && !latest && window === 16384 && output === 1536), "invalid_experiment");
     check(!repairFrom || (/^[a-f0-9]{64}$/.test(repairFrom) && !experiment && !prompt && !latest &&
@@ -119,6 +147,6 @@ export function options(args: string[], fallback: string) {
     if (projectTokens !== undefined)
         check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
             projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
-    return { reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    return { limits, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }

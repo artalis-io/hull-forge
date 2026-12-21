@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { sessionTurns, promptCharacters } from "../protocol/limits.ts";
+import type { TurnLimits } from "../protocol/limits.ts";
 import { Fault, check } from "../protocol/types.ts";
 import type { Compaction, Fact, KeyLimits, Message, Model, Provider, Request, Schema, State } from "../protocol/types.ts";
 import { Stop, waiting } from "../protocol/cancel.ts";
@@ -31,6 +32,7 @@ export class Queues {
 }
 
 type Ports = {
+    limits?: TurnLimits,
     projectForRequest?: (project: readonly Message[]) => Message[],
     projectHistory?: (history: Message[], project: readonly Message[]) => Message[],
     experimentalCalls?: 8 | 16 | 32,
@@ -100,8 +102,16 @@ export class Agent {
         this.messageCount++;
     }
 
+    private outputLimit(model: Model, key: KeyLimits) {
+        const requested = this.ports.maxOutput ?? 512;
+        if (!this.ports.limits?.autoOutput) return requested;
+        const { window } = capacity(model, key, requested, this.ports.maxContext);
+        return Math.min(requested, Math.max(1, Math.floor(window / 4)));
+    }
+
     private async reduce(model: Model, limits: KeyLimits, tools: Schema[], stop: Stop, reason: Compaction["reason"]) {
-        const { maxContext, maxOutput = 512, provider } = this.ports;
+        const { maxContext, provider } = this.ports;
+        const maxOutput = this.outputLimit(model, limits);
         const { input, window } = capacity(model, limits, maxOutput, maxContext);
         check(input > 0, "context_exhausted");
         const reserve = Math.min(16384, Math.floor(window / 5));
@@ -155,7 +165,7 @@ export class Agent {
             this.emit({ type: "request", model: request.model, maxTokens: request.maxTokens, estimatedInput });
             stop.check();
             const stream = provider.stream(JSON.parse(JSON.stringify(request)), stop);
-            const response = await collect(stream, stop, e => this.emit(e), remaining, request.maxTokens);
+            const response = await collect(stream, stop, e => this.emit(e), remaining, request.maxTokens, !!this.ports.limits);
             stop.check();
             if ("message" in response) {
                 this.measured = anchor(request.model, request.messages.length + 1, request.tools, response.usage);
@@ -189,27 +199,46 @@ export class Agent {
             const catalog = await waiting(stop, provider.discover(stop, modelId));
             const model = catalog.models.find(m => m.id === modelId);
             check(model, "model_unavailable");
-            const tools = model.tools === "yes" ? dispatch.schemas() : [];
-            let remaining: number = this.ports.experimentalCalls ?? 8, recovered = false;
+            const available = model.tools === "yes" ? dispatch.schemas() : [];
+            const limits = this.ports.limits;
+            const rounds = limits?.rounds ?? (this.ports.experimentalCalls ? 33 : 12);
+            let remaining: number = limits?.calls ?? this.ports.experimentalCalls ?? 8, recovered = false;
             for (let round = 0; ; round++) {
                 stop.check();
-                check(round < (this.ports.experimentalCalls ? 33 : 12), "round_limit");
+                check(round < rounds, "round_limit");
+                const final = !!limits && (remaining === 0 || round === rounds - 1);
+                const tools = final ? [] : available;
                 for (const text of this.queue.drain("steering")) this.append({ role: "user", content: text });
                 if (this.ports.autoCompact) await this.reduce(model, catalog.limits, tools, stop, "threshold");
                 const request = () => {
                     const messages = this.prompt(this.messages);
-                    const b = budget(model, catalog.limits, messages, tools, this.ports.maxOutput ?? 512,
+                    if (final) messages.push({ role: "user", content:
+                        "Tool budget reached. Answer from existing evidence now. State incomplete work and unverified claims. Do not request tools." });
+                    const b = budget(model, catalog.limits, messages, tools, this.outputLimit(model, catalog.limits),
                         this.measured, this.ports.maxContext);
                     return this.response({ model: model.id, tools, messages, maxTokens: b.maxTokens },
-                        b.estimatedInput, stop, remaining);
+                        b.estimatedInput, stop, final ? 0 : remaining);
                 };
-                let reply = await request();
-                if (!reply && !recovered) {
-                    recovered = true;
+                let reply;
+                try {
+                    reply = await request();
+                    if (!reply && !recovered) {
+                        recovered = true;
+                        this.move("preparing");
+                        if (await this.reduce(model, catalog.limits, tools, stop, "overflow")) reply = await request();
+                    }
+                } catch (e) {
+                    // A batch larger than the remaining allowance was never dispatched.
+                    if (!limits || final || !(e instanceof Fault) || e.message !== "call_limit") throw e;
+                    remaining = 0;
                     this.move("preparing");
-                    if (await this.reduce(model, catalog.limits, tools, stop, "overflow")) reply = await request();
+                    continue;
                 }
                 check(reply, "prompt_too_long");
+                if (final) {
+                    this.measured = undefined;
+                    check(reply.content.trim().length > 0, "call_limit");
+                }
                 check(!reply.calls.length || tools.length, "tools_disabled");
                 for (const call of reply.calls) {
                     check(!this.seen.has(call.id), "repeated_call");

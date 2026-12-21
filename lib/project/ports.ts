@@ -5,6 +5,7 @@ import type { Checkpoint } from "./checkpoints.ts";
 import type { Stop } from "../protocol/cancel.ts";
 import type { SessionEvent, State } from "../protocol/types.ts";
 import type { prepare } from "./prepare.ts";
+import type { SourceView } from "./snapshot.ts";
 
 export type { Checkpoint, SessionStore } from "./checkpoints.ts";
 
@@ -14,6 +15,7 @@ export type StartSession = (input: Record<string, unknown>, writable: string[],
         contextPlan?: () => { excerpts: string[], invalidated: string[], originalEstimate: number, projectedEstimate: number }
         observations?: Pick<Observations, "save" | "summary" | "resolve">
         prepared: ReturnType<typeof prepare>
+        source?: SourceView
         agent: {
             readonly remainingTurns: number
             run(prompt: string, model: string, stop: Stop): Promise<State>

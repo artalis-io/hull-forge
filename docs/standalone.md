@@ -53,10 +53,24 @@ forge --reconcile SESSION_ID --include src --include tests \
 
 Accepting the plan authorizes the new turn. Transferred changes remain pending review. Forge retains objectives, constraints, decisions, obligations and the deployment pin. It reopens plan steps and drops old evidence, cached reads, chat history and verification reports. The source session and checkout stay unchanged. A changed plan requires another preview.
 
+## Turn budgets
+
+| Profile | Tool calls | Rounds | Seconds | Context / output tokens |
+|---|---:|---:|---:|---:|
+| Development, Herding Sparks | 64 | 48 | 900 | Up to 65,536 / 4,096 |
+| Development, OpenAI-compatible | 64 | 48 | 900 | 8,192 / 1,024 |
+| Qualification | 8 | 12 | 180 | 8,192 / 1,024 |
+
+Development is the default. Set `--tool-calls` (1–128), `--rounds` (2–96) and `--timeout` (1–900 seconds) per turn. One round can request several tools. Probes, retries and compaction can add inference requests. Once calls run out or only one round remains, Forge asks for an answer without tools. An oversized batch is skipped in full. A timeout, exhausted context, interrupted stream or expired authorization can still prevent an answer.
+
+Use `--context` and `--output` to configure the deployment. Herding Sparks applies advertised model and key limits and caps automatic output at a quarter of the effective window. Set compatible endpoint limits explicitly when they differ from the defaults. Larger allowances can increase inference consumption. Use `--profile qualification` for the original fixed turn behavior. Matched experiments and repair handoffs retain their own budgets.
+
 ## Workspace and control
 
 - `--include` selects individual UTF-8 files or directories. Supplying paths authorizes disclosure of their selected contents, task notes, tool results and history to the configured endpoint. Preview the paths first. Directory discovery uses a [source suffix list](../lib/standalone/workspace.ts), skips hidden paths, symlinks and common build directories, and does **not** implement Git ignore rules. Include AGENTS.md explicitly when selecting subdirectories. Without selections interactive mode asks for confirmation. Headless mode requires explicit selection.
-- The root filesystem grant is broader than the application selection. Use a trusted, stable checkout. The baseline digest covers selected paths and text, including uncommitted changes. It is not a Git commit or an atomic snapshot. Limits are 256 files, 32 KiB per ordinary file, 64 KiB per recognized instruction file and 256 KiB combined. See [large instructions and bounded reads](standalone-hardening.md). Narrow the selection when needed.
+- Use a trusted, stable checkout. The filesystem grant extends beyond the selection. The baseline binds selected paths and text, including uncommitted changes. A scan is non-atomic and independent of Git.
+- The persisted overlay base fits 256 files and 256 KiB combined, with 32 KiB per ordinary file and 64 KiB per recognized instruction file. Qualification requires the entire selection to fit. See [large instructions and bounded reads](standalone-hardening.md).
+- Larger development selections use an index of up to 8,192 files, 1 MiB per file and 32 MiB total. Forge hashes the selection at startup, pins writable files, guidance and a small root README in the overlay base, and checks other files against their hashes on demand. Tool observations may persist in history. Read, list and search results support paging. Narrow the selection or write grants if the pinned files exceed the overlay limits. Start a fresh session to edit an unpinned file. If a read reports `workspace_changed`, inspect the checkout and reconcile before continuing.
 - Repeating `--allow-write FILE` permits proposed edits to selected files only. During generation type to steer, use `/follow TEXT` to queue a follow-up or Ctrl-C to cancel. Use `--line` for line input without active steering.
 - `/task` shows the objective, constraints, decisions, evidence and open obligations. Add notes with `/constraint`, `/decision`, `/evidence` or `/obligation` followed by text. Change the goal with `/objective TEXT`. Resolve an obligation with `/resolve N` using one-based order. Only operator commands update these fields. They survive `/compact`, forks and resume. Each engineering request includes the current task projection. It drops stale evidence when the overlay digest changes and limits evidence to the configured context budget. Mandatory facts can exhaust a small context.
 - Use `/files` to list pending spans and `/usage` for provider totals and the estimated project allocation. Inspect `/diff` before `/approve`. Use `/approve PATH` or `/reject PATH` after a full review to decide one file. Each decision clears the review receipt and groups remaining edits into one undo step. Review again before the next decision. Use `/undo` or `/reject` for pending changes. Approval records an overlay revision. No file is applied. Quit with `/quit`.
@@ -68,7 +82,7 @@ forge --review --include src --include tests --resume SESSION_ID
 forge --export --include src --include tests --resume SESSION_ID > ../review.patch
 ```
 
-The headless response includes the proposal and answer. Run receipts record provider usage including probes, unresolved requests, tool outcomes, baseline, overlay digest and elapsed time. Completed turns can contain denied tools. Check `toolErrors` and `verification` separately. No tests run on the proposed change. SQLite under Hull state `hull-forge/forge.db` stores plaintext snapshots, history, receipts and task notes. Protect this directory. The last completed checkpoint survives interruption. No in-flight recovery is promised. Existing limits include 16 turns per session, a three-minute turn timeout, a ten-minute authorization lifetime and 16 MiB per checkpoint.
+The headless response includes the proposal and answer. Run receipts record provider usage including probes, unresolved requests, tool outcomes, baseline, overlay digest and elapsed time. Completed turns can contain denied tools. Check `toolErrors` and `verification` separately. No tests run on the proposed change. SQLite under Hull state `hull-forge/forge.db` stores plaintext snapshots, history, receipts and task notes. Protect this directory. The last completed checkpoint survives interruption. No in-flight recovery is promised. Checkpoints remain limited to 16 MiB. Authorization lasts ten minutes and can expire before a longer turn finishes. After 16 turns, use `--carry ID` with a reviewed session and a new prompt.
 
 ## Qualification · macOS ARM64
 

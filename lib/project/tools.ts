@@ -8,6 +8,7 @@ import type { Plan } from "./registry.ts";
 import { maxBytes } from "../tools/contracts.ts";
 import { lines, changedLines } from "./lines.ts";
 import { Snapshot, bytes, validPath } from "./snapshot.ts";
+import type { SourceView } from "./snapshot.ts";
 
 // Track reachable positions without translating model patterns into regular expressions.
 function glob(pattern: string, path: string) {
@@ -40,12 +41,16 @@ function output(value: unknown): Outcome {
     return { ok: true, text, bytes: length };
 }
 
-function query(snapshot: Snapshot, p: Plan) {
+function query(snapshot: SourceView, p: Plan, indexed: boolean) {
     const file = snapshot.get(p.path);
     const limit = Math.min(100, p.limit ?? 100);
     const items: unknown[] = [];
     let remaining = maxBytes - 128;
+    let skip = p.kind === "read" ? 0 : (p.offset ?? 1) - 1;
+    const page = () => output({ items, truncated: true,
+        next_offset: indexed ? (p.offset ?? 1) + items.length : undefined });
     function add(item: unknown) {
+        if (skip > 0) { skip--; return true; }
         remaining -= bytes(JSON.stringify(item)) + 1;
         if (remaining < 0 || items.length === limit) {
             check(items.length, "line_too_large");
@@ -75,13 +80,13 @@ function query(snapshot: Snapshot, p: Plan) {
             const data = lines(snapshot.get(path)!.content);
             for (let i = 0; i < data.length; i++) {
                 if (data[i].includes(p.pattern!) && !add({ path, line: i + 1, text: data[i] }))
-                    return output({ items, truncated: true });
+                    return page();
             }
         } else if (p.kind === "find") {
-            if (glob(p.pattern!, relative) && !add(path)) return output({ items, truncated: true });
+            if (glob(p.pattern!, relative) && !add(path)) return page();
         } else {
             const entry = relative.includes("/") ? relative.split("/")[0] + "/" : relative;
-            if (!seen.has(entry) && !add(entry)) return output({ items, truncated: true });
+            if (!seen.has(entry) && !add(entry)) return page();
             seen.add(entry);
         }
     }
@@ -146,14 +151,16 @@ type Reviewer = {
 }
 
 export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewer?: Reviewer,
-    observations?: { run(plan: Plan, execute: () => Outcome): Outcome }, batches = false, readLines?: number) {
+    observations?: { run(plan: Plan, execute: () => Outcome): Outcome }, batches = false, readLines?: number,
+    source: SourceView = snapshot) {
     check(writable.every(validPath), "invalid_write_path");
     const allowed = new Set(writable);
     const used = new Set<string>();
     const reviewPaths = new Set(reviewer?.paths);
     const delegated = new Set<string>();
     if (reviewer) check(reviewPaths.size && Array.from(reviewPaths).every(path => snapshot.get(path)), "invalid_review_path");
-    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines);
+    const indexed = source !== snapshot;
+    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines, indexed);
     return new ToolDispatcher<Plan>({
         id: "snapshot",
         async run(p, id, stop): Promise<Outcome> {
@@ -165,8 +172,8 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
                 }
                 // Validate continuation against the live overlay before consulting cached pages.
                 if (p.kind === "read" && p.revision !== undefined)
-                    check(snapshot.get(p.path)?.revision === p.revision, "stale_revision");
-                const execute = () => p.edits ? batch(snapshot, p.edits) : p.kind === "edit" || p.kind === "write" ? mutate(snapshot, p) : query(snapshot, p);
+                    check(source.get(p.path)?.revision === p.revision, "stale_revision");
+                const execute = () => p.edits ? batch(snapshot, p.edits) : p.kind === "edit" || p.kind === "write" ? mutate(snapshot, p) : query(source, p, indexed);
                 return observations ? observations.run(p, execute) : execute();
             } catch (e) {
                 if (e instanceof Fault) return { ok: false, code: e.message };

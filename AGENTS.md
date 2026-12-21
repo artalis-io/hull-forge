@@ -10,6 +10,7 @@ Users work on selected repository snapshots with a persistent overlay. Preserve 
 |---|---|
 | Resource discovery and expansion | `lib/resources/`, `tests/test_resources.ts` |
 | Source eligibility, symbol ranking and prompt budgeting | `lib/project/index.ts`, `lib/project/symbols.ts`, `lib/project/context.ts` |
+| Development and qualification profiles, selection index and overlay reads | `lib/standalone/options.ts`, `lib/standalone/workspace.ts`, `lib/standalone/catalog.ts`, `lib/project/repository.ts`, `tests/test_development.ts` |
 | Project context and snapshot tools | `lib/project/`, `qualification/project.ts.in`, `tests/test_project.ts` |
 | Checkpoint contracts, recovery and SQLite | `lib/project/checkpoints.ts`, `lib/project/metadata.ts`, `lib/project/checkpoint-input.ts`, `lib/project/history.ts`, `lib/project/store.ts` |
 | Saved session navigation | `lib/project/navigation.ts`, `qualification/hs-project-session.ts.in` |
