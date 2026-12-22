@@ -52,6 +52,10 @@ jobs:
         run: sh qualification/import.sh
       - name: Hull capture and read-only Forge MCP server
         run: sh qualification/mcp.sh
+      - name: Native MCP profiles and offline queue
+        run: |
+          sh qualification/queue.sh
+          sh scripts/build-mcp.sh "$RUNNER_TEMP/forge-mcp-bin"
       - name: Budgeted delegation with simulated streams
         run: sh qualification/delegate.sh
       - name: Offline worker routing

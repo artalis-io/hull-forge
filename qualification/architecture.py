@@ -86,7 +86,15 @@ restrict("supervisor/binding.ts", "protocol/", "delegation/contracts.ts", "workf
          "workflow/store.ts", "economics/measurement.ts")
 restrict("workflow/commands.ts", "protocol/", "workflow/", "economics/", "delegation/contracts.ts")
 restrict("supervision/", *pure, *evidence)
-restrict("mcp/tools.ts", *pure, *evidence, "mcp/server.ts")
+restrict("mcp/tools.ts", *pure, *evidence, "mcp/server.ts", "mcp/schema.ts")
+restrict("mcp/", *pure, *evidence, "mcp/", "services/ports.ts")
+restrict("services/ports.ts", *pure)
+for name in ("mcp/jobs.ts", "mcp/query.ts"):
+    restrict(name, *pure, "mcp/schema.ts", "mcp/server.ts", "services/ports.ts")
+for name in ("standalone/mcp.ts", "services/jobs.ts", "services/query.ts"):
+    for dep in closures[name]:
+        if dep.startswith(("providers/", "agent/", "egress/", "project/gateway", "delegation/worker", "hull:db")):
+            raise SystemExit(f"MCP query path reaches execution: {name} -> {dep}")
 restrict("resources/", *pure, "resources/")
 restrict("tools/dispatcher.ts", *pure, "tools/contracts.ts")
 restrict("project/metadata.ts", *pure)

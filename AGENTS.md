@@ -23,6 +23,7 @@ Users work on selected repository snapshots with a persistent overlay. Preserve 
 | Typed reviews and output defaults | `lib/delegation/review.ts`, `lib/delegation/output.ts`, `tests/test_release.ts` |
 | Worker scope, accounting and replay | `lib/delegation/`, `qualification/delegate.sh`, `docs/delegation.md` |
 | Hull capture and bounded evidence | `scripts/capture-hull.py`, `lib/supervision/` |
+| Native Codex integration | [Setup](docs/codex-mcp.md), `lib/services/`, `lib/standalone/mcp.ts`, `lib/standalone/worker.ts`, `lib/delegation/queue.ts`, `qualification/codex-mcp.sh` |
 | MCP transport and tools | `lib/mcp/`, `qualification/mcp.ts.in`, `qualification/mcp.sh` |
 | Operator import | `scripts/import-project.py` |
 | Offline entry and capability grants | `app.ts` |
@@ -44,6 +45,8 @@ Users work on selected repository snapshots with a persistent overlay. Preserve 
 | Session events and recovery | `lib/sessions/journal.ts`, `lib/sessions/recovery.ts`, `lib/sessions/sqlite.ts` |
 
 ## Preserve the boundaries
+
+The [Codex MCP profile](docs/codex-mcp.md) defaults to read-only inspection. Keep MCP adapters behind the service interfaces in `lib/services/ports.ts`. Only the separate worker may initiate inference. Keep its credentials and queue outside the checkout. Preserve the request ID and prompt across delivery retries. Never infer permission to resubmit interrupted work or apply a returned patch.
 
 Use the [architecture review](docs/harness-review.md#architecture-review) when adding capabilities. Resource discovery consumes a read-only source. Keep credentials, concrete gateway transports and SQLite connections out of the interactive command loop. The generic dispatcher lives in `lib/tools/dispatcher.ts`. The original fixture adapter lives in `lib/tools/dispatch.ts`.
 
@@ -78,6 +81,7 @@ sh qualification/project.sh
 sh qualification/hs-project.sh
 sh qualification/import.sh
 sh qualification/mcp.sh
+sh qualification/queue.sh
 sh qualification/delegate.sh
 sh qualification/route.sh
 sh qualification/work.sh
@@ -87,6 +91,15 @@ python3 qualification/architecture.py
 python3 qualification/mediation.py
 sh qualification/prove-disclosure.sh
 git diff --check
+```
+
+For native MCP changes, use a separate output directory from the legacy capture server. These client checks use temporary Codex homes and a simulated worker. They require Codex and jq.
+
+```sh
+bin=$(mktemp -d)
+sh scripts/build-mcp.sh "$bin"
+bash qualification/codex-mcp.sh "$bin/forge-mcp"
+bash qualification/codex-mcp.sh "$bin/forge-mcp-jobs" --jobs
 ```
 
 Add agent regressions to `tests/test_agent.ts` and injected gateway tests to `qualification/test_herding.ts.in`. The latter runs in a staged profile. For strict checking, generate declarations with `hull types` and run a native TypeScript compiler with `tsc -p .`. Hull erases types during assembly.

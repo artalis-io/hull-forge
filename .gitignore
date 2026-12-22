@@ -19,3 +19,7 @@ __pycache__/
 /forge-supervise
 
 /forge
+
+/forge-mcp-jobs
+/forge-mcp-worker
+/.codex/config.toml

@@ -11,7 +11,7 @@ import type { Inspection } from "./input.ts";
 const js = /\.[cm]?[jt]sx?$/i;
 const c = /\.[ch]$/i;
 
-function sites(snapshot: SourceView, kind: Inspection, name: string) {
+export function symbolLocations(snapshot: SourceView, kind: "definition" | "references" | "callers", name: string) {
     check(/^[A-Za-z_$][\w$]{0,127}$/.test(name), "invalid_identifier");
     const files = sourceFiles(snapshot).filter(f => js.test(f.path) || c.test(f.path));
     const declarations = new Set(rankSymbols(files, name, ".").filter(d => d.name === name)
@@ -87,6 +87,6 @@ export function inspect(snapshot: SourceView, kind: Inspection, target: string) 
     case "instructions": return inspectGuidance(snapshot, target);
     case "impact":
     case "dependencies": return dependencies(snapshot, kind, target);
-    default: return sites(snapshot, kind, target);
+    default: return symbolLocations(snapshot, kind, target);
     }
 }

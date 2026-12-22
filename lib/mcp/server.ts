@@ -4,6 +4,7 @@ import { Fault, record } from "../protocol/types.ts";
 type Fields = Record<string, unknown>
 export type Tool = {
     name: string, description: string, inputSchema: Fields,
+    effect?: "inference" | "cancel"
     call(args: Fields): unknown
 }
 
@@ -13,12 +14,11 @@ function error(id: unknown, code: number, message: string) {
     return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
-// One initialized client per stdio process. Tools are synchronous, read-only
-// queries over the capture pinned when this process started.
+// One initialized client per stdio process. A worker submission only enqueues work.
 export function server(tools: Tool[]) {
     let phase = "new";
-    const descriptors = tools.map(({ name, description, inputSchema }) => ({
-        name, description, inputSchema, annotations: { readOnlyHint: true, openWorldHint: false }
+    const descriptors = tools.map(({ name, description, inputSchema, effect }) => ({
+        name, description, inputSchema, annotations: { readOnlyHint: !effect, openWorldHint: effect === "inference" }
     }));
     return function handle(line: string) {
         if (line.length > 65536) return error(null, -32600, "Request too large");
@@ -45,7 +45,7 @@ export function server(tools: Tool[]) {
                 || typeof clientInfo.name !== "string" || typeof clientInfo.version !== "string") return invalid();
             phase = "starting";
             return reply({ protocolVersion: versions.includes(protocolVersion) ? protocolVersion : versions[0],
-                capabilities: { tools: { listChanged: false } }, serverInfo: { name: "hull-forge", version: "0.1.0" } });
+                capabilities: { tools: { listChanged: false } }, serverInfo: { name: "hull-forge", version: "0.1.1" } });
         }
         if (phase !== "ready") return error(id, -32002, "Not initialized");
         if (method === "tools/list") return params.cursor === undefined ? reply({ tools: descriptors }) : invalid();

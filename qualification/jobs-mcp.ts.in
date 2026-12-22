@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { db } from "hull:db";
+import { jobTools } from "./lib/mcp/jobs.ts";
+import { jobs } from "./lib/services/jobs.ts";
+import { queue } from "./lib/delegation/queue.ts";
+import { selection, serve } from "./lib/standalone/mcp.ts";
+
+app.manifest({
+    modules: ["hull/fs@1", "hull/db@1", "hull/encoding@1", "hull/crypto@1"],
+    fs: { read: ["."] }
+});
+
+app.main(ctx => {
+    const [option, name, ...args] = ctx.args;
+    if (option !== "--queue" || !name) return 2;
+    try {
+        const source = selection(args, false);
+        const { store } = queue(db.default(), name, source.baseline);
+        const { tasks, proposals } = jobs(store, source.files);
+        return serve(ctx, source, jobTools(tasks, proposals));
+    } catch {
+        ctx.stderr.write("Forge MCP needs a matching worker database, queue and source selection.\n");
+        return 2;
+    }
+});

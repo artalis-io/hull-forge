@@ -8,8 +8,15 @@ import { readInput } from "../project/input.ts";
 import type { Open } from "../providers/herding.ts";
 import { identifier, task } from "./task.ts";
 import { delegation } from "./worker.ts";
+import type { Task } from "./task.ts";
 import { TaskLedger } from "./ledger.ts";
 import { grants } from "./grants.ts";
+
+export function runJob(db: Hull.DbConnection, job: Task, key: string, ledger: TaskLedger, stop: Stop, open?: Open) {
+    const transport = scoped(job, key, receipts(db, "@worker", job.id), open);
+    return delegation(job, ledger, meter =>
+        projectLauncher(job.host, job.model, transport, { tools: job.tools, maxOutput: job.maxOutput, meter }), stop).run();
+}
 
 export async function workerCli(ctx: Hull.MainContext, db: Hull.DbConnection, open?: Open) {
     const stop = new Stop();
@@ -33,10 +40,7 @@ export async function workerCli(ctx: Hull.MainContext, db: Hull.DbConnection, op
         const key = ctx.stdin.readSecret()?.trim();
         check(key, "missing_key");
         const job = task(readInput(ctx), policy);
-        const transport = scoped(job, key, receipts(db, "@worker", job.id), open);
-        const worker = delegation(job, ledger, meter =>
-            projectLauncher(host, model, transport, { tools: job.tools, maxOutput: job.maxOutput, meter }), stop);
-        const report = await worker.run();
+        const report = await runJob(db, job, key, ledger, stop, open);
         ctx.stdout.write(JSON.stringify(report) + "\n");
         return report.status === "completed" ? 0 : report.status === "cancelled" ? 130 : 1;
     } catch (e) {

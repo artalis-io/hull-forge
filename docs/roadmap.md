@@ -2,6 +2,10 @@
 
 **Standalone track active.** The owner approved [S1](standalone.md) including persistent task state, compatible inference and feasibility review. The [enterprise checkpoint](resumption.md) at `f32743d` remains paused. No native broker integration, frontier benchmark, publication or automatic review delegation.
 
+## Codex first
+
+[Native MCP integration](codex-mcp.md) uses shared query and delegation interfaces (MCP0), read-only native inspection (MCP1) and project registration tested with Codex (MCP2). Bounded delegation (MCP3), durable jobs with cooperative cancellation (MCP4) and explicit patch retrieval (MCP5) have local simulated-provider coverage. Claude client qualification remains separate. MCP6 needs a matched live trial measuring verified outcomes, interventions, latency and both models’ actual usage. Keep automatic review delegation disabled.
+
 ## Standalone hardening
 
 H1–H4 are active in Forge. [H5–H8](standalone-hardening.md#h5--terminal-review) add terminal navigation, explicit session continuation, a scripted external repair control and native Linux CI. Live autonomous repair remains open. [Initial hardening results](standalone-hardening.md) include native navigation checks and measured read-page costs. Keep execution budgets unchanged, planning and reuse opt-in and live optimization campaigns deferred. [S2 review](evidence/standalone-live-2026-12-20/s2-review.md) and [matched results](evidence/standalone-live-2026-12-20/s2-matched.md) are the baseline. Hull development execution remains the upstream dependency for the autonomous repair trial.

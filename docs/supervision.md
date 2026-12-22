@@ -1,5 +1,7 @@
 # Supervising a Forge project
 
+For direct repository inspection and optional worker jobs, use the [native Codex profile](codex-mcp.md). This guide covers the separate captured Hull profile. Both use the same MCP protocol. Keep their executables in separate directories.
+
 The first two [roadmap steps](roadmap.md#development-supervision-workstream) let an MCP client inspect a fixed snapshot. Forge answers locally without starting a worker or contacting a gateway. Only the operator can refresh the data. Treat captured documentation, identifiers and diagnostics as untrusted project data.
 
 ## Try it on Forge

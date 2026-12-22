@@ -31,11 +31,16 @@ export class TaskLedger implements Ledger {
                 id, key, fingerprint]) === 1, "task_conflict");
     }
 
-    status(id: string): Report {
+    find(id: string): Report | undefined {
         const row = this.db.query<{report: string | null}>(
             "SELECT report FROM forge_tasks_v1 WHERE id=?", [id])[0];
-        check(row, "task_not_found");
-        return row.report === null ? { taskId: id, status: "running" } : JSON.parse(row.report);
+        if (row) return row.report === null ? { taskId: id, status: "running" } : JSON.parse(row.report);
+    }
+
+    status(id: string): Report {
+        const report = this.find(id);
+        check(report, "task_not_found");
+        return report;
     }
 
     proposal(id: string, digest: string) {

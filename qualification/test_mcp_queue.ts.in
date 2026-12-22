@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { db } from "hull:db";
+import { queue } from "../lib/delegation/queue.ts";
+import { jobs } from "../lib/services/jobs.ts";
+import type { Grant } from "../lib/services/jobs.ts";
+import { jobTools } from "../lib/mcp/jobs.ts";
+import { server } from "../lib/mcp/server.ts";
+
+const grant: Grant = { name: "fixture", baseline: "A", limit: 3, release: "status",
+    policy: { host: "example.invalid", model: "fixture", paths: ["file.ts"], writable: [], tools: [],
+        taskClass: "explain", budget: { tokens: 2048, requests: 1, timeoutMs: 2000 } } };
+function refuses(run: () => unknown) {
+    let refused = false;
+    try { run(); } catch { refused = true; }
+    test.ok(refused);
+}
+test("MCP admission, restart, cancellation, release and lifetime caps", () => {
+    const sql = db.default();
+    const q = queue(sql, "fixture", "A", grant);
+    const { tasks, proposals } = jobs(q.store, []);
+    test.eq(proposals, undefined);
+    const tools = jobTools(tasks, proposals);
+    const handle = server(tools);
+    handle(JSON.stringify({ id: 1, jsonrpc: "2.0", method: "initialize", params: {
+        protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "fixture", version: "1" } } }));
+    handle(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+    const listed = JSON.parse(JSON.stringify(handle('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')));
+    test.eq(listed.result.tools.find((t: {name:string}) => t.name === "forge_delegate").annotations.readOnlyHint, false);
+    test.ok(!JSON.stringify(listed).includes("forge_patch"));
+    const submit = tools.find(t => t.name === "forge_delegate")!;
+    for (const field of ["host", "model", "writable", "paths", "tokens", "release", "taskClass", "key"])
+        refuses(() => submit.call({ requestId: "a", prompt: "explain", [field]: "override" }));
+    refuses(() => tasks.submit("../bad", "x"));
+    refuses(() => tasks.submit("a", "x".repeat(2049)));
+    tasks.submit("a", "cancel before running");
+    tasks.cancel("a");
+    test.eq(q.take(), undefined);
+    test.ok(JSON.stringify(tasks.result("a")).includes("cancelled"));
+    tasks.submit("b", "bounded");
+    const current = q.take()!;
+    const restored = queue(sql, "fixture", "A", grant);
+    const replay = jobs(restored.store, []).tasks;
+    test.ok(JSON.stringify(replay.submit("b", "bounded")).includes("running_or_interrupted"));
+    refuses(() => replay.submit("b", "conflict"));
+    test.eq(restored.take(), undefined);
+    replay.cancel("b");
+    test.eq(q.store.get(current.id).state, "stopping");
+    replay.submit("c", "summary");
+    const third = q.take()!;
+    const job = { id: third.id, key: third.id, fingerprint: "test" };
+    q.ledger.claim(job);
+    q.ledger.finish(job, { taskId: job.id, status: "completed", summary: "PRIVATE", error: "private_marker", questions: ["PRIVATE"] });
+    const output = JSON.stringify(replay.result("c"));
+    test.ok(output.includes("completed") && !output.includes("PRIVATE") && !output.includes("private_marker"));
+    refuses(() => replay.submit("d", "exceeds cap"));
+    refuses(() => queue(sql, "other", "A"));
+    refuses(() => queue(sql, "fixture", "B"));
+    refuses(() => queue(sql, "fixture", "A", { ...grant, release: "patch" }));
+    sql.exec("DROP TABLE forge_mcp_releases");
+    refuses(() => replay.result("c"));
+});
