@@ -7,7 +7,7 @@ import { revision } from "../supervision/context.ts";
 
 import type { DelegationService, ProposalReader } from "./ports.ts";
 
-export type Grant = { name: string, baseline: string, policy: Policy, limit: number, release: "status" | "summary" | "patch" };
+export type Grant = { name: string, baseline: string, policy: Policy, limit: number, release: "status" | "summary" | "patch", profile?: string };
 export type Ticket = { id: string, prompt: string, state: "queued" | "claimed" | "cancelled" | "stopping" };
 export interface Store {
     grant: Grant
@@ -31,8 +31,10 @@ export function jobs(store: Store, files: { path: string, content: string }[]) {
     }
     function result(requestId: string) {
         const id = identity(requestId);
+        // A terminal report prevents future cancellation. Read the ticket last
+        // to observe cancellation that won before report persistence.
+        const report = store.report(id);
         const row = store.get(id);
-        const report = row.state === "claimed" || row.state === "stopping" ? store.report(id) : undefined;
         const stopped = row.state === "stopping" && report && report.status !== "running";
         const status = stopped ? "cancelled" : report && report.status !== "running" ? report.status :
             row.state === "claimed" ? "running_or_interrupted" : row.state;
@@ -44,9 +46,12 @@ export function jobs(store: Store, files: { path: string, content: string }[]) {
                 findings: report.review.findings.slice(0, 3)
             } : undefined
         } : {};
-        return publish(id, "result", { requestId, baseline, status, ...body,
+        const metadata = { requestId, baseline, status,
             error: report?.error ? "worker_failed" : undefined,
-            usage: report?.usage?.worker, verified: false });
+            usage: report?.usage?.worker, verified: false };
+        const result = { ...metadata, ...body };
+        return publish(id, "result", JSON.stringify(result).length <= 4096 ? result :
+            { ...metadata, proposal: body.proposal, toolFailures: body.toolFailures, truncated: true });
     }
     const tasks: DelegationService = {
         details: () => publish(name, "policy", { name, baseline, limit, release, taskClass: policy.taskClass, budget: policy.budget,
@@ -65,14 +70,17 @@ export function jobs(store: Store, files: { path: string, content: string }[]) {
     const proposals: ProposalReader | undefined = release === "patch" ? {
         page(requestId, digest, offset = 0) {
             const id = identity(requestId);
-            check(/^[a-f0-9]{64}$/.test(digest) && store.get(id).state === "claimed", "proposal_unavailable");
             const report = store.report(id);
-            check(report?.status === "completed" && report.proposal?.digest === digest, "proposal_unavailable");
+            check(/^[a-f0-9]{64}$/.test(digest) && report?.status === "completed" &&
+                report.proposal?.digest === digest && store.get(id).state === "claimed", "proposal_unavailable");
             const artifact = store.artifact(id, digest);
             const patch = gitPatch(files, artifact.patch, digest, policy.writable);
             check(Number.isSafeInteger(offset) && offset >= 0 && offset < patch.length, "invalid_offset");
-            const text = patch.slice(offset, offset + 512);
-            const end = offset + text.length;
+            const midPair = (at: number) => at > 0 && patch.codePointAt(at - 1)! > 0xffff;
+            check(!midPair(offset), "invalid_offset");
+            let end = Math.min(patch.length, offset + 512);
+            if (midPair(end)) end--;
+            const text = patch.slice(offset, end);
             return publish(id, "patch", { requestId, baseline, digest, offset, text,
                 next: end < patch.length ? end : null, verified: false });
         }

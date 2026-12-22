@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { check, Fault } from "../protocol/types.ts";
+import { check, Fault, validBearer } from "../protocol/types.ts";
 import { Stop } from "../protocol/cancel.ts";
 import { queue } from "../delegation/queue.ts";
 import { grants } from "../delegation/grants.ts";
@@ -11,7 +11,10 @@ import { capture } from "./workspace.ts";
 // Separate operator process. Neither the key nor the endpoint comes from a client.
 export async function listen(ctx: Hull.MainContext, sql: Hull.DbConnection, open?: Open) {
     try {
-        const [action, name, model, count, release, ...flags] = ctx.args;
+        const args = ctx.args.slice();
+        // Operator label for restart consistency. Only the gateway establishes key policy.
+        const profile = args[0] === "--profile" ? identifier(args.splice(0, 2)[1]) : undefined;
+        const [action, name, model, count, release, ...flags] = args;
         check(action === "--serve" && (release === "status" || release === "summary" || release === "patch"), "invalid_options");
         identifier(name);
         const policy = { host: ctx.env.HSCLI_API_HOST ?? "", model, ...grants(flags) };
@@ -23,9 +26,9 @@ export async function listen(ctx: Hull.MainContext, sql: Hull.DbConnection, open
         }
         prepare("validation", "Validate operator settings");
         const key = ctx.stdin.readSecret()?.trim();
-        check(key, "missing_key");
-        const { store, ledger, take } = queue(sql, name, baseline, { name, baseline, policy, limit: Number(count), release });
-        ctx.stdout.write(JSON.stringify({ ready: true, baseline, queue: name }) + "\n");
+        check(validBearer(key), "missing_key");
+        const { store, ledger, take } = queue(sql, name, baseline, { name, baseline, policy, limit: Number(count), release, profile });
+        ctx.stdout.write(JSON.stringify({ ready: true, baseline, queue: name, profile }) + "\n");
         ctx.stdout.flush();
         let active: Stop | undefined;
         ctx.signal.onabort = () => active?.cancel();

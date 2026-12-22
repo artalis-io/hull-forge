@@ -26,17 +26,21 @@ Other available tools are `forge_plan` for likely files and symbols, `forge_cont
 
 This grants the client the ability to initiate billable inference. Use only a trusted client, approved provider and approved files. A caller controls the task text. Maintain separate operator-owned databases for distinct grants and clients. The database contains plaintext prompts, reports and potentially patches. Keep it outside the repository in a private directory. Protect it and its SQLite sidecars.
 
-For example, set `FORGE_MODEL` to an authorized Herding Sparks deployment and `FORGE_KEY_FILE` to a protected file containing one key line. Run the following in a separate terminal at the project root. The worker reads its key once from stdin. Never put the key into Codex configuration or a prompt.
+Set `FORGE_MODEL` to an authorized Herding Sparks deployment. Run the worker in a separate terminal at the project root. Explicitly select the profile whose policy lists that deployment. For instance, replace `hscli` below with `hscli-mistral-eval` if you have that evaluation profile.
 
 ```sh
 umask 077
 state=$(mktemp -d)
 printf 'Queue database %s\n' "$state/jobs.db"
-HSCLI_API_HOST=api.sparks.herdingsparks.ai "$HOME/.local/bin/forge-mcp-worker" \
+"$HOME/.local/bin/forge-codex" worker --profile hscli \
   --hull-d "$state/jobs.db" --serve inspect "$FORGE_MODEL" 2 summary \
   --task-class explain --allow-read lib/project/activity.ts \
-  --tools none --tokens 16384 --requests 4 --timeout-ms 90000 < "$FORGE_KEY_FILE"
+  --tools none --tokens 16384 --requests 4 --timeout-ms 90000
 ```
+
+The launcher targets `api.sparks.herdingsparks.ai` and opens `$XDG_STATE_HOME/<profile>/api-key` (default state root `~/.local/state`) on stdin. The key must be a nonempty regular file owned by the operator with mode 400 or 600. There is no fallback to another profile. The local ready event reports the selected name. The grant binds that label across restarts. It cannot establish the key’s current policy or model availability. Restart after key rotation and use a new database when switching profiles.
+
+The native `forge-mcp-worker` still supports a manually supplied `HSCLI_API_HOST` and stdin redirection from a protected file. Never put keys into Codex configuration or prompts. To adjust only one worker’s output cap, add `--max-output 4096` to its grant at creation. The overall token, request and time limits still apply.
 
 Wait for the ready message. Use the printed absolute database path in a second terminal at the same project root.
 

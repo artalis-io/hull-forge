@@ -16,18 +16,29 @@ cleanup() {
 }
 trap cleanup EXIT
 if [ "${2:-}" = --jobs ]; then
-  bash qualification/mcp-worker-fixture.sh "$tmp/mock" > "$tmp/build.log" 2>&1 || { tail "$tmp/build.log"; exit 1; }
+  bash qualification/mcp-worker-fixture.sh "$tmp/forge-mcp-worker" > "$tmp/build.log" 2>&1 || { tail "$tmp/build.log"; exit 1; }
   setup="$root/scripts/forge-codex.sh"
+  cp "$setup" "$tmp/forge-codex"
   cd "$tmp"
   root=$PWD
   printf old > a.ts
-  printf 'test-only\n' > key
-  HSCLI_API_HOST=example.invalid ./mock --hull-d "$tmp/jobs.db" --serve fixture local 2 patch \
+  mkdir -p profiles/hscli profiles/hscli-test
+  : > profiles/hscli/api-key
+  printf 'invalid key\n' > profiles/hscli-test/api-key
+  if XDG_STATE_HOME="$tmp/profiles" bash ./forge-codex worker --profile hscli-test \
+    --hull-d "$tmp/invalid.db" --serve fixture local 2 patch \
     --allow-read a.ts --allow-write a.ts --task-class edit --tools write --tokens 4096 --requests 3 --timeout-ms 20000 \
-    < key >worker.log 2>worker.err &
+    >invalid.log 2>invalid.err; then exit 1; fi
+  grep -q '^missing_key$' invalid.err && test ! -s invalid.log || exit 1
+  printf 'test-only\n' > profiles/hscli-test/api-key
+  XDG_STATE_HOME="$tmp/profiles" bash ./forge-codex worker --profile hscli-test \
+    --hull-d "$tmp/jobs.db" --serve fixture local 2 patch \
+    --allow-read a.ts --allow-write a.ts --task-class edit --tools write --tokens 4096 --requests 3 --timeout-ms 20000 \
+    >worker.log 2>worker.err &
   worker=$!
   for _ in {1..60}; do grep -q '"ready":true' worker.log && break; sleep .1; done
   grep -q '"ready":true' worker.log || { cat worker.err; exit 1; }
+  grep -q '"profile":"hscli-test"' worker.log
   FORGE_MCP_BIN_DIR=$(dirname "$bin") bash "$setup" setup --queue fixture "$tmp/jobs.db" --include a.ts
   jq -nr --arg cwd "$root" '"[projects.\($cwd|tojson)]\ntrust_level = \"trusted\""' > "$CODEX_HOME/config.toml"
   bash "$setup" doctor | jq -e --arg command "$bin" '.command==$command'

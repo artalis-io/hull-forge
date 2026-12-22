@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Ticket, Store } from "../lib/services/jobs.ts";
+import { Snapshot } from "../lib/project/snapshot.ts";
+import { review } from "../lib/project/review.ts";
+import { gitPatch } from "../lib/project/export.ts";
 import { db } from "hull:db";
 import { queue } from "../lib/delegation/queue.ts";
 import { jobs } from "../lib/services/jobs.ts";
@@ -56,6 +60,47 @@ test("MCP admission, restart, cancellation, release and lifetime caps", () => {
     refuses(() => queue(sql, "other", "A"));
     refuses(() => queue(sql, "fixture", "B"));
     refuses(() => queue(sql, "fixture", "A", { ...grant, release: "patch" }));
+    refuses(() => queue(sql, "fixture", "A", { ...grant, profile: "hscli-test" }));
     sql.exec("DROP TABLE forge_mcp_releases");
     refuses(() => replay.result("c"));
+});
+
+test("MCP cancellation wins over a concurrent report and patch pages preserve Unicode", () => {
+    const files = [{ path: "file.ts", content: "a" }];
+    const base = new Snapshot(files);
+    const changed = base.copy();
+    changed.put("file.ts", "𐐀".repeat(900), 1);
+    const artifact = review(base, changed);
+    const patch = gitPatch(files, artifact.patch, artifact.digest, ["file.ts"]);
+    let state: Ticket["state"] = "claimed", cancel = true;
+    const store: Store = {
+        grant: { ...grant, release: "patch", policy: { ...grant.policy, writable: ["file.ts"] } },
+        get(id) { return { id, prompt: "", state }; },
+        report(id) {
+            if (cancel) state = "stopping";
+            return { taskId: id, status: "completed", proposal: { digest: artifact.digest, files: 1 },
+                summary: "\u0001".repeat(512), questions: ["\u0001".repeat(160), "\u0001".repeat(160)] };
+        },
+        submit() {}, cancel() {}, record() {}, artifact() { return artifact; }
+    };
+    const { tasks, proposals } = jobs(store, files);
+    const stopped = JSON.stringify(tasks.result("a"));
+    test.ok(stopped.includes("cancelled") && !stopped.includes("proposal"));
+    state = "claimed";
+    refuses(() => proposals!.page("a", artifact.digest));
+    cancel = false;
+    state = "claimed";
+    const result = JSON.stringify(tasks.result("a"));
+    test.ok(result.length < 4096 && result.includes("completed") && result.includes('"truncated":true'));
+    const first = patch.indexOf("𐐀");
+    refuses(() => proposals!.page("a", artifact.digest, first + 1));
+    let offset: number | null = first % 2 === 0 ? 1 : 0;
+    let combined = patch.slice(0, offset);
+    while (offset !== null) {
+        const page = proposals!.page("a", artifact.digest, offset) as {text:string, next:number|null};
+        test.ok(!/[\ud800-\udbff]$/.test(page.text));
+        combined += page.text;
+        offset = page.next;
+    }
+    test.eq(combined, patch);
 });

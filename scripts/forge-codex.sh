@@ -1,15 +1,37 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Emit project-local config. Never edit user-wide Codex config or accept a key.
+# Operator commands only. Keep credential selection out of the MCP server.
 set -eu
 umask 077
 action=${1:-help}
 case "$action" in
+  worker)
+    shift
+    if [[ ${1:-} != --profile || ! ${2:-} =~ ^hscli(-[a-zA-Z0-9_-]+)?$ ||
+          ${3:-} != --hull-d || ${4:-} != /* || ${5:-} != --serve ]]; then
+      echo 'Usage: forge-codex worker --profile hscli[-NAME] --hull-d /absolute/private/jobs.db --serve ...' >&2
+      exit 2
+    fi
+    profile=$2
+    database=$4
+    shift 4
+    state=${XDG_STATE_HOME:-"$HOME/.local/state"}
+    key=$state/$profile/api-key
+    [[ "$state" = /* && ! -L "$state/$profile" && ! -L "$key" && -f "$key" && -O "$key" && -s "$key" ]] ||
+      { echo 'Missing or invalid hscli profile key' >&2; exit 2; }
+    case $(uname -s) in
+      Darwin) mode=$(stat -f %Lp "$key") ;;
+      Linux) mode=$(stat -c %a "$key") ;;
+      *) exit 2 ;;
+    esac
+    [[ "$mode" = 600 || "$mode" = 400 ]] || { echo 'Profile key requires mode 600 or 400' >&2; exit 2; }
+    export HSCLI_API_HOST=api.sparks.herdingsparks.ai
+    exec "$(dirname "$0")/forge-mcp-worker" --hull-d "$database" --profile "$profile" "$@" < "$key" ;;
   doctor)
     codex mcp get forge --json | jq -e 'select(.enabled==true) | .transport | {command,cwd,args}'
     exit ;;
   setup|print) shift ;;
-  *) echo 'Usage: forge-codex setup|print [--queue NAME /absolute/private/jobs.db] --include PATH ... | doctor' >&2; exit 2 ;;
+  *) echo 'Usage: forge-codex setup|print [--queue NAME /absolute/private/jobs.db] --include PATH ... | doctor | worker --profile NAME --hull-d /absolute/private/jobs.db --serve ...' >&2; exit 2 ;;
 esac
 bin=${FORGE_MCP_BIN_DIR:-"$HOME/.local/bin"}/forge-mcp
 root=$(pwd -P)

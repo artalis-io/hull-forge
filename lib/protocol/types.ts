@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Cancellation } from "./cancel.ts";
 
+export function validBearer(key: unknown): key is string {
+    return typeof key === "string" && /^[!-~]{1,512}$/.test(key);
+}
+
 export type Call = { id: string, name: string, arguments: string }
 export type Result = { role: "tool", callId: string, content: string, error: boolean }
 export type Message =
