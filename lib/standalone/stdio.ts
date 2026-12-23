@@ -47,8 +47,8 @@ export async function serveEditor(request: SessionRequest, client: Client) {
     }
     function status() {
         if (!api) return { started: false };
-        const { taskOutcome, pending, suspended, error, result, progress } = api.result();
-        return { started: true, taskOutcome, pending, suspended, error, progress,
+        const { taskOutcome, pending, suspended, error, result, progress, citations } = api.result();
+        return { started: true, taskOutcome, pending, suspended, error, progress, citations,
             usage: client.usage?.(), turnsLeft: api.turns.turnsLeft, approvedDigest: result.digest };
     }
     send({ v: 1, event: "ready", session: request.store?.id, baseline, model: request.model,

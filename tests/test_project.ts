@@ -58,6 +58,7 @@ test("one-based read, directory listing, recursive glob and literal search", asy
     const [read, ls, find, grep, empty] = results.map(o => JSON.parse(o.result.content));
     test.eq(read.lines.join(), "2");
     test.eq(read.next_offset, 3);
+    test.ok(read.evidence.startsWith("src/a.ts:2@"));
     test.eq(ls.items.join(), "a.ts,b/");
     test.eq(find.items.join(), "src/a.ts,src/b/b.ts");
     test.eq(grep.items[0].path, "src/b/b.ts");
@@ -284,4 +285,12 @@ test("map prioritizes a named caller and sheds lower-ranked sites before the def
     const smaller = preview(Math.ceil((JSON.stringify(full.messages[1]).length + 1) / 4) - 1);
     test.eq(JSON.parse(smaller.messages[1].content).symbolMap[0].possibleCallers.length, 2);
     test.eq(smaller.mapped, 1);
+});
+
+test("reads with bare carriage returns withhold ambiguous span evidence", async () => {
+    const source = new Snapshot([file("mixed.ts", "one\rtwo\nthree")]);
+    const [page] = await codingTools(source).dispatch(ctx(), [call("read", {path:"mixed.ts", offset:2})], "mixed");
+    const result = JSON.parse(page.result.content);
+    test.eq(result.lines[0], "three");
+    test.eq(result.evidence, undefined);
 });

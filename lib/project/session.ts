@@ -9,6 +9,8 @@ import type { Checkpoint, SessionStore, StartSession } from "./ports.ts";
 import { Changes } from "./changes.ts";
 import { review } from "./review.ts";
 import { inspect } from "./inspection.ts";
+import { citations, currentCitations } from "./citations.ts";
+import type { Citations } from "../protocol/citations.ts";
 import type { Session, SessionResult, SessionLifecycle } from "./session-api.ts";
 export type { Session, SessionResult } from "./session-api.ts";
 import { expandPrompt } from "../resources/prompts.ts";
@@ -22,6 +24,7 @@ export type Operation = { name: string, phase: "completed" | "failed" | "denied"
 export type Notice =
     | { kind: "operation", operation: Operation }
     | { kind: "answer", content: string }
+    | { kind: "citations", report: Citations }
     | { kind: "failure", code: string }
     | { kind: "refused", code: "turn_limit" | "prompt_too_long", limit: number }
     | { kind: "suspended", id: string, reason?: string }
@@ -68,6 +71,7 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
     if (!resume) store?.ensureNew();
     let observe: ((event: Progress) => void) | undefined;
     let answer = "", error: string | undefined;
+    let checked: Citations | undefined;
     let failed = false, active = false;
     const runtime = start(input, writable, event => {
         if (observe) {
@@ -79,9 +83,9 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
             options.operation?.({ ...operation });
             emit({ kind: "operation", operation });
         }
-        if (event.type === "message" && event.message.role === "assistant" && event.message.content) {
+        if (event.type === "message" && event.message.role === "assistant") {
             answer = event.message.content;
-            emit({ kind: "answer", content: answer });
+            if (answer) emit({ kind: "answer", content: answer });
         }
         if (event.type === "state" && event.state === "failed") {
             error = event.code ?? "turn_failed";
@@ -120,6 +124,7 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
     }
     async function turn(prompt: string) {
         idle();
+        checked = undefined;
         const limit = promptCharacters - notice.length;
         if (!agent.remainingTurns || prompt.length > limit) {
             const code = agent.remainingTurns ? "prompt_too_long" : "turn_limit";
@@ -166,6 +171,8 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
             if (enabled !== defaults) { select(); enabled = defaults; }
             const pending = changes.complete(before);
             save();
+            checked = citations(runtime.source ?? snapshot, answer);
+            if (checked) emit({ kind: "citations", report: currentCitations(runtime.source ?? snapshot, checked) });
             if (pending) emit({ kind: "pending", files: pending });
         }
         const summary = observations?.summary();
@@ -190,7 +197,8 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
         const pending = changes.pendingTurns;
         const taskOutcome = rc === 130 ? "cancelled" : suspended ? "suspended_budget" :
             rc ? "failed" : pending ? "awaiting_approval" : "unverified";
-        return { answer, error, taskOutcome, progress: observations?.summary(), suspended, rc, result: changes.result(),
+        return { answer, citations: checked && currentCitations(runtime.source ?? snapshot, checked),
+            error, taskOutcome, progress: observations?.summary(), suspended, rc, result: changes.result(),
             proposal: review(original, snapshot), pending };
     }
     return {

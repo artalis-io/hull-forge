@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { StartSession } from "./ports.ts";
+import type { Citations } from "../protocol/citations.ts";
 import type { TaskState } from "./metadata.ts";
 import type { Inspection } from "./input.ts";
 import type { inspect } from "./inspection.ts";
@@ -8,6 +9,7 @@ import type { CheckCommand, CheckStatus, Exchange } from "../verification/backen
 
 export type SessionResult = {
     answer: string
+    citations?: Citations
     error?: string
     rc: 0 | 1 | 130
     taskOutcome: "cancelled" | "suspended_budget" | "failed" | "awaiting_approval" | "unverified"

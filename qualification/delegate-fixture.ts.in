@@ -20,10 +20,21 @@ app.main(ctx => workerCli(ctx, db.default(), async (_, url, opts) => {
         if (request.includes("private-body") || request.includes("secret.js")) throw new Error("scope");
         const call = (name: string, args: unknown) => ({ tool_calls: [{ index: 0, id: name,
             function: { name, arguments: JSON.stringify(args) } }] });
-        const delta = n === 0 ? call("echo", { value: "violet" }) : n === 1 ?
+        const incremental = ctx.args.includes("--incremental");
+        const continued = ctx.args.includes("--continue");
+        if (continued && n === 1 && (!request.includes("firstEdit") || request.includes("oldA")))
+            throw new Error("stale_context");
+        const delta = incremental && n === 1 ? call("edit_batch", { edits: [
+            { path: continued ? "b.ts" : "a.ts", revision: 1, oldText: continued ? "oldB" : "oldA",
+                newText: continued ? "secondEdit" : "firstEdit" }
+        ] }) : incremental && n === 2 ?
+            { content: request.includes("malformed-completion") ? "private-response-not-json" :
+                request.includes("reject-completion") ? '{"summary":"","questions":["pending"]}' :
+                JSON.stringify({ complete: true, summary: "Both files", questions: [] }) } :
+            n === 0 ? call("echo", { value: "violet" }) : n === 1 ?
             call("write", {path: "a.ts", content: "updated", revision: 1}) :
             { content: JSON.stringify({ summary: "Changed a.ts", questions: ["Which tests?"] }) };
-        const finish_reason = n++ < 2 ? "tool_calls" : "stop";
+        const finish_reason = n++ < 2 ? "tool_calls" : incremental && !continued ? "length" : "stop";
         const event = (doc: unknown) => "data: " + JSON.stringify(doc) + "\n\n";
         body = event({choices: [{index: 0, delta, finish_reason}]}) +
             event({choices: [], usage: { prompt_tokens: 70, completion_tokens: 5, total_tokens: 75 }}) + "data: [DONE]\n\n";

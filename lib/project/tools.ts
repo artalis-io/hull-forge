@@ -7,6 +7,7 @@ import { projectTools } from "./registry.ts";
 import type { Plan } from "./registry.ts";
 import { maxBytes } from "../tools/contracts.ts";
 import { lines, changedLines } from "./lines.ts";
+import { spanRef } from "./reference.ts";
 import { Snapshot, bytes, validPath } from "./snapshot.ts";
 import type { SourceView } from "./snapshot.ts";
 
@@ -64,10 +65,17 @@ function query(snapshot: SourceView, p: Plan, indexed: boolean) {
         const start = p.offset ?? 1;
         const data = lines(file.content);
         check(start === 1 || start <= data.length, "invalid_offset");
+        const read = (next_offset?: number) => {
+            const page = { revision: file.revision, lines: items, next_offset };
+            const evidence = items.length && !/\r(?!\n)/.test(file.content) ?
+                spanRef(file, start, start + items.length - 1) : undefined;
+            const bound = { ...page, evidence };
+            return output(bytes(JSON.stringify(bound)) <= maxBytes ? bound : page);
+        };
         for (let i = start - 1; i < data.length; i++) {
-            if (!add(data[i])) return output({ revision: file.revision, lines: items, next_offset: i + 1 });
+            if (!add(data[i])) return read(i + 1);
         }
-        return output({ revision: file.revision, lines: items });
+        return read();
     }
     const prefix = p.path === "." ? "" : p.path + "/";
     const paths = snapshot.paths().filter(path => path.startsWith(prefix));
@@ -152,7 +160,7 @@ type Reviewer = {
 
 export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewer?: Reviewer,
     observations?: { run(plan: Plan, execute: () => Outcome): Outcome }, batches = false, readLines?: number,
-    source: SourceView = snapshot) {
+    source: SourceView = snapshot, persist?: (next: Snapshot) => void) {
     check(writable.every(validPath), "invalid_write_path");
     const allowed = new Set(writable);
     const used = new Set<string>();
@@ -173,7 +181,16 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
                 // Validate continuation against the live overlay before consulting cached pages.
                 if (p.kind === "read" && p.revision !== undefined)
                     check(source.get(p.path)?.revision === p.revision, "stale_revision");
-                const execute = () => p.edits ? batch(snapshot, p.edits) : p.kind === "edit" || p.kind === "write" ? mutate(snapshot, p) : query(source, p, indexed);
+                const execute = () => {
+                    if (!p.edits && p.kind !== "edit" && p.kind !== "write") return query(source, p, indexed);
+                    const next = persist ? snapshot.copy() : snapshot;
+                    const result = p.edits ? batch(next, p.edits) : mutate(next, p);
+                    if (persist && result.ok) {
+                        persist(next);
+                        snapshot.restore(next);
+                    }
+                    return result;
+                };
                 return observations ? observations.run(p, execute) : execute();
             } catch (e) {
                 if (e instanceof Fault) return { ok: false, code: e.message };

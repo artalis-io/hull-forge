@@ -11,11 +11,15 @@ import { delegation } from "./worker.ts";
 import type { Task } from "./task.ts";
 import { TaskLedger } from "./ledger.ts";
 import { grants } from "./grants.ts";
+import type { editOverlay } from "./overlay.ts";
+import type { diagnostics } from "./diagnostics.ts";
 
-export function runJob(db: Hull.DbConnection, job: Task, key: string, ledger: TaskLedger, stop: Stop, open?: Open) {
+export function runJob(db: Hull.DbConnection, job: Task, key: string, ledger: TaskLedger, stop: Stop, open?: Open,
+    trace?: ReturnType<typeof diagnostics>, overlay?: ReturnType<typeof editOverlay>) {
     const transport = scoped(job, key, receipts(db, "@worker", job.id), open);
     return delegation(job, ledger, meter =>
-        projectLauncher(job.host, job.model, transport, { tools: job.tools, maxOutput: job.maxOutput, meter }), stop).run();
+        projectLauncher(job.host, job.model, transport, { tools: job.tools, overlay, batches: job.tools.includes("edit_batch"), maxOutput: job.maxOutput,
+            meter: trace ? trace.measure(meter) : meter }), stop, trace?.operation, overlay).run();
 }
 
 export async function workerCli(ctx: Hull.MainContext, db: Hull.DbConnection, open?: Open) {

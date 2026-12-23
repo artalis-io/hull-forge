@@ -41,7 +41,7 @@ function tool(name: string, description: string, required: string[], optional: s
 }
 
 const registry = [
-    tool("read", "Read lines at one-based offset and return the file revision.", ["path"], ["offset", "limit"]),
+    tool("read", "Read lines at one-based offset. Cite the returned evidence verbatim when available.", ["path"], ["offset", "limit"]),
     tool("ls", "List immediate entries. Use . for root.", ["path"], ["limit"]),
     tool("find", "Match files relative to path (. for root) with *, ? and **/ glob segments.", ["path", "pattern"], ["limit"]),
     tool("grep", "Find literal text in lines below path (. for root).", ["path", "pattern"], ["limit"]),
@@ -77,7 +77,7 @@ const batch: Tool<Plan> = {
 
 function pagedRead(cap: number): Tool<Plan> {
     check(Number.isSafeInteger(cap) && cap >= 1 && cap <= 100, "invalid_read_lines");
-    const read = tool("read", "Read at most " + cap + " lines. For next_offset pass it as offset with the returned revision.",
+    const read = tool("read", "Read at most " + cap + " lines. Cite evidence verbatim when available. For next_offset pass it as offset with the returned revision.",
         ["path"], ["offset", "limit", "revision"]);
     return { ...read, plan(raw) {
         const p = read.plan(raw);

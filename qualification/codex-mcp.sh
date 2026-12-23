@@ -94,6 +94,7 @@ if [ -n "$worker" ]; then
     if value 7 '.status=="completed"' >/dev/null; then break; fi
   done
   value 7 '.status=="completed" and .usage.requests==3 and .verified==false' || { cat worker.err; exit 1; }
+  value 7 '.citations.items[0].status=="verified" and .citations.items[0].revision==2 and .citations.items[1].status=="contradicted"'
   digest=$(jq -r '.result.content[0].text|fromjson|.proposal.digest' "$tmp/7")
   call 8 forge_patch "$(jq -nc --arg digest "$digest" '{requestId:"edit1",digest:$digest}')"
   value 8 '.text|contains("+updated")'
@@ -110,6 +111,12 @@ if [ -n "$worker" ]; then
   jq -e '.result.isError and .result.content[0].text=="queue_limit"' "$tmp/15"
   test "$(cat a.ts)" = old
   test "$(grep -c gateway worker.err)" = 5
+  # Private diagnostic counts must cover the probe, edit and response but never reach MCP.
+  sqlite3 -readonly "$tmp/jobs.db" 'SELECT samples FROM forge_worker_metrics_v1' | jq -se '
+      length==1 and (.[0]|length)==3 and .[0][1].edits==1 and .[0][1].argumentUnits>0 and
+      .[0][2].finish=="stop" and .[0][2].textUnits>0 and .[0][2].reasoningTokens==null
+      and (tostring|contains("updated")|not)'
+  value 7 'has("samples")|not'
   echo "PASS Codex delegation, cancellation, cap, replay and unapplied proposal"
   exit 0
 fi
@@ -120,6 +127,7 @@ call 7 forge_search '{"kind":"callers","name":"activityRows","path":"."}'
 jq -e '.result.data[]|select(.name=="forge")|.tools|keys==["forge_allocate","forge_context","forge_plan","forge_search","forge_status"]' "$tmp/3"
 value 4 '.files==2 and .readOnly'
 value 5 '.items[0].path=="lib/project/activity.ts" and .items[0].line==22'
+value 5 '.items[0].evidence | startswith("lib/project/activity.ts:22@")'
 value 6 '.total==2 and .items[0].path=="tests/test_activity.ts"'
 jq -e '.result.isError and .result.content[0].text=="unknown_argument"' "$tmp/7"
 echo "Selected source bytes $(cat lib/project/activity.ts tests/test_activity.ts | wc -c), two lookup payload bytes $(jq -jr '.result.content[0].text' "$tmp/5" "$tmp/6" | wc -c)"

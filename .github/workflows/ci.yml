@@ -56,6 +56,7 @@ jobs:
         run: |
           sh qualification/queue.sh
           sh scripts/build-mcp.sh "$RUNNER_TEMP/forge-mcp-bin"
+          bash qualification/incremental.sh "$RUNNER_TEMP/forge-mcp-bin/forge-mcp-jobs"
       - name: Budgeted delegation with simulated streams
         run: sh qualification/delegate.sh
       - name: Offline worker routing

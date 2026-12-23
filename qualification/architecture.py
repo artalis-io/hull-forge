@@ -78,7 +78,9 @@ evidence = ("supervision/", "allocation/", "project/index.ts", "project/symbols.
             "project/review.ts", "project/snapshot.ts", "resources/catalog.ts", "hull:crypto")
 restrict("disclosure/kernel.ts", "disclosure/kernel.ts")
 restrict("disclosure/", *pure, "disclosure/", "hull:crypto")
-restrict("delegation/summary.ts", *pure)
+restrict("delegation/summary.ts", *pure, "delegation/contracts.ts")
+restrict("delegation/completion.ts", *pure, "delegation/contracts.ts", "project/snapshot.ts",
+         "project/review.ts", "hull:crypto")
 restrict("supervisor/history.ts", *pure, "supervision/context.ts", "project/snapshot.ts", "hull:crypto")
 restrict("supervisor/context.ts", *pure, "workflow/plan.ts", "economics/measurement.ts")
 restrict("supervisor/evidence.ts", *pure, *evidence, "delegation/contracts.ts")
@@ -105,7 +107,8 @@ restrict("project/lines.ts", *pure)
 restrict("project/changes.ts", *pure, "project/review.ts", "project/snapshot.ts", "hull:crypto")
 restrict("project/symbols.ts", *pure)
 restrict("project/prepare.ts", *pure, "project/metadata.ts", "project/symbols.ts", "resources/", "project/context.ts", "project/index.ts", "project/snapshot.ts")
-restrict("project/tools.ts", *pure, "tools/dispatcher.ts", "tools/contracts.ts", "project/snapshot.ts", "project/lines.ts", "project/registry.ts")
+restrict("project/reference.ts", *pure, "project/reference.ts", "hull:crypto")
+restrict("project/tools.ts", *pure, "tools/dispatcher.ts", "tools/contracts.ts", "project/snapshot.ts", "project/lines.ts", "project/registry.ts", "project/reference.ts", "hull:crypto")
 for dep in closures["project/reviewer.ts"]:
     if dep in {"project/tools.ts", "project/gateway.ts", "project/store.ts", "providers/herding.ts",
                "hull:db", "hull:http-client", "hull:fs"}:

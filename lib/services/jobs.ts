@@ -7,7 +7,7 @@ import { revision } from "../supervision/context.ts";
 
 import type { DelegationService, ProposalReader } from "./ports.ts";
 
-export type Grant = { name: string, baseline: string, policy: Policy, limit: number, release: "status" | "summary" | "patch", profile?: string };
+export type Grant = { name: string, baseline: string, policy: Policy, limit: number, release: "status" | "summary" | "patch", profile?: string, incremental?: boolean };
 export type Ticket = { id: string, prompt: string, state: "queued" | "claimed" | "cancelled" | "stopping" };
 export interface Store {
     grant: Grant
@@ -39,7 +39,7 @@ export function jobs(store: Store, files: { path: string, content: string }[]) {
         const status = stopped ? "cancelled" : report && report.status !== "running" ? report.status :
             row.state === "claimed" ? "running_or_interrupted" : row.state;
         const body = !stopped && report?.status === "completed" && release !== "status" ? {
-            summary: report.summary, questions: report.questions, truncated: report.truncated,
+            summary: report.summary, questions: report.questions, truncated: report.truncated, citations: report.citations,
             toolFailures: report.toolFailures, proposal: report.proposal,
             review: report.review?.kind === "complete" ? {
                 count: report.review.findings.length, truncated: report.review.findings.length > 3,
@@ -47,14 +47,17 @@ export function jobs(store: Store, files: { path: string, content: string }[]) {
             } : undefined
         } : {};
         const metadata = { requestId, baseline, status,
-            error: report?.error ? "worker_failed" : undefined,
+            completionFailures: status === "failed" && release === "patch" ? report?.completionFailures : undefined,
+            continuationRequiresOperator: status === "suspended_budget" || undefined,
+            obligations: report?.obligations,
+            error: report?.error && report.status !== "suspended_budget" ? "worker_failed" : undefined,
             usage: report?.usage?.worker, verified: false };
         const result = { ...metadata, ...body };
         return publish(id, "result", JSON.stringify(result).length <= 4096 ? result :
             { ...metadata, proposal: body.proposal, toolFailures: body.toolFailures, truncated: true });
     }
     const tasks: DelegationService = {
-        details: () => publish(name, "policy", { name, baseline, limit, release, taskClass: policy.taskClass, budget: policy.budget,
+        details: () => publish(name, "policy", { name, baseline, limit, release, incremental: store.grant.incremental, taskClass: policy.taskClass, budget: policy.budget,
             writable: policy.writable, model: policy.model, host: policy.host, tools: policy.tools }),
         submit(requestId, prompt) {
             check(prompt.trim() && prompt.length <= 2048, "invalid_prompt");

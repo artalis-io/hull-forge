@@ -27,7 +27,7 @@ function distinct(values: string[], max: number) {
     return [...values].sort();
 }
 
-export function task(input: Record<string, unknown>, policy: Policy) {
+export function task(input: Record<string, unknown>, policy: Policy, incremental = false) {
     check(Object.keys(input).every(k => ["taskId", "idempotencyKey", "prompt", "files", "supervisorUsage"].includes(k)),
         "unexpected_task_field");
     const id = identifier(input.taskId), key = identifier(input.idempotencyKey);
@@ -42,7 +42,7 @@ export function task(input: Record<string, unknown>, policy: Policy) {
         return { path, content: file.content };
     });
     const tools = distinct(policy.tools, 6);
-    const available = projectTools(!!writable.length, new Set()).map(t => t.schema.name);
+    const available = projectTools(!!writable.length, new Set(), incremental && policy.taskClass === "edit").map(t => t.schema.name);
     check(tools.every(tool => available.includes(tool)), "invalid_worker_tool");
     const { host, model } = policy;
     check(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host) && /^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(model),

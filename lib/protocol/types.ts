@@ -42,6 +42,7 @@ export type Frame =
 export interface InferenceMeter {
     confirmLimits?(model: Model, limits: KeyLimits): void
     reserve(request: Request): { maxTokens: number, observeModel?(served: string): void,
+        observeDelta?(textUnits: number, reasoningUnits: number, argumentUnits: number, callFragments: number): void,
         observeFinish?(reason: string): void, settle(usage: Usage): void }
 }
 export interface Stream {

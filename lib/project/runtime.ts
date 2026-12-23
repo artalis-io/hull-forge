@@ -29,6 +29,7 @@ export type RuntimeOptions = {
     provider: (confirm: (id: string) => void, tools: boolean) => Provider
     readLines?: number
     planner?: boolean
+    overlay?: { initial?: Snapshot, save(next: Snapshot): void }
     batches?: boolean
     reuse?: boolean
     experimentalCalls?: 8 | 16 | 32
@@ -59,8 +60,10 @@ function projectSession(model: string, input: Record<string, unknown>,
     check(/^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(model) && !("calls" in input), "invalid_project_turn");
     // A transfer starts with no edit transcript. Source and maps must describe the
     // working overlay, while prepare still discovers instructions in the checkout.
-    const carried = prior?.input.carriedFrom ? Snapshot.load(prior.working) : undefined;
+    check(!prior || !options.overlay, "ambiguous_overlay");
+    const carried = prior?.input.carriedFrom ? Snapshot.load(prior.working) : options.overlay?.initial;
     const prepared = prepare(input, writable, options.tools, options.planner, carried);
+    if (options.overlay?.initial) prepared.snapshot = options.overlay.initial.copy();
     if (prior) prepared.snapshot = Snapshot.load(prior.working);
     const { snapshot, context } = prepared;
     if (options.index) check(writable.every(path => prepared.original.get(path)), "indexed_write_requires_new_session");
@@ -76,7 +79,7 @@ function projectSession(model: string, input: Record<string, unknown>,
         ? new Observations(snapshot, prior?.input.observations) : undefined;
     const available = codingTools(snapshot, writable, options.reviewFiles?.length ? {
         paths: options.reviewFiles, run: (file, id, stop) => reviewFile(provider, model, id, file, stop)
-    } : undefined, observations, options.batches, options.readLines, source);
+    } : undefined, observations, options.batches, options.readLines, source, options.overlay?.save);
     const dispatch = options.tools ? available.select(options.tools) : available;
     const journal = new MemoryJournal("project", () => Date.now(), notify, prior?.events);
     const plan = (messages: typeof context.messages) =>

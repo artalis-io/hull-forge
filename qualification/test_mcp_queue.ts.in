@@ -53,7 +53,8 @@ test("MCP admission, restart, cancellation, release and lifetime caps", () => {
     const third = q.take()!;
     const job = { id: third.id, key: third.id, fingerprint: "test" };
     q.ledger.claim(job);
-    q.ledger.finish(job, { taskId: job.id, status: "completed", summary: "PRIVATE", error: "private_marker", questions: ["PRIVATE"] });
+    q.ledger.finish(job, { taskId: job.id, status: "completed", summary: "PRIVATE", error: "private_marker", questions: ["PRIVATE"],
+        citations: { items: [{ path: "PRIVATE.ts", status: "verified", kind: "file", reason: "selected_file" }], truncated: false } });
     const output = JSON.stringify(replay.result("c"));
     test.ok(output.includes("completed") && !output.includes("PRIVATE") && !output.includes("private_marker"));
     refuses(() => replay.submit("d", "exceeds cap"));

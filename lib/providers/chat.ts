@@ -208,7 +208,12 @@ export abstract class ChatCompletions implements Provider {
                         check(reported, "usage_missing");
                         reservation.settle(reported);
                         reported = undefined;
-                    } else if (frame.kind === "delta") check(!finished, "delta_after_finish");
+                    } else if (frame.kind === "delta") {
+                        check(!finished, "delta_after_finish");
+                        reservation.observeDelta?.(frame.text?.length ?? 0, frame.reasoning?.length ?? 0,
+                            frame.calls?.reduce((sum, call) => sum + (call.args?.length ?? 0), 0) ?? 0,
+                            frame.calls?.length ?? 0);
+                    }
                 }
                 if (first && frame.kind === "delta" && (frame.text || frame.reasoning || frame.calls?.length)) {
                     first = false;

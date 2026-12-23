@@ -23,13 +23,13 @@ function sourceReference(files: ReturnType<typeof anchors>, args: string, text: 
     let input, result;
     try { input = JSON.parse(args); result = JSON.parse(text); } catch { return; }
     if (!record(input) || typeof input.path !== "string" || !record(result) ||
-        Object.keys(result).some(k => !["revision", "lines", "next_offset"].includes(k))) return;
+        Object.keys(result).some(k => !["revision", "lines", "next_offset", "evidence"].includes(k))) return;
     const source = files.get(input.path);
     const offset = input.offset ?? 1;
     if (!source || result.revision !== source.revision || typeof offset !== "number" ||
         !Number.isSafeInteger(offset) || offset < 1 || !Array.isArray(result.lines) || !result.lines.length ||
         !result.lines.every((line, i) => typeof line === "string" && source.lines[offset - 1 + i] === line)) return;
-    return JSON.stringify({ revision: source.revision, next_offset: result.next_offset,
+    return JSON.stringify({ revision: source.revision, next_offset: result.next_offset, evidence: result.evidence,
         identical_lines_in_project: { path: input.path, first: offset, count: result.lines.length } });
 }
 

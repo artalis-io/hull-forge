@@ -4,7 +4,7 @@ Codex is the supervisor. The default Forge process provides deterministic stdio 
 
 ## Register a read-only project
 
-Build from a trusted checkout with Hull 0.30.3. The configuration helper uses Bash and jq. The three native executables run without those tools. Run the setup step at the project root. This example uses Forge itself.
+Build from a trusted checkout with Hull 0.30.3. The configuration helper uses Bash and jq. The four native executables run without those tools. Run the setup step at the project root. This example uses Forge itself.
 
 ```sh
 sh scripts/build-mcp.sh "$HOME/.local/bin"
@@ -20,7 +20,7 @@ Open a fresh Codex thread in the trusted project. Try this request.
 
 Expected locations are `lib/project/activity.ts:22` and `tests/test_activity.ts:57,61`. Search takes `kind` (definition, references or callers), `name` and optional `offset`. The lexical index can miss relationships and produce false positives. Check the baseline on every new connection. Restart after changing files. Small selections are snapshots and indexed selections recheck content when read.
 
-Other available tools are `forge_plan` for likely files and symbols, `forge_context` for changed references and `forge_allocate` for deterministic evidence or allocation advice. None launch a worker. The [captured Hull profile](supervision.md) has its own entry point and additional tools.
+Each search hit includes a [revision-bound evidence reference](citations.md). Other available tools are `forge_plan` for likely files and symbols, `forge_context` for changed references and `forge_allocate` for deterministic evidence or allocation advice. None launch a worker. The [captured Hull profile](supervision.md) has its own entry point and additional tools.
 
 ## Opt in to a worker
 
@@ -58,6 +58,75 @@ Replace the previous Forge block with the printed block and restart Codex. Both 
 
 The release argument after the job count selects `status` (state and usage), `summary` (also bounded worker text, questions, findings and proposal metadata) or `patch` (also Git patch text). Even summaries can contain source. For patch access use a fresh grant with `--task-class edit`, explicit `--allow-read` and `--allow-write` on each editable file and an appropriate tool list such as `--tools write`. Only this profile offers `forge_patch`. Pass the request ID and exact proposal digest, then concatenate text pages using the returned `next` as `offset` until null. No approval, checkout write, command execution or automatic review tool is exposed.
 
+## Incremental delegated edits
+
+For a task that **must change every writable file**, create a fresh patch queue with `--incremental` immediately after `patch`. Keep supporting files read-only. This example authorizes a single assignment. Replace both paths, the profile and model with approved values before starting a live worker.
+
+```bash
+worker=("$HOME/.local/bin/forge-codex" worker --profile hscli
+  --hull-d "$state/edits.db" --serve edits "$FORGE_MODEL" 1 patch --incremental)
+grant=(--task-class edit --allow-read a.ts --allow-read b.ts
+  --allow-write a.ts --allow-write b.ts --tools read,edit,edit_batch
+  --tokens 16384 --requests 4 --timeout-ms 90000 --max-output 4096)
+"${worker[@]}" "${grant[@]}"
+```
+
+Register the jobs server with the same database, queue and source selection. The supervisor uses the existing delegation tools. Each validated edit or atomic batch saves the current overlay before the tool acknowledges success. Treat the worker database as sensitive source material.
+
+Forge checks each required path against the Git exporter before admission. Read-only supporting files do not need to be exportable.
+
+If a request, token, output or round limit interrupts a nonempty proposal with all usage settled, `forge_result` can return `suspended_budget`. A mid-stream tool-call overflow leaves an outstanding reservation and cannot resume. No summary, patch digest or patch is released on suspension. The local worker prints the root `id` and a single-use `checkpoint`. To authorize one more attempt, set `id` and `checkpoint` from that local record and run the following command with the original arrays.
+
+```bash
+"${worker[@]}" --continue "$id" "$checkpoint" "${grant[@]}"
+```
+
+This command exits after one attempt. It explicitly grants another full allowance under the same policy. It restores file revisions and the original assignment with the working source. Prior conversation and reasoning are discarded. MCP retries only read status for the same delivery. The result reports the latest attempt’s usage. Account for all attempts using the separate receipts in `forge_tasks_v1` linked by `forge_attempts_v1`.
+
+Cancellation, a changed baseline or grant, an outstanding reservation, an interrupted operation or a missing terminal receipt prevents continuation. Cancelling a suspension retires it. A crash after claiming a continuation can leave it `running_or_interrupted`. Do not automatically retry it.
+
+Publication requires a matching combined digest, changes to all writable paths, a clean final attempt and a structured response with a summary, no questions and `complete: true`. These checks establish proposal completeness only within that structural contract. Review the combined diff, check cross-file consistency and independently test it. The checkout stays unchanged.
+
+## Diagnose a refused change set offline
+
+The worker reconstructs incremental changes from the saved overlay, checks them against the turn digest and rechecks the selected source at completion. The final model response supplies the completion declaration, summary and questions. A refused completion returns all evaluable failures in `completionFailures` for the patch profile. It omits free text, proposal metadata and checkpoint identifiers. The first code is also the local receipt’s error.
+
+| Check | Possible diagnostics |
+|---|---|
+| Source and storage | `stale_baseline`, `checkpoint_failed`, `inconsistent_overlay` |
+| Scope and operations | `missing_required_changes`, `unfinished_edit_operations`, `failed_non_edit_operations`, `interrupted_operation` |
+| Turn digest | `proposal_digest_missing`, `proposal_digest_mismatch` |
+| JSON | `invalid_completion_json`, `completion_not_object` |
+| Completion declaration | `missing_complete`, `invalid_complete_type`, `completion_not_confirmed` |
+| Summary | `missing_summary`, `invalid_summary_type`, `empty_summary` |
+| Questions | `missing_questions`, `invalid_questions_type`, `invalid_question_item`, `unresolved_questions` |
+
+A single JSON object is required. Forge checks every available field independently. It never extracts a fragment from Markdown, coerces a string to a boolean or assumes an omitted questions array is empty. The historical code `invalid_completion_response` cannot be subdivided retrospectively.
+
+Forge finalizes an incremental proposal from the sealed edits, file coverage, tool outcomes, current baseline and turn digest. When only the response fails, the worker keeps a private reference bound to that checkpoint. The attempt remains failed and MCP exposes only the refusal diagnostics and normal status metadata. No extra inference runs.
+
+For a private inspection, use the root `id` printed by the local worker and a consistent private SQLite backup including committed WAL data. Run from a checkout at the original baseline. Supply every originally selected path.
+
+```sh
+"$HOME/.local/bin/forge-mcp-recover" --hull-d "$backup" "$id" \
+  lib/project/activity.ts tests/test_activity.ts
+```
+
+This offline executable has no network grant. It checks the stored checkpoint binding, reconstructs the proposal and Git patch in memory, and by default emits only diagnostic metadata and fingerprints. The original task, receipts and release policy stay unchanged. Recovery refuses cancelled or uncertain attempts. For a legacy failed continuation with no child edits it checks the exact parent checkpoint and continuation link. A null failure list means historical diagnostics are unavailable.
+
+### Review the saved changes locally
+
+For `reviewState: "private_review"`, use the proposal `digest` from the default inspection. The local operator can request the actual changed spans by explicitly listing the original files. The output contains source. Keep it private and out of shared logs. Use the proposal digest, since the checkpoint ID and patch fingerprint identify different things.
+
+```sh
+"$HOME/.local/bin/forge-mcp-recover" --hull-d "$backup" "$id" \
+  --review "$digest" lib/project/activity.ts tests/test_activity.ts
+```
+
+Each JSON change includes its file path, first changed line, removed and added lines and final-newline flags. The span may include unchanged lines between edits. `legacy_inspection` allows inspection of the two historical refusal formats without certifying the original turn. Suspended, structurally incomplete or otherwise blocked candidates cannot use this view. A stale selection or incorrect digest returns no source.
+
+Recovered proposals remain private. `approval_required` and `verification_pending` describe outstanding obligations. The inspector cannot grant approval, release a patch, record acceptance or start inference. Even the exact recovered digest cannot unlock `forge_patch` for a failed or suspended task. If every change was reverted, recovery reports zero files and `missing_required_changes` and omits the Git patch fingerprint.
+
 ## Recovery and trust
 
 SQLite serializes admission and claim. A queued job survives a disconnect and can run when a worker starts. Stop submitting and cancel queued jobs before retiring a grant. A claimed job without a terminal report remains `running_or_interrupted`. Investigate before manually issuing any new request. There is no automatic replay of uncertain work or guarantee of exactly-once remote execution. Result releases record digests before return. Worker inference goes through Forge’s existing disclosure boundary.
@@ -68,12 +137,13 @@ The trusted launcher, binaries, project, local database and OS user are premises
 
 ```sh
 sh qualification/queue.sh
+bash qualification/incremental.sh "$HOME/.local/bin/forge-mcp-jobs"
 bash qualification/codex-mcp.sh "$HOME/.local/bin/forge-mcp"
 bash qualification/codex-mcp.sh "$HOME/.local/bin/forge-mcp-jobs" --jobs
 # With the two-file registration above, also verify the actual project config.
 bash qualification/codex-mcp.sh "$HOME/.local/bin/forge-mcp" --project
 ```
 
-On macOS ARM64 with Hull 0.30.3 and codex-cli 0.179.0, the Codex app-server called both profiles in disposable Codex homes. The two lookup payloads totaled 547 bytes for 6,467 selected source bytes, excluding protocol framing. This measures payload size only. No supervisor model turn ran. The jobs test used a synthetic provider without a host grant. It checked cancellation before claim, idempotent retry, conflicting delivery, the lifetime cap, wrong-digest refusal and an unapplied patch that passed `git apply --check`. The SQLite test also covered reopening a claim, scope mismatch, status-only filtering and receipt failure.
+On macOS ARM64 with Hull 0.30.3 and codex-cli 0.179.0, the Codex app-server called both profiles in disposable Codex homes. The two lookup payloads totaled 860 bytes including evidence IDs for 6,467 selected source bytes, excluding protocol framing. Before evidence IDs they totaled 547 bytes. This measures payload size only. No supervisor model turn ran. The jobs test used a synthetic provider without a host grant. It checked cancellation before claim, idempotent retry, conflicting delivery, the lifetime cap, wrong-digest refusal and an unapplied patch that passed `git apply --check`. The SQLite tests also covered reopening a claim, scope mismatch, status-only filtering, cancellation races, Unicode pagination, oversized results and receipt failure.
 
-Live model delegation, matched token economics, crash testing during remote inference and platform-enforced confidentiality remain unqualified.
+The [live Mistral trial](delegated-editing.md) covers a bounded repair and an unsuccessful refactor. Matched token economics, crash testing during remote inference and platform-enforced confidentiality remain unqualified.

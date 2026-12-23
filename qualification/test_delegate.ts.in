@@ -2,6 +2,13 @@
 import { db } from "hull:db";
 import type { HttpStream } from "hull:http-client";
 import type { Open } from "../lib/providers/herding.ts";
+import { parseCompletion } from "../lib/delegation/summary.ts";
+import { finalizeProposal } from "../lib/delegation/completion.ts";
+import { queue } from "../lib/delegation/queue.ts";
+import { recoverProposal } from "../lib/delegation/recovery.ts";
+import { editOverlay } from "../lib/delegation/overlay.ts";
+import { Snapshot } from "../lib/project/snapshot.ts";
+import { review } from "../lib/project/review.ts";
 import { task } from "../lib/delegation/task.ts";
 import { delegation } from "../lib/delegation/worker.ts";
 import { TaskLedger } from "../lib/delegation/ledger.ts";
@@ -155,4 +162,145 @@ test("typed review receipts preserve terminal outcomes across restart and replay
         test.eq(new TaskLedger(db.default()).status(job.id).review?.kind, expected);
         test.eq(calls, 1);
     }
+});
+
+test("summary truncation cannot manufacture a shorter verified citation", async () => {
+    const job = task({...input("clipped"),files:[{path:"a.ts",content:"x\n".repeat(8)}]}, {...policy, paths:["a.ts"]});
+    const open: Open = async (_, url) => {
+        if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":8192}]}');
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+        const content = JSON.stringify({summary: " ".repeat(506) + "a.ts:81", questions: []});
+        const choices = [{index:0,delta:{content},finish_reason:"stop"}];
+        return response("data: " + JSON.stringify({ choices }) +
+            '\n\ndata: {"choices":[],"usage":{"prompt_tokens":70,"completion_tokens":12}}\n\ndata: [DONE]\n\n');
+    };
+    const report = await delegation(job, new TaskLedger(db.default()), meter =>
+        projectLauncher(job.host, job.model, open, {tools:[],meter})).run();
+    test.eq(report.status, "completed");
+    test.eq(report.summary?.trim(), "a.ts:8");
+    test.eq(report.truncated, true);
+    test.eq(report.citations, undefined);
+});
+
+test("incremental edits retain revisions and refuse incomplete or unrecorded proposals", () => {
+    const sql = db.default();
+    const files = input("incremental").files;
+    const grant = { name: "test", baseline: "baseline", release: "patch" as const, incremental: true, limit: 1,
+        policy: { ...policy, paths: ["a","b"], writable: ["a","b"], taskClass: "edit", tools: ["edit_batch"] } };
+    const root = { id: "initial", state: "claimed" as const, prompt: "change both" };
+    const original = new Snapshot(files);
+    const working = original.copy();
+    const edits = editOverlay(sql, grant, root, files, root.id);
+    function rejects(run: () => void) {
+        let refused = false;
+        try { run(); } catch { refused = true; }
+        test.ok(refused);
+    }
+    test.eq(edits.suspend(), undefined);
+    working.put("a", "revision two", 1);
+    edits.save(working);
+    const partial = edits.candidate();
+    test.eq(finalizeProposal(partial, "", ["edit_batch"]).failures.join(),
+        "missing_required_changes,unfinished_edit_operations,proposal_digest_missing");
+    const parent = { id: root.id, checkpoint: edits.suspend()! };
+    rejects(() => editOverlay(sql, grant, { ...root, prompt: "different" }, files, "next", parent));
+    const resume = editOverlay(sql, grant, root, files, "next", parent);
+    test.eq(resume.initial!.get("a")!.revision, 2);
+    test.ok(resume.suspend() !== parent.checkpoint);
+    working.put("b", "second", 1);
+    resume.save(working);
+    const digest = review(original, working).digest;
+    const candidate = resume.candidate();
+    test.eq(finalizeProposal(candidate, "different", []).failures.join(), "proposal_digest_mismatch");
+    test.eq(finalizeProposal(candidate, digest, []).artifact?.digest, digest);
+    test.eq(finalizeProposal(candidate, digest, ["read"]).failures.join(), "failed_non_edit_operations");
+    test.eq(finalizeProposal(candidate, digest, ["read","write","edit"], true).failures.join(),
+        "unfinished_edit_operations,failed_non_edit_operations,interrupted_operation");
+    test.eq(finalizeProposal(candidate, digest, ["write"]).artifact, undefined);
+    test.eq(finalizeProposal({ ...candidate, checkpoint: undefined }, digest, []).artifact, undefined);
+    test.eq(JSON.stringify(candidate.artifact), JSON.stringify(review(original, working)));
+    sql.exec("UPDATE forge_edit_state_v1 SET snapshot=replace(snapshot,'revision two','tampered') WHERE attempt='next'");
+    test.eq(resume.candidate().failures[0], "inconsistent_overlay");
+    sql.exec("DROP TABLE forge_edit_state_v1");
+    test.eq(resume.candidate().failures[0], "checkpoint_failed");
+    rejects(() => resume.save(working));
+    test.eq(resume.suspend(), undefined);
+    test.eq(resume.candidate().failures[0], "checkpoint_failed");
+});
+
+test("recovery survives a lost checkpoint read and never grants release", () => {
+    const sql = db.default();
+    const files = input("lost").files;
+    const grant = { name: "test", baseline: "baseline", release: "patch" as const, incremental: true, limit: 2,
+        policy: { ...policy, paths: ["a","b"], writable: ["a"], taskClass: "edit", tools: ["edit"] } };
+    const q = queue(sql, grant.name, grant.baseline, grant);
+    q.store.submit("lost", "change a");
+    const root = q.take();
+    const claim = { id: root.id, key: root.id, fingerprint: "fixture" };
+    q.ledger.claim(claim);
+    const working = new Snapshot(files);
+    working.put("a", "new", 1);
+    const edits = editOverlay(sql, grant, root, files, root.id, undefined, () => false);
+    edits.save(working);
+    const state = edits.candidate();
+    test.eq(state.failures[0], "stale_baseline");
+    q.ledger.finish(claim, { taskId: root.id, status: "failed", error: "stale_baseline",
+        checkpoint: state.checkpoint, completionFailures: state.failures,
+        usage: { supervisor: null, worker: { input: 1, output: 1, total: 2, requests: 1, reserved: 0 } } });
+    const source = { files, baseline: grant.baseline };
+    let interrupted = false;
+    try {
+        recoverProposal({
+            query(statement, args) {
+                const rows = sql.query(statement, args);
+                if (statement.includes("SELECT snapshot")) throw new Error("lost_read");
+                return rows;
+            }
+        }, root.id, source);
+    } catch (e) { interrupted = e instanceof Error && e.message === "lost_read"; }
+    test.ok(interrupted);
+    const first = recoverProposal(sql, root.id, source);
+    test.eq(JSON.stringify(first), JSON.stringify(recoverProposal(sql, root.id, source)));
+    test.eq(first.digest, state.artifact!.digest);
+    test.eq(first.delivery, "approval_required");
+    test.eq(first.acceptance, "verification_pending");
+    test.eq(q.ledger.status(root.id).proposal, undefined);
+    // A reverted overlay remains diagnosable without manufacturing a Git patch.
+    working.put("a", files[0].content, 2);
+    q.store.submit("reverted", "change and revert");
+    const reverted = editOverlay(sql, grant, q.take(), files, "reverted");
+    reverted.save(working);
+    const empty = reverted.candidate();
+    test.eq(empty.failures.join(), "missing_required_changes");
+    const retry = { id: "reverted", key: "reverted", fingerprint: "fixture" };
+    q.ledger.claim(retry);
+    q.ledger.finish(retry, { taskId: retry.id, status: "failed", error: empty.failures[0],
+        checkpoint: empty.checkpoint, completionFailures: empty.failures,
+        usage: { supervisor: null, worker: { input: 1, output: 1, total: 2, requests: 1, reserved: 0 } } });
+    const recovered = recoverProposal(sql, retry.id, source);
+    test.eq(recovered.files, 0);
+    test.eq(recovered.patchFingerprint, undefined);
+    test.eq(recovered.overlayFailures.join(), "missing_required_changes");
+});
+
+test("incremental response diagnostics distinguish syntax, shape, types and explicit refusal", () => {
+    const cases = [
+        ["not json", "invalid_completion_json"],
+        ['```json\\n{"complete":true,"summary":"ok","questions":[]}\\n```', "invalid_completion_json"],
+        ["null", "completion_not_object"], ["[]", "completion_not_object"],
+        ["{}", "missing_complete,missing_summary,missing_questions"],
+        ['{"complete":"true","summary":null,"questions":{}}',
+            "invalid_complete_type,invalid_summary_type,invalid_questions_type"],
+        ['{"complete":false,"summary":" ","questions":[false,"pending"]}',
+            "completion_not_confirmed,empty_summary,invalid_question_item,unresolved_questions"],
+        ['{"complete":true,"summary":"ok","questions":[1]}', "invalid_question_item"]
+    ];
+    for (const [answer, expected] of cases) {
+        const response = parseCompletion(answer);
+        test.eq(response.failures.join(), expected);
+        test.eq(response.summary, undefined);
+    }
+    const ok = parseCompletion(JSON.stringify({ complete: true, summary: "ok", questions: [] }));
+    test.eq(ok.failures.length, 0);
+    test.eq(ok.summary?.summary, "ok");
 });

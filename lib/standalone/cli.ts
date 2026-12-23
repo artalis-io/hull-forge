@@ -243,7 +243,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
             baseline, provider, host, model, elapsedMs: Date.now() - started
         });
         recordRun(sql, receipt);
-        if (!opt.stdio) output(headless ? { ...receipt, answer, proposal } : receipt);
+        if (!opt.stdio) output(headless ? { ...receipt, answer, citations: outcome.citations, proposal } : receipt);
         return code;
     } catch (e) {
         leave();

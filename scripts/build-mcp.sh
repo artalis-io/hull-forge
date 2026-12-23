@@ -15,4 +15,5 @@ build() {
 build forge-mcp --mcp
 build forge-mcp-jobs --mcp-jobs
 build forge-mcp-worker --mcp-worker
+build forge-mcp-recover --mcp-recover
 install -m 755 scripts/forge-codex.sh "$dest/forge-codex"

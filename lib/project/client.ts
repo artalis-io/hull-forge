@@ -5,6 +5,7 @@ import { EventFeed, progress } from "./events.ts";
 import type { Progress, Sequenced } from "./events.ts";
 import type { StartSession } from "./ports.ts";
 import { review } from "./review.ts";
+import { citations } from "./citations.ts";
 
 type Session = Pick<ReturnType<StartSession>, "prepared" | "agent" | "journal">;
 
@@ -58,5 +59,6 @@ export function openTurn(start: StartSession, model: string, input: Record<strin
         feed.publish(outcome);
         return outcome;
     }
-    return { run, send, subscribe: (after: number, receive: (event: ClientEvent) => void) => feed.subscribe(after, receive) };
+    return { run, send, citations: (text: string) => citations(session.source ?? session.prepared.snapshot, text),
+        subscribe: (after: number, receive: (event: ClientEvent) => void) => feed.subscribe(after, receive) };
 }

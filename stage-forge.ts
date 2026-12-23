@@ -60,10 +60,10 @@ app.main(ctx => {
             : source;
         fs.write("@state/src/" + output, content, { private: true });
     }
-    const profile = ["--mcp", "--mcp-jobs", "--mcp-worker"].find(flag => ctx.args.includes(flag));
+    const profile = ["--mcp", "--mcp-jobs", "--mcp-worker", "--mcp-recover"].find(flag => ctx.args.includes(flag));
     if (profile) {
         if (ctx.args.length !== 1) throw Error("select one MCP profile");
-        const entry = profile === "--mcp" ? "inspect" : profile === "--mcp-jobs" ? "jobs" : "worker";
+        const entry = profile === "--mcp" ? "inspect" : profile === "--mcp-jobs" ? "jobs" : profile === "--mcp-recover" ? "recover" : "worker";
         stage("qualification/" + entry + "-mcp.ts.in", "app.ts");
     } else if (host) {
         if (ctx.args.length !== 1) throw Error("host profile must be selected alone");

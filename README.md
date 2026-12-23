@@ -53,6 +53,8 @@ sh scripts/build-mcp.sh "$HOME/.local/bin"
 
 Open a new Codex thread in this trusted checkout and ask “Use Forge MCP to find the definition and callers of activityRows.” The default server can inspect the selected files offline. Tool results may enter your Codex model’s context.
 
+Forge [checks source references](docs/citations.md) separately from the answer. In a [two-job Mistral trial](docs/delegated-editing.md), a single-file repair passed independent tests and a two-file refactor exhausted its output allowance.
+
 Setup writes only the project’s `.codex/config.toml`. If that file exists, substitute `print` for `setup` and merge the block yourself. For [delegated jobs](docs/codex-mcp.md#opt-in-to-a-worker), the operator separately grants a worker its files, model, inference budget and result permissions. A returned patch still needs review and verification.
 
 ## Try a project
