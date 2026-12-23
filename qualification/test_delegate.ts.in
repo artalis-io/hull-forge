@@ -283,6 +283,21 @@ test("recovery survives a lost checkpoint read and never grants release", () => 
     test.eq(recovered.overlayFailures.join(), "missing_required_changes");
 });
 
+test("incremental framing describes the accepted whole response without changing ordinary tasks", () => {
+    const assignment = input("framing");
+    const edit = { ...policy, taskClass: "edit", writable: ["a"], tools: ["edit"] };
+    const ordinary = task(assignment, edit);
+    const incremental = task(assignment, edit, true);
+    test.ok(ordinary.request.prompt.includes("End with a JSON object"));
+    test.ok(incremental.request.prompt.startsWith(assignment.prompt + "\n"));
+    test.ok(incremental.request.prompt.includes("one JSON object only"));
+    const example = incremental.request.prompt.match(/Format: (\{.*\})\./);
+    test.ok(example);
+    test.eq(parseCompletion(example![1]).failures.length, 0);
+    test.eq(parseCompletion("Done.\n" + example![1]).failures.join(), "invalid_completion_json");
+    test.ok(incremental.fingerprint !== ordinary.fingerprint);
+});
+
 test("incremental response diagnostics distinguish syntax, shape, types and explicit refusal", () => {
     const cases = [
         ["not json", "invalid_completion_json"],

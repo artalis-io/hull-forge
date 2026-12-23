@@ -9,6 +9,15 @@ import { reviewInstruction } from "./review.ts";
 import { limits } from "./budget.ts";
 import type { Limits } from "./budget.ts";
 
+// Match parseCompletion's whole-message contract. This is worker framing,
+// separate from the caller's assignment and delivery identity.
+const incrementalInstruction = "Use revision-checked edits. All writable files must change. " +
+    "Check consistency across files. Leave independent tests and approval to the operator. " +
+    'Your final message must be one JSON object only, without prose or Markdown fences. ' +
+    'Format: {"complete":true,"summary":"Describe the changes","questions":[]}. ' +
+    "Give a nonempty summary. Use true and empty questions only when ready for review. " +
+    "Otherwise use false and list unresolved questions as strings.";
+
 export type Policy = {
     host: string, model: string, paths: string[], writable: string[], tools: string[], budget: Limits, maxOutput?: number, taskClass?: string
 }
@@ -58,7 +67,9 @@ export function task(input: Record<string, unknown>, policy: Policy, incremental
         supervisor = { input: usage.input, output: usage.output };
     }
     const request = { files, context: { selected: paths, instructions: false, tokens: 2048 },
-        prompt: taskClass === "review" ? reviewInstruction + prompt : "Complete this scoped task. Never claim approval. End with a JSON object containing a summary string " +
+        prompt: taskClass === "review" ? reviewInstruction + prompt :
+            incremental && taskClass === "edit" ? prompt + "\n" + incrementalInstruction :
+            "Complete this scoped task. Never claim approval. End with a JSON object containing a summary string " +
             "and a questions array of unresolved questions.\n" + prompt };
     // Validate the entire turn before a ledger claim consumes the delivery key.
     check(request.prompt.length <= 8192, "invalid_task");

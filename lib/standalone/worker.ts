@@ -34,9 +34,6 @@ export async function listen(ctx: Hull.MainContext, sql: Hull.DbConnection, open
         if (incremental) check(policy.writable.every(supportedPatchPath), "unsupported_patch_path");
         const { baseline, files } = capture(policy.paths, []);
         function prepare(id: string, prompt: string) {
-            if (incremental) prompt += "\nUse revision-checked edits. All writable files must change. " +
-                "Check consistency across files. Leave independent tests and approval to the operator. " +
-                "Include complete:true in the final JSON only when the whole change is ready for review.";
             return task({ taskId: id, idempotencyKey: id, prompt, files }, policy, incremental);
         }
         prepare("validation", "Validate operator settings");

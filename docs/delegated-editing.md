@@ -121,6 +121,23 @@ The offline worker fixture returned identical private changes for malformed JSON
 
 The standard staged suite passed 68/69. The 100-turn continuity test exceeded Hull’s five-second timeout twice and also timed out in isolation on the pre-D4.1 source. A diagnostic copy with only that test’s timeout raised to 20 seconds passed 69/69. The repository retains the original timeout.
 
+### D4.4 live trial and offline delivery control
+
+On 2026-12-23 on macOS ARM64 with Hull 0.30.3, independent preflight review found that the incremental instructions allowed prose before a final JSON object. The parser requires the entire answer to be JSON. The revised worker instructions require a single object and give an example. Re-review cleared the change. The original task, files at `0652a66`, incremental grant and limits stayed fixed. Core tests passed 148/148, delegation 13/13 and queue 2/2. Strict TypeScript, architecture across 156 modules, both simulated Codex profiles and incremental checks passed.
+
+Codex submitted one job via the native MCP queue to `mistral5-nano-e32-sm121-tp1` at `api.sparks.herdingsparks.ai` under the evaluation profile. Deployment identity relies on the gateway. All four inference responses returned HTTP 200.
+
+| Request | Observed operation outcome | Reported reasoning tokens |
+|---|---|---:|
+| 1 | Capability probe | 71 |
+| 2 | Two successful reads | 305 |
+| 3 | One failed operation | 249 |
+| 4 | One failed operation | 516 |
+
+The worker recorded 12,267 input and 1,479 output tokens including 1,141 reasoning tokens, 47,067 request body bytes and 28.166 seconds. It exhausted four requests before the 16,384-token or 90-second cap. The private error was `request_budget_exhausted`. MCP returned `failed` with `worker_failed`. No edit succeeded, no checkpoint existed and the final response gate was never reached. Only a recorded suspension permitted continuation. No continuation ran. The retained counters cannot identify the failed operations or their causes. Live delivery remains unqualified.
+
+A separate offline control used a disposable simulated worker with the same pinned files and original prompt. It supplied the four exact replacements from `qualification/d4-batch.ts.in` in one batch followed by valid completion JSON. Codex retrieved all 27 MCP pages. The two-file proposal digest matched the offline representation control. The assembled 13,545-byte patch had SHA-256 `3d92eee4602d93f1bdcd655e86d80100366837a4fa9ccecfb705f2023b4d1b98`. MCP reported `verified: false`. External Git applicability checks and 141/141 tests passed in a fresh archive. This establishes delivery for scripted valid operations only. No live patch was available for verification.
+
 ### Worker measurements
 
 The local worker records numeric stream and operation counts in `forge_worker_metrics_v1` in its private database after the terminal report. Samples remain outside MCP results. Each reservation carries its start offset, message count and effective output ceiling. Settled samples include elapsed time and reported input and output tokens. Reasoning and non-reasoning tokens are split only when the provider supplies valid reasoning usage. Non-reasoning tokens include tool calls. Text, reasoning and tool argument sizes count UTF-16 code units, not tokens. Call fragments are distinct from completed edits and reads. A missing sample after interruption is not authority to retry a job.
