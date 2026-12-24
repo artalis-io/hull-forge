@@ -183,11 +183,13 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         let exportBase = files;
         const launcher: StartSession = (input, grants, notify, prior, switched) => {
             if (index && prior) exportBase = prior.input.files;
-            const meter = new RunUsage(campaign);
+            const meter = new RunUsage(campaign, opt.requests);
             const open = transport(sql, id, host, key!, model);
             segments.push({ id, meter, tools: [], errors: 0 });
             const start = projectRuntime(model, {
                 limits: opt.limits, index,
+                remainingRequests: opt.requests ? () => meter.remainingRequests : undefined,
+                finalBatch: headless && !!opt.limits && opt.batches,
                 readLines: opt.readLines, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
                 provider: (confirmTarget, tools) => provider === "compatible"
                     ? new Compatible(endpoint, model, opt.window, opt.output, open, { confirmTarget, meter })

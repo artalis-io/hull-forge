@@ -90,3 +90,19 @@ test("opt-in read paths stay separate from general worker metrics", () => {
         test.ok(!JSON.stringify(trace.samples()).includes("π"));
     }
 });
+
+test("cache reads do not reduce delegated budget consumption", () => {
+    const trace = diagnostics();
+    const budget = new WorkerBudget({ requests: 2, tokens: 4096, timeoutMs: 2000 });
+    const meter = trace.measure(budget);
+    const request = { model: "fixture", messages: [], tools: [], maxTokens: 64 };
+    meter.reserve(request).settle({ prompt_tokens: 100, completion_tokens: 4, cached_tokens: 90 });
+    meter.reserve(request).settle({ prompt_tokens: 80, completion_tokens: 5 });
+    const report = budget.report();
+    test.eq(report.total, 189);
+    test.eq(report.cache?.requests, 1);
+    test.eq(report.cache?.cachedInput, 90);
+    test.eq(report.cache?.uncachedInput, 10);
+    test.eq(trace.samples()[0].cachedInput, 90);
+    test.eq(trace.samples()[1].cachedInput, undefined);
+});

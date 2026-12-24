@@ -181,7 +181,7 @@ for mode in default private; do
   pid=
   call forge_result '{"requestId":"scope"}' >result.json
   sqlite3 "$db" 'SELECT samples FROM forge_worker_metrics_v1' >metrics
-  jq -e '.[1].failures[0].reason=="outside_selection"' metrics
+  jq -e '.[1].failures[0].reason=="outside_selection" and .[2].cachedInput==50' metrics
   if grep -q unselected.h result.json metrics; then exit 1; fi
   if [[ $mode == private ]]; then
     sqlite3 "$db" 'SELECT paths FROM forge_worker_read_paths_v1' |
@@ -206,6 +206,7 @@ for mode in final-batch partial-final-batch; do
   wait "$pid" || true
   pid=
   jq -e '.usage.requests==2 and .verified==false and (.obligations|length)==3' result.json
+  jq -e '.usage.total==150 and .usage.cache=={requests:2,cachedInput:50,uncachedInput:90}' result.json
   test "$(sqlite3 "$db" "SELECT count(*) FROM forge_mcp_releases WHERE kind='result'")" = 2
   if [[ $mode == final-batch ]]; then
     jq -e '.status=="completed" and .proposal.files==2 and .summary=="Review both changes"' result.json

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { cachedInput } from "../protocol/cache.ts";
 import { validPath } from "../project/snapshot.ts";
 import type { InferenceMeter } from "../protocol/types.ts";
 
@@ -17,7 +18,7 @@ type Sample = {
     messages: number, maxOutput: number, startedMs: number, elapsedMs?: number,
     finish?: "length" | "stop" | "tool_calls" | "other",
     reasoningUnits: number, textUnits: number, argumentUnits: number, callFragments: number,
-    input?: number, output?: number, reasoningTokens?: number, nonReasoningTokens?: number,
+    input?: number, cachedInput?: number, output?: number, reasoningTokens?: number, nonReasoningTokens?: number,
     reads: number, edits: number, failedOperations: number, failures: Failure[]
 };
 
@@ -54,6 +55,7 @@ export function diagnostics(now = Date.now, recordReadPaths = false) {
                     settle(usage) {
                         row.elapsedMs = now() - start - row.startedMs;
                         row.input = usage.prompt_tokens;
+                        row.cachedInput = cachedInput(row.input, usage.cached_tokens);
                         row.output = usage.completion_tokens;
                         const reasoning = usage.reasoning_tokens;
                         if (row.output !== undefined && reasoning !== undefined && Number.isSafeInteger(reasoning) &&

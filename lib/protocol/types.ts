@@ -6,7 +6,7 @@ export function validBearer(key: unknown): key is string {
 }
 
 export type Call = { id: string, name: string, arguments: string }
-export type Result = { role: "tool", callId: string, content: string, error: boolean }
+export type Result = { role: "tool", callId: string, content: string, error: boolean, hint?: string }
 export type Message =
     | { role: "user" | "system", content: string }
     | { role: "assistant", content: string, calls: Call[], finish: string }
@@ -25,7 +25,7 @@ export type KeyLimits = {
 }
 export type Catalog = { models: Model[], limits: KeyLimits }
 export type Request = { model: string, messages: Message[], tools: Schema[], maxTokens: number }
-export type Usage = { reasoning_tokens?: number, prompt_tokens?: number, completion_tokens?: number, total_tokens?: number }
+export type Usage = { cached_tokens?: number, reasoning_tokens?: number, prompt_tokens?: number, completion_tokens?: number, total_tokens?: number }
 export type Failure = {
     kind: "failure", code: string, status?: number, retryAfterMs?: number,
     category: "transport" | "provider" | "admission" | "stream" | "protocol", retryable: boolean

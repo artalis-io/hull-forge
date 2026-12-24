@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { InputCache } from "../protocol/cache.ts";
 import type { WorkerUsage } from "./contracts.ts";
 import { initialEstimate } from "../context/budget.ts";
 import { check } from "../protocol/types.ts";
@@ -15,6 +16,7 @@ export function limits(tokens: number, requests: number, timeoutMs: number): Lim
 // An interrupted request retains its reservation. Actual gateway accounting
 // replaces the estimate before the response can produce any tool effects.
 export class WorkerBudget implements InferenceMeter {
+    private cache = new InputCache();
     private cap: Limits;
     private deadline: number;
     private requests = 0;
@@ -47,6 +49,7 @@ export class WorkerBudget implements InferenceMeter {
             const total = total_tokens ?? input + output;
             check(Number.isSafeInteger(total) && total >= input + output, "invalid_usage");
             settled = true;
+            this.cache.observe(usage);
             this.reserved -= estimate + maxTokens;
             this.input += input;
             this.output += output;
@@ -58,6 +61,6 @@ export class WorkerBudget implements InferenceMeter {
     }
 
     report(): WorkerUsage {
-        return { requests: this.requests, input: this.input, output: this.output, total: this.total, reserved: this.reserved };
+        return { cache: this.cache.report(), requests: this.requests, input: this.input, output: this.output, total: this.total, reserved: this.reserved };
     }
 }

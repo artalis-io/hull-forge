@@ -2,7 +2,7 @@
 import { crypto } from "hull:crypto";
 import { check, record } from "../protocol/types.ts";
 import { checkCommand } from "./commands.ts";
-import { validRecipe, validReport, validDiagnostic } from "./records.ts";
+import { validRecipe, validReport, validDiagnostic, failureExcerpt } from "./records.ts";
 import type { Scope, Exchange, CheckCommand, VerificationBackend } from "./backend.ts";
 export type { Exchange, CheckCommand } from "./backend.ts";
 
@@ -33,7 +33,11 @@ export function exchange(saved: Exchange | undefined, scope: Scope, pending: boo
     check(record(data) && Object.keys(data).length === keys.length + 3 &&
         raw.match(/"(?:[^"\\]|\\.)*"(?:\s*:)?/g)?.filter(t => t.endsWith(":")).length === keys.length + 3 &&
         keys.every(key => data[key] === saved.request[key]), "report_mismatch");
-    const { exit, diagnostic, result } = data;
+    const { exit, result } = data;
+    const diagnostic = Object.hasOwn(data, "output") && result === "failed" && typeof data.output === "string"
+        ? failureExcerpt(data.output) : data.diagnostic;
+    if (Object.hasOwn(data, "output") && typeof diagnostic === "string")
+        check(diagnostic.length <= 2048, "select_failure_diagnostic");
     check(validDiagnostic(diagnostic), "invalid_diagnostic");
     const outcome = result === "passed" ? "reported_pass" : result === "failed" ? "reported_failure" :
         result === "interrupted" ? "inconclusive" : undefined;

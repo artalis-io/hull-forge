@@ -2,6 +2,7 @@
 import { db } from "hull:db";
 import type { HttpStream } from "hull:http-client";
 import { projectLauncher } from "../lib/project/gateway.ts";
+import { headlessSession } from "../lib/project/session.ts";
 import { interactiveProject } from "../lib/project/interactive.ts";
 import { ProjectStore } from "../lib/project/store.ts";
 import { newTask } from "../lib/project/task.ts";
@@ -172,3 +173,67 @@ test("S2 session reopens a reviewed batch and keeps imported diagnostics out of 
     test.ok(!bodies.some(body => body.includes("LOCAL_ONLY_DIAGNOSTIC") || body.includes(request.operation)));
     test.ok(JSON.stringify(store().read().input.external).includes("reported_failure"));
 });
+
+for (const mode of ["ordinary", "terminal", "stale", "save_failure"]) {
+    test("headless gross cap includes probe and preserves pending review " + mode, async () => {
+        const meter = new RunUsage(undefined, 4);
+        const requests: string[] = [];
+        const open: Open = async (_, url, opts) => {
+            if (url.endsWith("/models")) return response('{"data":[{"id":"local","context_length":16384}]}');
+            if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+            requests.push(String(opts.body));
+            const call = (name: string, args: unknown) => ({ tool_calls: [
+                { index: 0, id: name, function: { name, arguments: JSON.stringify(args) } }
+            ] });
+            const edits = ["a","b"].map(path => ({ path, revision: mode === "stale" && path === "b" ? 9 : 1,
+                oldText: "old", newText: "new" }));
+            const completion = mode === "ordinary" ? undefined : {complete:true, summary:"review both", questions:[]};
+            const delta = requests.length === 1 ? call("echo", {value:"violet"}) :
+                requests.length === 2 ? call("read", {path:"a"}) :
+                requests.length === 3 ? call("edit_batch", {edits,completion}) : {content:"finished"};
+            const sse = (o: unknown) => "data: " + JSON.stringify(o) + "\n\n";
+            return response(sse({choices:[{index:0,delta,finish_reason:requests.length < 4 ? "tool_calls" : "stop"}]}) +
+                sse({choices:[],usage:{prompt_tokens:120,completion_tokens:15,total_tokens:135}}) + "data: [DONE]\n\n");
+        };
+        const start = projectLauncher("example.invalid", "local", open, {
+            meter, remainingRequests: () => meter.remainingRequests, batches:true, finalBatch:true,
+            limits:{calls:8,rounds:4,autoOutput:false}, taskWindow:16384
+        });
+        const store = new ProjectStore(db.default(), "cap" + mode, "fixture", "local");
+        const input = {prompt:"change both", task:newTask("a".repeat(64),"change both"),
+            files:["a","b"].map(path => ({path,content:"old"}))};
+        const run = () => headlessSession({start,model:"local",input,writable:["a","b"],stop:new Stop(),store,options:{tasks:true}});
+        if (mode === "save_failure") {
+            store.save = () => { throw Error("checkpoint_failed"); };
+            let failed = false;
+            try { await run(); } catch (e) { failed = e instanceof Error && e.message === "checkpoint_failed"; }
+            test.ok(failed);
+            test.eq(requests.length, 3);
+            rejects(() => store.read());
+            return;
+        }
+        const result = await run();
+        test.eq(result.rc, 0);
+        test.eq(requests.length, mode === "terminal" ? 3 : 4);
+        test.eq(meter.report().requests, requests.length);
+        test.eq(meter.report().unreported, 0);
+        const penultimate = JSON.parse(requests[2]);
+        test.eq(penultimate.messages.at(-1).role, "tool");
+        test.eq(JSON.stringify(penultimate.tools), JSON.stringify(JSON.parse(requests[1]).tools));
+        test.ok(!requests[2].includes("Last opportunity"));
+        if (mode !== "terminal") {
+            test.eq(JSON.parse(requests[3]).tools, undefined);
+            test.ok(JSON.parse(requests[3]).messages.at(-1).content.includes("Do not request tools"));
+            rejects(() => meter.reserve({model:"local",messages:[],tools:[],maxTokens:512}));
+        }
+        test.eq(result.answer, mode === "terminal" ? "review both" : "finished");
+        test.eq(result.result.patch.length, 0);
+        test.eq(result.proposal.patch.length, mode === "stale" ? 0 : 2);
+        test.eq(result.taskOutcome, mode === "stale" ? "unverified" : "awaiting_approval");
+        const saved = store.read();
+        test.ok(recover(saved.events).completed);
+        test.eq(saved.undo.length, mode === "stale" ? 0 : 1);
+        test.eq(saved.approved.files[0].content, "old");
+        test.eq(saved.working.files[0].content, mode === "stale" ? "old" : "new");
+    });
+}

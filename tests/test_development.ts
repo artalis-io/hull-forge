@@ -64,3 +64,18 @@ test("indexed reads page immutable source, follow overlays and reject same-size 
     test.eq((await run("read", { path: "outside.ts" })).content, "missing_file");
     test.ok(!JSON.stringify(snapshot.serialize()).includes("b.ts"));
 });
+
+test("gross request cap is opt-in and separate from rounds", () => {
+    const job = ["--headless", "--include", "a", "task"];
+    test.eq(options(job, "a").requests, undefined);
+    const bounded = options(["--requests","4",...job], "a");
+    test.eq(bounded.requests, 4);
+    test.eq(bounded.limits?.rounds, 48);
+    for (const args of [["--requests","4"], ["--requests","1",...job], ["--requests","97",...job],
+        ["--requests","2.5",...job], ["--requests","4","--requests","4",...job],
+        ["--profile","qualification","--requests","4",...job]]) {
+        let rejected = false;
+        try { options(args, "a"); } catch { rejected = true; }
+        test.ok(rejected);
+    }
+});

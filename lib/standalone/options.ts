@@ -11,6 +11,7 @@ export const architecture = "";
 export const usage = [
     version + "   --version   --help",
     "Interactive: Enter starts a task, /help lists commands. --line uses plain text.",
+    "--requests N caps headless development inference including probes, retries and compaction (2-96).",
     "Development defaults: --tool-calls 64 --rounds 48 --timeout 900 (seconds, includes final answer).",
     "--profile qualification restores 8 calls, 12 rounds, 180 seconds and bounded snapshots.",
     "Development indexes larger selections for read access. Use --list --include PATH to preview scope.",
@@ -39,6 +40,7 @@ export const usage = [
 
 export function options(args: string[], fallback: string) {
     let model = fallback, provider = "compatible", window = 8192, output = 1024;
+    let requests: number | undefined;
     let profile = "development", calls = 64, rounds = 48, seconds = 900;
     const overrides = new Set<string>();
     let planner = false, locate = "";
@@ -62,13 +64,14 @@ export function options(args: string[], fallback: string) {
             continue;
         }
         const flag = args[i];
-        if (["--profile", "--tool-calls", "--rounds", "--timeout", "--context", "--output"].includes(flag)) {
+        if (["--profile", "--tool-calls", "--rounds", "--requests", "--timeout", "--context", "--output"].includes(flag)) {
             check(!overrides.has(flag), "duplicate_limit");
             overrides.add(flag);
         }
         switch (flag) {
         case "--profile": profile = take(); break;
         case "--tool-calls": calls = Number(take()); break;
+        case "--requests": requests = Number(take()); break;
         case "--rounds": rounds = Number(take()); break;
         case "--timeout": seconds = Number(take()); break;
         case "--plan-context": planner = true; break;
@@ -119,6 +122,8 @@ export function options(args: string[], fallback: string) {
         && (!headless || ((prompt || repairFrom) && roots.length)) && prompt.length <= promptCharacters, "invalid_arguments");
     check(profile === "development" || profile === "qualification", "invalid_profile");
     const development = profile === "development" && !experiment && !repairFrom;
+    check(requests === undefined || (development && headless && Number.isSafeInteger(requests) &&
+        requests >= 2 && requests <= 96), "invalid_request_limit");
     if (!development) {
         check(!["--tool-calls", "--rounds", "--timeout"].some(flag => overrides.has(flag)), "fixed_profile");
         calls = 8; rounds = 12; seconds = 180;
@@ -149,6 +154,6 @@ export function options(args: string[], fallback: string) {
     if (projectTokens !== undefined)
         check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
             projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
-    return { limits, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    return { limits, requests, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }

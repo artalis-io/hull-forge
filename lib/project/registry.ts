@@ -50,7 +50,9 @@ const registry = [
 ];
 
 const exact = registry.find(t => t.schema.name === "edit")!;
-function batch(finalizable: boolean): Tool<Plan> {
+type BatchAnswer = "summary" | "json";
+
+function batch(finalizable?: BatchAnswer): Tool<Plan> {
     const completion = { type: "object", required: ["complete", "summary", "questions"], additionalProperties: false,
         properties: { complete: { type: "boolean", enum: [true] }, summary: { type: "string", minLength: 1, maxLength: 512 },
             questions: { type: "array", items: { type: "string" }, maxItems: 0 } } };
@@ -69,11 +71,13 @@ function batch(finalizable: boolean): Tool<Plan> {
                 !args.edits.length || args.edits.length > 16) return;
             const final = Object.hasOwn(args, "completion");
             if (Object.keys(args).length !== (final ? 2 : 1)) return;
+            let completion: string | undefined;
             if (final) {
                 const c = args.completion;
                 if (!finalizable || !record(c) || Object.keys(c).length !== 3 || c.complete !== true ||
                     typeof c.summary !== "string" || !c.summary.trim() || c.summary.length > 512 ||
                     !Array.isArray(c.questions) || c.questions.length) return;
+                completion = finalizable === "summary" ? c.summary : JSON.stringify(c);
             }
             // Count keys before reserialization so duplicate keys cannot disappear in JSON.parse.
             if (raw.match(/"(?:[^"\\]|\\.)*"(?:\s*:)?/g)?.filter(t => t.endsWith(":")).length !==
@@ -85,7 +89,7 @@ function batch(finalizable: boolean): Tool<Plan> {
                 if (!edit || edits.some(e => e.path === edit.path && e.oldText === edit.oldText)) return;
                 edits.push(edit);
             }
-            return { kind: "edit_batch", completion: final ? JSON.stringify(args.completion) : undefined,
+            return { kind: "edit_batch", completion,
                 path: edits[0].path, paths: [...new Set(edits.map(e => e.path))], edits };
         }
     };
@@ -103,7 +107,7 @@ function pagedRead(cap: number): Tool<Plan> {
 }
 
 export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>, batches = false, readLines?: number, indexed = false,
-    selected?: ReadonlySet<string>, finalizable = false) {
+    selected?: ReadonlySet<string>, finalizable?: BatchAnswer) {
     const active = registry.filter(t => canWrite || !["edit", "write"].includes(t.schema.name));
     if (indexed) active.forEach(({ schema }, i) => {
         if (["ls", "find", "grep"].includes(schema.name)) {

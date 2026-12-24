@@ -49,6 +49,8 @@ Return the six request fields unchanged, with result, exit and diagnostic added.
 
 Use passed with exit 0, failed with exit 1–255 or interrupted with exit null. Diagnostics must be a single line of at most 2,048 characters and the command payload must fit within 8,192 characters. One request accepts one report. A session switch, pending changes or a different approved digest prevents using a mismatched report.
 
+For a failed check you can replace `"diagnostic":"…"` with `"output":"compiler warning\nexpected two callers\nfound one"`. Supply only one field. Remove secrets and terminal escape sequences before import. The same command limit applies, including JSON escaping. Forge flattens line breaks and tabs, rejects remaining control characters and stores a single diagnostic in the report. When normalized text exceeds 2,048 UTF-16 units, Forge refuses the import with `select_failure_diagnostic` and leaves the request open. Select the failing assertion and relevant context from the full log and resubmit using `diagnostic`.
+
 The latest exchange stays in local session storage. --review exposes only its status. A matching report is an untrusted observation. It cannot grant permissions, clear obligations or establish acceptance. Inspect the diagnostic and use `/verify repair OPERATION` only if its contents may be sent to the session provider. Alternatively compose your own prompt with approved details. Review the new diff and export a fresh verification request. See the [handoff contract](standalone-hardening.md#h7--external-repair-control). No diagnostic is automatically forwarded.
 
 Automated verifier authentication, independent grading of a real repair and host execution remain open. No VM isolation is implied.

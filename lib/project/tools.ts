@@ -160,7 +160,7 @@ type Reviewer = {
 
 export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewer?: Reviewer,
     observations?: { run(plan: Plan, execute: () => Outcome): Outcome }, batches = false, readLines?: number,
-    source: SourceView = snapshot, persist?: (next: Snapshot) => void, closedSelection = false) {
+    source: SourceView = snapshot, persist?: (next: Snapshot) => void, closedSelection = false, finalBatch = false) {
     check(writable.every(validPath), "invalid_write_path");
     const allowed = new Set(writable);
     const used = new Set<string>();
@@ -169,7 +169,8 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
     if (reviewer) check(reviewPaths.size && Array.from(reviewPaths).every(path => snapshot.get(path)), "invalid_review_path");
     const indexed = source !== snapshot;
     const selected = closedSelection ? new Set(snapshot.paths()) : undefined;
-    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines, indexed, selected, !!persist);
+    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines, indexed, selected,
+        persist ? "json" : finalBatch ? "summary" : undefined);
     return new ToolDispatcher<Plan>({
         id: "snapshot",
         async run(p, id, stop): Promise<Outcome> {

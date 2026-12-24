@@ -148,6 +148,14 @@ If a request, token, output or round limit interrupts a nonempty proposal with a
 
 This command exits after one attempt. It explicitly grants another full allowance under the same policy. It restores file revisions and the original assignment with the working source. Prior conversation and reasoning are discarded. MCP retries only read status for the same delivery. The result reports the latest attempt’s usage. Account for all attempts using the separate receipts in `forge_tasks_v1` linked by `forge_attempts_v1`.
 
+### Reading cache and tool feedback
+
+Worker and standalone usage can include `cache`. Its `requests` counts only responses with a valid provider-reported `prompt_tokens_details.cached_tokens`, including explicit zero. Both `cachedInput` and `uncachedInput` cover that subset. Missing or invalid details leave coverage unknown for that response. Full input still counts against the budget. Private worker samples retain the per-request cached count when available.
+
+Standalone experiment traces also compare consecutive requests within one process. `prefix.sharedMessages` counts identical leading chat messages and `prefix.sharedMessageBytes` sums their serialized UTF-8 sizes. The comparison resets when the requested model or tool definitions change. These counts describe the message representation. Only the provider can report cache hits, and pricing and latency require separate measurements.
+
+For selected project tool failures, the next model request includes a short `hint` alongside the original error code. Forge derives the hint from a fixed table. It grants no permissions and triggers no retry. The session journal retains the original result.
+
 Cancellation, a changed baseline or grant, an outstanding reservation, an interrupted operation or a missing terminal receipt prevents continuation. Cancelling a suspension retires it. A crash after claiming a continuation can leave it `running_or_interrupted`. Do not automatically retry it.
 
 Publication requires a matching combined digest, changes to all writable paths, a clean final attempt and a structured response with a summary, no questions and `complete: true`. These checks establish proposal completeness only within that structural contract. Review the combined diff, check cross-file consistency and independently test it. The checkout stays unchanged.

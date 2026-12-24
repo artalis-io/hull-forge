@@ -22,6 +22,12 @@ app.main(ctx => workerCli(ctx, db.default(), async (_, url, opts) => {
             function: { name, arguments: JSON.stringify(args) } }] });
         const incremental = ctx.args.includes("--incremental");
         const continued = ctx.args.includes("--continue");
+        if (incremental && n === 2 && request.includes("scope-control")) {
+            const last = JSON.parse(request).messages.filter((m: { role: string }) => m.role === "tool").pop();
+            const feedback = JSON.parse(last.content);
+            if (feedback.error !== "outside_selection" || !feedback.hint.startsWith("Use only selected paths."))
+                throw new Error("missing_feedback");
+        }
         if (continued && n === 1 && (!request.includes("firstEdit") || request.includes("oldA")))
             throw new Error("stale_context");
         const finalBatch = incremental && n === 1 && request.includes("final-batch");
@@ -46,7 +52,8 @@ app.main(ctx => workerCli(ctx, db.default(), async (_, url, opts) => {
         const finish_reason = n++ < 2 ? "tool_calls" : incremental && !continued ? "length" : "stop";
         const event = (doc: unknown) => "data: " + JSON.stringify(doc) + "\n\n";
         body = event({choices: [{index: 0, delta, finish_reason}]}) +
-            event({choices: [], usage: { prompt_tokens: 70, completion_tokens: 5, total_tokens: 75 }}) + "data: [DONE]\n\n";
+            event({choices: [], usage: { prompt_tokens: 70, completion_tokens: 5, total_tokens: 75,
+                prompt_tokens_details: incremental ? { cached_tokens: n === 1 ? 0 : 50 } : undefined }}) + "data: [DONE]\n\n";
     }
     return { status: 200, headers: { "content-type": "text/event-stream" },
         async readText() { const text = body; body = ""; return text || null; },

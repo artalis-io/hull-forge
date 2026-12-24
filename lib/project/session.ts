@@ -171,6 +171,7 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
             if (enabled !== defaults) { select(); enabled = defaults; }
             const pending = changes.complete(before);
             save();
+            answer = agent.toolAnswer ?? answer;
             checked = citations(runtime.source ?? snapshot, answer);
             if (checked) emit({ kind: "citations", report: currentCitations(runtime.source ?? snapshot, checked) });
             if (pending) emit({ kind: "pending", files: pending });

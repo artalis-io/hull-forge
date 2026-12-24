@@ -10,6 +10,13 @@ export function validDiagnostic(value: unknown): value is string {
     return typeof value === "string" && value.length <= 2048 && !/[\x00-\x1f\x7f-\x9f]/.test(value);
 }
 
+// Flatten lines without dropping the middle. The operator chooses any excerpt.
+export function failureExcerpt(output: string) {
+    const text = output.replace(/\r\n?|\n/g, " | ").replace(/\t/g, " ");
+    if (/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(text)) return;
+    return text;
+}
+
 export function validReport(value: unknown): value is NonNullable<Exchange["report"]> {
     if (!record(value) || !validDiagnostic(value.diagnostic)) return false;
     const { outcome, exit } = value;

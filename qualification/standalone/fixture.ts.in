@@ -27,6 +27,12 @@ app.post("/v1/chat/completions", async (req, res) => {
         await frame({ content: '{"status":' });
         await frame({ content: '"ready"}' });
         await frame({}, "stop");
+    } else if (!summary && body.messages.some((m: { content: string }) => m.content === "finish batch")) {
+        const edits = ["a.ts", "b.ts"].map(path => ({ path, revision: 1, oldText: "old", newText: "new" }));
+        const completion = { complete: true, summary: "Review both files", questions: [] };
+        await frame({ tool_calls: [{ index: 0, id: "batch", type: "function", function: { name: "edit_batch",
+            arguments: JSON.stringify({ edits, completion }) } }] });
+        await frame({}, "tool_calls");
     } else if (probe || last.content === "edit both" || last.content === "invalid") {
         const paths = probe ? ["echo"] : ["a.ts", "b.ts"];
         for (const [index, path] of paths.entries()) {

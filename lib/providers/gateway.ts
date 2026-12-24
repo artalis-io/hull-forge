@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Pure Chat Completions wire decoder. Hull's SSE client owns line and UTF-8 framing.
+import { cachedInput } from "../protocol/cache.ts";
 import { check, record } from "../protocol/types.ts";
 import type { Frame, Failure, Request } from "../protocol/types.ts";
 
@@ -54,11 +55,14 @@ export function decode(data: string): Frame[] {
         const { prompt_tokens, completion_tokens, total_tokens } = doc.usage;
         for (const n of [prompt_tokens, completion_tokens, total_tokens])
             check(n === undefined || (typeof n === "number" && Number.isSafeInteger(n) && n >= 0));
+        const promptDetails = doc.usage.prompt_tokens_details;
+        const cached = cachedInput(prompt_tokens, record(promptDetails) ? promptDetails.cached_tokens : undefined);
         const details = doc.usage.completion_tokens_details;
         const reasoning = record(details) ? details.reasoning_tokens : undefined;
         const extra = typeof reasoning === "number" && Number.isSafeInteger(reasoning) && reasoning >= 0 &&
             typeof completion_tokens === "number" && reasoning <= completion_tokens ? { reasoning_tokens: reasoning } : {};
-        frames.push({ kind: "usage", usage: { prompt_tokens, completion_tokens, total_tokens, ...extra } as
+        frames.push({ kind: "usage", usage: { prompt_tokens, completion_tokens, total_tokens, ...extra,
+            ...(cached === undefined ? {} : { cached_tokens: cached }) } as
             Extract<Frame, {kind:"usage"}>["usage"] });
     }
     check(doc.choices.length || doc.usage != null);
@@ -69,7 +73,7 @@ export function decode(data: string): Frame[] {
 export function chatBody(request: Request) {
     const messages = request.messages.map(m => {
         if (m.role === "tool") return { role: "tool", tool_call_id: m.callId,
-            content: m.error ? JSON.stringify({ error: m.content }) : m.content };
+            content: m.error ? JSON.stringify({ error: m.content, hint: m.hint }) : m.content };
         if (m.role === "assistant" && m.calls.length) return {
             role: "assistant", content: m.content || null,
             tool_calls: m.calls.map(c => ({ id: c.id, type: "function",

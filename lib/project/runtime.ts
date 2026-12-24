@@ -2,6 +2,7 @@
 import { externalVerifier } from "../verification/external.ts";
 import type { VerificationBackend } from "../verification/backend.ts";
 import { planContext } from "./planner.ts";
+import { projectFeedback } from "./feedback.ts";
 import { reuseReads } from "./reuse.ts";
 import { Agent } from "../agent/engine.ts";
 import { MemoryJournal } from "../sessions/journal.ts";
@@ -24,6 +25,8 @@ import type { SourceView } from "./snapshot.ts";
 
 export type RuntimeOptions = {
     limits?: TurnLimits
+    remainingRequests?: () => number
+    finalBatch?: boolean
     index?: SourceView
     verifier?: VerificationBackend
     provider: (confirm: (id: string) => void, tools: boolean) => Provider
@@ -79,14 +82,16 @@ function projectSession(model: string, input: Record<string, unknown>,
         ? new Observations(snapshot, prior?.input.observations) : undefined;
     const available = codingTools(snapshot, writable, options.reviewFiles?.length ? {
         paths: options.reviewFiles, run: (file, id, stop) => reviewFile(provider, model, id, file, stop)
-    } : undefined, observations, options.batches, options.readLines, source, options.overlay?.save, !!options.overlay);
+    } : undefined, observations, options.batches, options.readLines, source, options.overlay?.save, !!options.overlay,
+        options.finalBatch);
     const dispatch = options.tools ? available.select(options.tools) : available;
     const journal = new MemoryJournal("project", () => Date.now(), notify, prior?.events);
     const plan = (messages: typeof context.messages) =>
         planContext(messages, snapshot, prepared.context.automatic, prepared.prompt);
     const agent = new Agent({ provider, journal, limits: options.limits, project: context.messages,
+        remainingRequests: options.remainingRequests,
         projectForRequest: options.planner ? messages => plan([...messages]).messages : undefined,
-        projectHistory: options.reuse ? reuseReads : undefined,
+        projectHistory: (history, project) => projectFeedback(options.reuse ? reuseReads(history, project) : history),
         autoCompact: !!options.taskWindow, maxContext: options.taskWindow,
         task: taskInput ? () => taskMessage(taskInput(),
             review(prepared.original, snapshot).digest, options.taskWindow ?? 8192) : undefined,
