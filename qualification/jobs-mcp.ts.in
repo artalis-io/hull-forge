@@ -4,6 +4,7 @@ import { db } from "hull:db";
 import { jobTools } from "./lib/mcp/jobs.ts";
 import { jobs } from "./lib/services/jobs.ts";
 import { queue } from "./lib/delegation/queue.ts";
+import { revision } from "./lib/supervision/context.ts";
 import { selection, serve } from "./lib/standalone/mcp.ts";
 
 app.manifest({
@@ -15,8 +16,10 @@ app.main(ctx => {
     const [option, name, ...args] = ctx.args;
     if (option !== "--queue" || !name) return 2;
     try {
+        const binding = args[0] === "--binding" ? args.splice(0, 2) : undefined;
         const source = selection(args, false);
         const { store } = queue(db.default(), name, source.baseline);
+        if (binding && (!store.grant.authorizedTask || binding[1] !== revision(store.grant))) return 2;
         const { tasks, proposals } = jobs(store, source.files);
         return serve(ctx, source, jobTools(tasks, proposals));
     } catch {

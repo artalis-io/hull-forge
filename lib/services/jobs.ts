@@ -7,7 +7,8 @@ import { revision } from "../supervision/context.ts";
 
 import type { DelegationService, ProposalReader } from "./ports.ts";
 
-export type Grant = { name: string, baseline: string, policy: Policy, limit: number, release: "status" | "summary" | "patch", profile?: string, incremental?: boolean };
+export type Grant = { name: string, baseline: string, policy: Policy, limit: number, release: "status" | "summary" | "patch", profile?: string, incremental?: boolean,
+    authorizedTask?: { requestId: string, promptDigest: string }, recordReadPaths?: boolean, expiresAt?: number };
 export type Ticket = { id: string, prompt: string, state: "queued" | "claimed" | "cancelled" | "stopping" };
 export interface Store {
     grant: Grant
@@ -19,12 +20,14 @@ export interface Store {
     record(id: string, kind: string, digest: string): void
 }
 
+export function ticketId(name: string, baseline: string, requestId: string) {
+    check(/^[A-Za-z0-9_-]{1,64}$/.test(requestId), "invalid_request_id");
+    return revision(["mcp", name, baseline, requestId]);
+}
+
 export function jobs(store: Store, files: { path: string, content: string }[]) {
     const { name, baseline, policy, limit, release } = store.grant;
-    function identity(requestId: string) {
-        check(/^[A-Za-z0-9_-]{1,64}$/.test(requestId), "invalid_request_id");
-        return revision(["mcp", name, baseline, requestId]);
-    }
+    const identity = (requestId: string) => ticketId(name, baseline, requestId);
     function publish(id: string, kind: string, value: unknown) {
         store.record(id, kind, revision(value));
         return value;
@@ -57,7 +60,7 @@ export function jobs(store: Store, files: { path: string, content: string }[]) {
             { ...metadata, proposal: body.proposal, toolFailures: body.toolFailures, truncated: true });
     }
     const tasks: DelegationService = {
-        details: () => publish(name, "policy", { name, baseline, limit, release, incremental: store.grant.incremental, taskClass: policy.taskClass, budget: policy.budget,
+        details: () => publish(name, "policy", { name, baseline, limit, release, expiresAt: store.grant.expiresAt, incremental: store.grant.incremental, taskClass: policy.taskClass, budget: policy.budget,
             writable: policy.writable, model: policy.model, host: policy.host, tools: policy.tools }),
         submit(requestId, prompt) {
             check(prompt.trim() && prompt.length <= 2048, "invalid_prompt");

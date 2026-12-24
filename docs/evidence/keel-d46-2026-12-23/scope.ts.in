@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Offline D4.6 control. The two missing paths are hypotheses, not live observations.
+import { app } from "hull:app";
+import { fs } from "hull:fs";
+import { encoding } from "hull:encoding";
+import { Stop } from "./lib/protocol/cancel.ts";
+import { check } from "./lib/protocol/types.ts";
+import { prepare } from "./lib/project/prepare.ts";
+import { codingTools } from "./lib/project/tools.ts";
+
+app.manifest({
+    modules: ["hull/fs@1", "hull/crypto@1", "hull/encoding@1"],
+    fs: { read: ["prompt", "include/keel/keel.h", "src/version.c", "tests/test_version.c"] }
+});
+app.main(async ctx => {
+    const paths = ["include/keel/keel.h", "src/version.c", "tests/test_version.c"];
+    const read = (path: string) => encoding.utf8.decode(fs.read(path))!;
+    const files = paths.map(path => ({ path, content: read(path) }));
+    for (const inventory of [false, true]) {
+        const { context, snapshot } = prepare({ files, prompt: read("prompt").trim(),
+            context: { inventory, selected: paths, instructions: false, tokens: 2048 } }, paths, ["edit", "read", "edit_batch"]);
+        check(context.omitted.length === 0, "selection_omitted");
+        const tools = codingTools(snapshot, paths, undefined, undefined, true, undefined, snapshot, undefined, inventory);
+        const calls = [...paths, "include/keel/version.h", "vendor/utest.h", "include/keel/version.h"]
+            .map((path, i) => ({ id: "c" + i, name: "read", arguments: JSON.stringify({ path }) }));
+        const results = await tools.dispatch({sessionId:"scope", stop:new Stop(), emit() {}}, calls, "scope");
+        const codes = results.map(o => o.result.error ? o.result.content : "ok");
+        const missing = inventory ? "outside_selection" : "missing_file";
+        check(codes.join() === ["ok","ok","ok",missing,missing,missing].join(), "unexpected_reads");
+        ctx.stdout.write(JSON.stringify({inventory, estimatedTokens:context.estimatedTokens, omitted:context.omitted, codes}) + "\n");
+    }
+    return 0;
+});

@@ -79,7 +79,7 @@ function projectSession(model: string, input: Record<string, unknown>,
         ? new Observations(snapshot, prior?.input.observations) : undefined;
     const available = codingTools(snapshot, writable, options.reviewFiles?.length ? {
         paths: options.reviewFiles, run: (file, id, stop) => reviewFile(provider, model, id, file, stop)
-    } : undefined, observations, options.batches, options.readLines, source, options.overlay?.save);
+    } : undefined, observations, options.batches, options.readLines, source, options.overlay?.save, !!options.overlay);
     const dispatch = options.tools ? available.select(options.tools) : available;
     const journal = new MemoryJournal("project", () => Date.now(), notify, prior?.events);
     const plan = (messages: typeof context.messages) =>

@@ -58,6 +58,47 @@ Replace the previous Forge block with the printed block and restart Codex. Both 
 
 The release argument after the job count selects `status` (state and usage), `summary` (also bounded worker text, questions, findings and proposal metadata) or `patch` (also Git patch text). Even summaries can contain source. For patch access use a fresh grant with `--task-class edit`, explicit `--allow-read` and `--allow-write` on each editable file and an appropriate tool list such as `--tools write`. Only this profile offers `forge_patch`. Pass the request ID and exact proposal digest, then concatenate text pages using the returned `next` as `offset` until null. No approval, checkout write, command execution or automatic review tool is exposed.
 
+## Authorize one noninteractive assignment
+
+Codex must authorize the MCP tool call. Forge separately checks the worker grant and the exact assignment. A successful call does not approve the resulting change. Keep the existing release setting, independent review and verification requirements.
+
+For a new queue, prepare the exact UTF-8 prompt in a trusted operator environment. The digest covers every byte, including trailing whitespace. Keep the queue outside the checkout in a private directory. Use a fresh database and a one-job limit. This example uses a synthetic prompt and requires an approved profile, model, destination and selection before live use.
+
+```bash
+umask 077
+expires=$(( $(date +%s) + 600 ))000
+prompt='Update a.ts'
+digest=$(printf '%s' "$prompt" | shasum -a 256 | cut -d' ' -f1)
+"$HOME/.local/bin/forge-codex" worker --profile hscli \
+  --hull-d "$state/one.db" --serve one "$FORGE_MODEL" 1 patch --incremental \
+  --preauthorize change1 "$digest" --expires-at "$expires" \
+  --allow-read a.ts --allow-write a.ts --tools read,edit,edit_batch \
+  --task-class edit --tokens 16384 --requests 4 --max-output 4096 --timeout-ms 90000
+```
+
+Preauthorization requires an absolute Unix deadline in milliseconds. This example allows admission for ten minutes. Keep the original deadline on restart and continuation. A per-attempt timeout independently limits running work. Ordinary queues can also opt into a deadline.
+
+In another terminal, take `binding` from the worker's local ready record. It identifies the entire registered grant, including the prompt digest, profile, deployment, source revision, permissions and limits. It is not a bearer credential.
+
+```bash
+"$HOME/.local/bin/forge-codex" print --queue one "$state/one.db" \
+  --binding "$binding" --include a.ts
+```
+
+Review the generated block and use it only in a dedicated operator-controlled Codex configuration for this invocation. Keep the server arguments and the per-tool setting together. The helper validates the binding on startup and emits `approval_mode = "approve"` only for `mcp_servers.forge.tools.forge_delegate`. It never installs this override through project setup. Do not ignore the configuration when running Codex. Managed restrictions still apply. Keep the tool's inference annotation intact. Without the override, noninteractive tools that require a prompt can be cancelled by Codex.
+
+Submit `{"requestId":"change1","prompt":"Update a.ts"}` exactly. A different prompt or ID is refused before enqueue. The worker checks the same binding before launching inference. A repeated identical submission returns existing state. A changed grant needs a new queue. Stop the worker and remove the temporary Codex override when done. An explicit continuation still requires the original binding flags, a suspended task and the exact checkpoint. A changed client policy cannot authorize a continuation.
+
+To revoke inference authority permanently for this queue, use the worker binary directly with the original binding. This operation needs local database access and reads no provider key.
+
+```bash
+forge-mcp-worker --hull-d "$state/one.db" --revoke "$binding" </dev/null
+```
+
+SQLite checks the trusted host clock and durable revocation at admission, claim, continuation, disclosure reservation and transmission attempt. Revocation and expiry block subsequent attempts. They cannot retract a committed attempt or cancel an in-flight call. Existing reports remain readable under the original release policy. Duplicate deliveries can retrieve historical state. Treat the private database and its backups as trusted operator state. Restoring an older copy can roll back revocation.
+
+Run `bash qualification/noninteractive.sh /absolute/path/to/forge-mcp-bin` after building the MCP executables. It uses a fresh Codex home, a loopback Hull Responses fixture and an offline worker. No provider credential or external model is required. The fixture checks default denial, a permitted call and replay. The queue tests check changed prompts, IDs and grants.
+
 ## Incremental delegated edits
 
 For a task that **must change every writable file**, create a fresh patch queue with `--incremental` immediately after `patch`. Keep supporting files read-only. This example authorizes a single assignment. Replace both paths, the profile and model with approved values before starting a live worker.
@@ -72,6 +113,10 @@ grant=(--task-class edit --allow-read a.ts --allow-read b.ts
 ```
 
 Register the jobs server with the same database, queue and source selection. The supervisor uses the existing delegation tools. Each validated edit or atomic batch saves the current overlay before the tool acknowledges success. Treat the worker database as sensitive source material.
+
+The initial context includes a digest of the working snapshot, root-relative paths, file revisions, edit permissions and bounded lexical symbol hints where available. Directory prefixes describe structure only. On continuation, the inventory describes the saved working files. The read schema lists selected paths and the dispatcher independently checks membership. `outside_selection` reveals nothing about existence outside the snapshot. `missing_file` describes an absent entry in scope. Invalid arguments, denied operations and capture failures remain separate. Forge does not probe the checkout for excluded files.
+
+Requested paths can contain sensitive text. To log validated read requests, add `--record-read-paths` after any `--preauthorize ID DIGEST --expires-at MS` and before any `--continue` or grant flags when creating a private queue. Repeat the flag on restart. At most 32 entries per attempt are written to `forge_worker_read_paths_v1` with request number, path and outcome. Treat paths as untrusted strings and inspect them as escaped JSON. The default is off. These records are separate from general metrics and never projected through MCP. Protection depends on operator filesystem permissions. No platform isolation is claimed.
 
 Forge checks each required path against the Git exporter before admission. Read-only supporting files do not need to be exportable.
 
@@ -116,7 +161,9 @@ This offline executable has no network grant. It checks the stored checkpoint bi
 
 ### Review the saved changes locally
 
-For `reviewState: "private_review"`, use the proposal `digest` from the default inspection. The local operator can request the actual changed spans by explicitly listing the original files. The output contains source. Keep it private and out of shared logs. Use the proposal digest, since the checkpoint ID and patch fingerprint identify different things.
+A fully covered, sealed budget suspension can enter `suspended_review`. Its completion remains `unfinished` and `releaseAuthorized` stays false. Partial or inconsistent overlays remain blocked. Neither inspection nor an external test result completes the model response or changes the release policy.
+
+For `private_review` or `suspended_review`, use the proposal `digest` from the default inspection. The local operator can request the actual changed spans by explicitly listing the original files. The output contains source. Keep it private and out of shared logs. Use the proposal digest, since the checkpoint ID and patch fingerprint identify different things.
 
 ```sh
 "$HOME/.local/bin/forge-mcp-recover" --hull-d "$backup" "$id" \

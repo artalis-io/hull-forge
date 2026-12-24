@@ -48,6 +48,8 @@ pid=
 id=$(tail -1 log | jq -er .id)
 digest=$(tail -1 log | jq -er .checkpoint)
 call forge_delegate "$request" | jq -e '.status=="suspended_budget" and .usage.requests==3 and .continuationRequiresOperator and (has("checkpoint") or has("proposal") or has("summary") | not)'
+"$recover" --hull-d "$db" "$id" a.ts b.ts >partial
+jq -e '.reviewState=="blocked" and (.overlayFailures|index("missing_required_changes"))!=null' partial
 test "$(call forge_patch "{\"requestId\":\"one\",\"digest\":\"$digest\"}")" = proposal_unavailable
 resume() {
   ./worker "${serve[@]}" --continue "$id" "$1" "${grant[@]}" <<< test-only >next 2>trace
@@ -65,12 +67,18 @@ HSCLI_API_HOST=other.invalid deny "$digest" grant_mismatch
 sqlite3 "$db" "UPDATE forge_edit_state_v1 SET snapshot=replace(snapshot,'firstEdit','tampered')"
 deny "$digest" checkpoint_mismatch
 sqlite3 "$db" "UPDATE forge_edit_state_v1 SET snapshot=replace(snapshot,'tampered','firstEdit')"
-# Fork two offline copies of the suspended database for terminal-state controls.
-for mode in cancel crash; do
+# Fork offline copies of the suspended database for terminal-state controls.
+for mode in cancel crash revoked; do
   sqlite3 "$db" ".backup $mode.db"
   (
     db="$tmp/$mode.db"
     serve[1]=$db
+    if [[ $mode == revoked ]]; then
+      ./worker --hull-d "$db" --revoke "$(head -1 log | jq -er .binding)" </dev/null | jq -e '.revoked'
+      deny "$digest" grant_inactive
+      test "$(sqlite3 "$db" 'SELECT count(*) FROM forge_attempts_v1')" = 0
+      exit 0
+    fi
     if [[ $mode == cancel ]]; then
       call forge_cancel '{"requestId":"one"}' | jq -e '.status=="cancelled"'
       deny "$digest" stale_continuation
@@ -135,3 +143,51 @@ for scenario in reject-completion malformed-completion; do
 done
 cmp reject-completion.changes malformed-completion.changes
 echo "PASS response diagnostics, identical private reviews and denied MCP release"
+
+# A failed operation before any checkpoint must remain diagnosable even without a final answer.
+db="$tmp/mismatch.db"
+serve[1]=$db
+./worker "${serve[@]}" "${grant[@]}" <<< test-only >log 2>err &
+pid=$!
+wait_for ready
+call forge_delegate '{"requestId":"mismatch","prompt":"Refactor both files force-mismatch"}' >/dev/null
+wait_for failed
+kill "$pid"
+wait "$pid" || true
+pid=
+call forge_result '{"requestId":"mismatch"}' >result.json
+jq -e '.status=="failed" and (has("proposal") or has("checkpoint") or has("samples") | not)' result.json
+sqlite3 "$db" 'SELECT samples FROM forge_worker_metrics_v1' >metrics
+jq -e 'length==3 and .[1].failedOperations==1 and .[1].edits==0 and
+    .[1].failures==[{"tool":"edit_batch","phase":"failed","reason":"no_match"}] and
+    .[0].failures==[] and .[2].failures==[]' metrics
+if grep -Eq 'private-unmatched|a\.ts|b\.ts' metrics || grep -Eq 'no_match|private-unmatched' result.json; then exit 1; fi
+echo "PASS private batch failure attribution with no MCP disclosure"
+
+# Exercise separate path receipts only when explicitly granted.
+for mode in default private; do
+  db="$tmp/reads-$mode.db"
+  serve[1]=$db
+  opts=()
+  if [[ $mode == private ]]; then opts=(--record-read-paths); fi
+  ./worker "${serve[@]}" ${opts[@]+"${opts[@]}"} --allow-read a.ts --allow-read b.ts --allow-write a.ts \
+    --task-class edit --tools read,edit_batch --tokens 8192 --requests 3 --timeout-ms 20000 <<< test-only >log 2>err &
+  pid=$!
+  wait_for ready
+  call forge_delegate '{"requestId":"scope","prompt":"scope-control"}' >/dev/null
+  wait_for failed
+  kill "$pid"
+  wait "$pid" || true
+  pid=
+  call forge_result '{"requestId":"scope"}' >result.json
+  sqlite3 "$db" 'SELECT samples FROM forge_worker_metrics_v1' >metrics
+  jq -e '.[1].failures[0].reason=="outside_selection"' metrics
+  if grep -q unselected.h result.json metrics; then exit 1; fi
+  if [[ $mode == private ]]; then
+    sqlite3 "$db" 'SELECT paths FROM forge_worker_read_paths_v1' |
+      jq -e '.==[{"request":2,"path":"unselected.h","outcome":"outside_selection"}]'
+  else
+    test "$(sqlite3 "$db" "SELECT count(*) FROM sqlite_master WHERE name='forge_worker_read_paths_v1'")" = 0
+  fi
+done
+echo "PASS closed snapshot denial and opt-in private read receipts"

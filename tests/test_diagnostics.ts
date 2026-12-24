@@ -46,3 +46,47 @@ test("incomplete streams retain budget reservations without inventing token coun
     test.eq(row.failedOperations, 1);
     test.ok(!JSON.stringify(row).includes("private"));
 });
+
+test("operation failures keep bounded fixed codes per request without copying backend content", () => {
+    const trace = diagnostics();
+    const meter = trace.measure(new WorkerBudget({ requests: 2, tokens: 4096, timeoutMs: 2000 }));
+    const request = { model: "fixture", messages: [], tools: [], maxTokens: 64 };
+    meter.reserve(request).settle({prompt_tokens: 70, completion_tokens: 5});
+    trace.operation({type:"operation", name:"edit_batch", phase:"proposed"});
+    trace.operation({type:"operation", name:"edit_batch", phase:"failed", reason:"no_match"});
+    trace.operation({type:"operation", name:"read", phase:"denied", reason:"invalid_arguments"});
+    trace.operation({type:"operation", name:"edit", phase:"interrupted", reason:"outcome_unknown"});
+    meter.reserve(request).settle({prompt_tokens: 90, completion_tokens: 6});
+    for (let i = 0; i < 10; i++) trace.operation({type:"operation", name:"private-name",
+        phase:"failed", reason:"no_match: private/path"});
+    const [first, second] = trace.samples();
+    test.eq(first.failedOperations, 3);
+    test.eq(first.failures.map(f => [f.tool, f.phase, f.reason].join("/")).join(","),
+        "edit_batch/failed/no_match,read/denied/invalid_arguments,edit/interrupted/outcome_unknown");
+    test.eq(second.failedOperations, 10);
+    test.eq(second.failures.length, 8);
+    test.ok(second.failures.every(f => f.tool === "other" && f.reason === "other"));
+    test.ok(!JSON.stringify(second).includes("private"));
+    first.failures[0].reason = "private";
+    test.eq(trace.samples()[0].failures[0].reason, "no_match");
+});
+
+test("opt-in read paths stay separate from general worker metrics", () => {
+    for (const enabled of [false, true]) {
+        const trace = diagnostics(Date.now, enabled);
+        trace.measure(new WorkerBudget({requests: 1, tokens: 1024, timeoutMs: 2000}))
+            .reserve({model:"fixture", messages:[], tools:[], maxTokens: 256});
+        for (const path of ["../outside", "/absolute", "bad\\name", "a\n", "π src/a.h", "π src/a.h"])
+            trace.operation({ type:"operation", name:"read", operationId:"one", phase:"approval_requested", path });
+        test.eq(trace.readPaths().length, enabled ? 2 : 0);
+        trace.operation({type:"operation", name:"read", operationId:"one", phase:"failed", reason:"outside_selection"});
+        if (enabled) {
+            test.eq(trace.readPaths()[1].path, "π src/a.h");
+            test.eq(trace.readPaths()[1].outcome, "outside_selection");
+        }
+        for (let i=0; i<40; i++)
+            trace.operation({ type:"operation", name:"read", operationId:"one", phase:"approval_requested", path:"extra" });
+        test.eq(trace.readPaths().length, enabled ? 32 : 0);
+        test.ok(!JSON.stringify(trace.samples()).includes("π"));
+    }
+});

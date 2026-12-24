@@ -38,6 +38,9 @@ def inspect(name, source):
     if re.search(r"""\b(?:import|require|fetch|WebSocket|XMLHttpRequest|EventSource|Deno|Bun|globalThis|eval|Function)\b|\bfrom\s*["']|\bexport\s*\*""", rest):
         raise ValueError(f"Unsupported module syntax or runtime capability in {name}")
     for mod in re.findall(r'["\']hull/([\w.-]+)@', source):
+        # The isolated Codex test server accepts loopback requests only. No client capability.
+        if name == "codex-responses.ts.in" and mod == "http-server":
+            continue
         if mod not in local | {"http-client"}:
             raise ValueError(f"Unexpected manifest capability {mod} in {name}")
 

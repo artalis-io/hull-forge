@@ -86,7 +86,8 @@ function pagedRead(cap: number): Tool<Plan> {
     } };
 }
 
-export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>, batches = false, readLines?: number, indexed = false) {
+export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>, batches = false, readLines?: number, indexed = false,
+    selected?: ReadonlySet<string>) {
     const active = registry.filter(t => canWrite || !["edit", "write"].includes(t.schema.name));
     if (indexed) active.forEach(({ schema }, i) => {
         if (["ls", "find", "grep"].includes(schema.name)) {
@@ -95,6 +96,14 @@ export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>
         }
     });
     if (readLines !== undefined) active[active.findIndex(t => t.schema.name === "read")] = pagedRead(readLines);
+    if (selected) {
+        const index = active.findIndex(tool => tool.schema.name === "read");
+        const read = active[index];
+        const parameters = read.schema.parameters;
+        check(record(parameters.properties), "invalid_read_schema");
+        active[index] = { ...read, schema: { ...read.schema, parameters: { ...parameters,
+            properties: { ...parameters.properties, path: { type: "string", enum: [...selected] } } } } };
+    }
     if (canWrite && batches) active.push(batch);
     if (reviewPaths.size) {
         const review = tool("delegate_review", "Ask a separate read-only reviewer about one file, once per turn.", ["path"]);

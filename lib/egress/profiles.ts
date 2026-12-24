@@ -3,6 +3,7 @@ import { db } from "hull:db";
 import { crypto } from "hull:crypto";
 import { digest } from "../disclosure/policy.ts";
 import type { Grant } from "../disclosure/policy.ts";
+import { workerPolicyRevision } from "../disclosure/lifecycle.ts";
 import { receipts } from "../disclosure/receipts.ts";
 import type { Open } from "../providers/herding.ts";
 import type { Task } from "../delegation/task.ts";
@@ -25,6 +26,6 @@ export function operator(profile: "conversation" | "project", host: string, key:
 
 export function scoped(job: Task, key: string, log: ReturnType<typeof receipts>, fixture?: Open) {
     const { host, model, fingerprint } = job;
-    return mediated(host, key, [{ revision: 1, host, model, fingerprint, session: fingerprint,
+    return mediated(host, key, [{ revision: workerPolicyRevision, host, model, fingerprint, session: fingerprint,
         scope: "scoped-worker" }], log.reserve, fixture);
 }

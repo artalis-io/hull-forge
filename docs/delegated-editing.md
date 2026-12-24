@@ -138,9 +138,38 @@ The worker recorded 12,267 input and 1,479 output tokens including 1,141 reasoni
 
 A separate offline control used a disposable simulated worker with the same pinned files and original prompt. It supplied the four exact replacements from `qualification/d4-batch.ts.in` in one batch followed by valid completion JSON. Codex retrieved all 27 MCP pages. The two-file proposal digest matched the offline representation control. The assembled 13,545-byte patch had SHA-256 `3d92eee4602d93f1bdcd655e86d80100366837a4fa9ccecfb705f2023b4d1b98`. MCP reported `verified: false`. External Git applicability checks and 141/141 tests passed in a fresh archive. This establishes delivery for scripted valid operations only. No live patch was available for verification.
 
+### D4.5 live delivery, 2026-12-23
+
+On macOS ARM64 with Hull 0.30.3, the evaluation catalog offered only `mistral5-nano-e32-sm121-tp1`. The standard profile listed no models. The gateway did not identify a physical DGX. Codex CLI submitted the original prompt via the native MCP queue with the private diagnostics increment, the same two files from `0652a66` and the D4.4 limits of four requests, 16,384 total tokens, 4,096 output per request and 90 seconds. No continuation, manual edits or frontier inference turn ran.
+
+| Request | Observation | Output tokens | Of which reasoning |
+|---|---|---:|---:|
+| 1 | Capability probe | 75 | 62 |
+| 2 | Two reads | 330 | 279 |
+| 3 | One edit operation covering both files | 528 | 251 |
+| 4 | Normal stop, completion accepted | 239 | 173 |
+
+The worker completed in 23.244 seconds with 12,596 input and 1,172 output tokens (13,768 total), 48,285 serialized inference body bytes and zero failed operations. Both files advanced from revision 1 to 2. All 27 MCP pages shared proposal digest `5d9dc557542f9709be27a02087f255406293bda74a5e2a9ebe5fb07a5afa3345`. The assembled 13,540-byte patch had SHA-256 `38f32e48224ba85acd3b29268a75959413e11c5131866786db7b013c2ce02398`.
+
+MCP reported `verified: false`. External verification applied the retrieved patch to a fresh archive after Git applicability checks. Both file hashes matched the previously recorded repeat in `qualification/d4-recovery.sh`. The diff exported the original space and asterisk as `missingUsageMarker` and reused it in rendering and the named-import test assertion. All 141 pinned tests passed. The checkout was untouched.
+
+This qualifies live delivery and external acceptance for one pinned task. It does not explain the earlier two failures, establish that diagnostics improved performance or demonstrate autonomous verification.
+
 ### Worker measurements
 
 The local worker records numeric stream and operation counts in `forge_worker_metrics_v1` in its private database after the terminal report. Samples remain outside MCP results. Each reservation carries its start offset, message count and effective output ceiling. Settled samples include elapsed time and reported input and output tokens. Reasoning and non-reasoning tokens are split only when the provider supplies valid reasoning usage. Non-reasoning tokens include tool calls. Text, reasoning and tool argument sizes count UTF-16 code units, not tokens. Call fragments are distinct from completed edits and reads. A missing sample after interruption is not authority to retry a job.
+
+New worker samples include up to eight terminal failures per request in observation order. Each entry contains an allowlisted tool, phase (`denied`, `failed` or `interrupted`) and reason. Unknown names and reasons become `other`. The difference between `failedOperations` and the length of `failures` gives the omitted count. Older samples without this field have no reason data. The worker observes journal events directly. Public progress omits reasons. No arguments, source, paths or free-form messages enter these entries.
+
+To inspect an operator-owned worker database locally after the job ends, select only the relevant attempt by ID.
+
+```sql
+SELECT samples FROM forge_worker_metrics_v1 WHERE id = ?;
+```
+
+For example, an `edit_batch` failure with `no_match` means an exact replacement did not find its target. It does not identify which text was absent. The historical D4.4 counters cannot establish this diagnosis.
+
+On macOS ARM64 with Hull 0.30.3, the offline incremental fixture forced a missing target. The worker recorded one failed batch in the second of three samples, zero edits and no proposal. The MCP result omitted both the reason and the unmatched text. Both simulated Codex profiles passed. Core tests passed 149/149, delegation 13/13 and queue 2/2.
 
 ## Other gates
 

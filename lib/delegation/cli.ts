@@ -15,11 +15,19 @@ import type { editOverlay } from "./overlay.ts";
 import type { diagnostics } from "./diagnostics.ts";
 
 export function runJob(db: Hull.DbConnection, job: Task, key: string, ledger: TaskLedger, stop: Stop, open?: Open,
-    trace?: ReturnType<typeof diagnostics>, overlay?: ReturnType<typeof editOverlay>) {
-    const transport = scoped(job, key, receipts(db, "@worker", job.id), open);
-    return delegation(job, ledger, meter =>
-        projectLauncher(job.host, job.model, transport, { tools: job.tools, overlay, batches: job.tools.includes("edit_batch"), maxOutput: job.maxOutput,
-            meter: trace ? trace.measure(meter) : meter }), stop, trace?.operation, overlay).run();
+    trace?: ReturnType<typeof diagnostics>, overlay?: ReturnType<typeof editOverlay>, expiresAt?: number) {
+    const transport = scoped(job, key, receipts(db, "@worker", job.id, expiresAt), open);
+    return delegation(job, ledger, meter => {
+        const start = projectLauncher(job.host, job.model, transport, { tools: job.tools, overlay,
+            batches: job.tools.includes("edit_batch"), maxOutput: job.maxOutput,
+            meter: trace ? trace.measure(meter) : meter });
+        if (!trace) return start;
+        // Public progress omits reasons. Observe terminal facts privately, once, at the journal.
+        return (input, writable, notify, prior, switched) => start(input, writable, event => {
+            notify(event);
+            if (event.type === "operation") trace.operation(event);
+        }, prior, switched);
+    }, stop, undefined, overlay).run();
 }
 
 export async function workerCli(ctx: Hull.MainContext, db: Hull.DbConnection, open?: Open) {

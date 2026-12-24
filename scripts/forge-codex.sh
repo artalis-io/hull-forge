@@ -36,11 +36,18 @@ esac
 bin=${FORGE_MCP_BIN_DIR:-"$HOME/.local/bin"}/forge-mcp
 root=$(pwd -P)
 args=()
+bound=false
 if [ "${1:-}" = --queue ]; then
     [[ "$2" =~ ^[A-Za-z0-9_-]{1,80}$ && "$3" = /* && -f "$3" ]] || exit 2
     bin=$bin-jobs
     args=(--hull-d "$3" --queue "$2")
     shift 3
+    if [[ ${1:-} = --binding ]]; then
+        [[ $action = print && ${2:-} =~ ^[a-f0-9]{64}$ ]] || exit 2
+        args+=(--binding "$2")
+        bound=true
+        shift 2
+    fi
 fi
 [[ "$bin" = /* && -x "$bin" && $# -gt 0 ]] || { echo "Need an installed server and explicit selection" >&2; exit 2; }
 while [ $# -gt 0 ]; do
@@ -52,6 +59,9 @@ done
 "$bin" "${args[@]}" </dev/null
 config=$(jq -nr --arg command "$bin" --arg cwd "$root" --args '
     "[mcp_servers.forge]\ncommand = \($command|tojson)\ncwd = \($cwd|tojson)\nargs = \($ARGS.positional|tojson)"' -- "${args[@]}")
+if $bound; then
+    config+=$'\n[mcp_servers.forge.tools.forge_delegate]\napproval_mode = "approve"'
+fi
 if [ "$action" = print ]; then printf '%s\n' "$config"; exit; fi
 if [ -L .codex ] || [ -e .codex/config.toml ] || [ -L .codex/config.toml ]; then
     echo 'Existing configuration preserved. Use print and merge the block manually.' >&2

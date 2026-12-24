@@ -66,7 +66,7 @@ export function task(input: Record<string, unknown>, policy: Policy, incremental
         check(record(usage) && count(usage.input) && count(usage.output), "invalid_supervisor_usage");
         supervisor = { input: usage.input, output: usage.output };
     }
-    const request = { files, context: { selected: paths, instructions: false, tokens: 2048 },
+    const request = { files, context: { selected: paths, instructions: false, tokens: 2048, inventory: incremental || undefined },
         prompt: taskClass === "review" ? reviewInstruction + prompt :
             incremental && taskClass === "edit" ? prompt + "\n" + incrementalInstruction :
             "Complete this scoped task. Never claim approval. End with a JSON object containing a summary string " +

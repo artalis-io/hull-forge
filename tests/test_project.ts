@@ -294,3 +294,27 @@ test("reads with bare carriage returns withhold ambiguous span evidence", async 
     test.eq(result.lines[0], "three");
     test.eq(result.evidence, undefined);
 });
+
+test("closed workspace lists overlay revisions and read scope without granting new files", async () => {
+    const source = new Snapshot([file("src/π.c", "int oldName(void);"), file("main.ts", "export const test = 2;")]);
+    const options = { inventory: true, selected: source.paths(), tokens: 2048 };
+    const before = projectContext(source, options, "", ["src/π.c"]);
+    const overlay = source.copy();
+    overlay.put("src/π.c", "int newName(void);", 1);
+    const after = projectContext(source, options, "", ["src/π.c"], undefined, [], overlay);
+    const manifest = JSON.parse(after.messages[1].content);
+    test.ok(manifest.snapshot !== JSON.parse(before.messages[1].content).snapshot);
+    test.ok(after.estimatedTokens <= options.tokens);
+    test.ok(!after.messages[0].content.includes("π"));
+    test.ok(!JSON.stringify(after.messages).includes("oldName"));
+    test.eq(manifest.files[1].revision, 2);
+    test.eq(manifest.files[1].symbolHints[0], "newName");
+    test.eq(manifest.files[0].editable, false);
+    test.eq(manifest.files[1].editable, true);
+    const closed = codingTools(overlay, [], undefined, undefined, true, undefined, overlay, undefined, true);
+    const open = codingTools(overlay);
+    test.ok(JSON.stringify(closed.schemas()).includes("src/π.c"));
+    test.ok(!JSON.stringify(open.schemas()).includes("src/π.c"));
+    const [result] = await closed.dispatch(ctx(), [call("read", {path:"absent.h"})], "scope");
+    test.eq(result.result.content, "outside_selection");
+});

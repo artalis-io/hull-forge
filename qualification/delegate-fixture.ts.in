@@ -24,8 +24,10 @@ app.main(ctx => workerCli(ctx, db.default(), async (_, url, opts) => {
         const continued = ctx.args.includes("--continue");
         if (continued && n === 1 && (!request.includes("firstEdit") || request.includes("oldA")))
             throw new Error("stale_context");
-        const delta = incremental && n === 1 ? call("edit_batch", { edits: [
-            { path: continued ? "b.ts" : "a.ts", revision: 1, oldText: continued ? "oldB" : "oldA",
+        const delta = incremental && n === 1 && request.includes("scope-control") ?
+            call("read", { path: "unselected.h" }) : incremental && n === 1 ? call("edit_batch", { edits: [
+            { path: continued ? "b.ts" : "a.ts", revision: 1,
+                oldText: request.includes("force-mismatch") ? "private-unmatched" : continued ? "oldB" : "oldA",
                 newText: continued ? "secondEdit" : "firstEdit" }
         ] }) : incremental && n === 2 ?
             { content: request.includes("malformed-completion") ? "private-response-not-json" :

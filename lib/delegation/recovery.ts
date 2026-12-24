@@ -31,14 +31,18 @@ export function recoverProposal(sql: Pick<Hull.DbConnection, "query">, rootId: s
     const active = terminal(link?.child ?? rootId);
     check(active.status === "suspended_budget" || (active.status === "failed" &&
         (active.completionFailures?.length || active.error === "incomplete_change_set")), "recovery_unavailable");
+    if (link) {
+        const parent = terminal(link.parent);
+        check(parent.status === "suspended_budget" && parent.checkpoint &&
+            revision(["continue-v1", rootId, { id: link.parent, checkpoint: parent.checkpoint }]) === link.child,
+            "checkpoint_mismatch");
+    }
     // Legacy continuations with no new edits used the parent's sealed snapshot.
     // Never fall back past an unsealed child mutation.
     let anchor = active;
     if (!active.checkpoint && active.error === "incomplete_change_set" && link) {
         check(!sql.query("SELECT 1 FROM forge_edit_state_v1 WHERE attempt=?", [link.child]).length, "unsealed_overlay");
         anchor = terminal(link.parent);
-        check(anchor.status === "suspended_budget" && revision(["continue-v1", rootId,
-            { id: link.parent, checkpoint: anchor.checkpoint }]) === link.child, "checkpoint_mismatch");
     }
     check(anchor.checkpoint, "unsealed_overlay");
     const saved = sql.query<{snapshot: string}>("SELECT snapshot FROM forge_edit_state_v1 WHERE attempt=?", [anchor.taskId])[0];
@@ -53,7 +57,8 @@ export function recoverProposal(sql: Pick<Hull.DbConnection, "query">, rootId: s
     // inspection only, without retrospectively certifying the original turn.
     const legacy = active.error === "incomplete_change_set" ||
         (active.completionFailures?.length === 1 && active.error === "invalid_completion_response");
-    const reviewState = active.status !== "failed" || value.failures.length || !patch.length ? "blocked" :
+    const reviewState = value.failures.length || !patch.length ? "blocked" :
+        active.status === "suspended_budget" ? "suspended_review" :
         sealed ? "private_review" : legacy ? "legacy_inspection" : "blocked";
     if (reviewDigest !== undefined)
         check(reviewState !== "blocked" && reviewDigest === digest, "review_unavailable");
@@ -62,6 +67,8 @@ export function recoverProposal(sql: Pick<Hull.DbConnection, "query">, rootId: s
     }));
     return { status: "recovered_private", digest, files: patch.length, patchFingerprint,
         reviewState, changes,
+        completion: active.status === "suspended_budget" ? "unfinished" : "refused",
+        releaseAuthorized: false,
         overlayFailures: value.failures, completionFailures: active.completionFailures ?? null,
         terminalError: active.error, obligations, delivery: "approval_required", acceptance: "verification_pending" };
 }

@@ -1,0 +1,20 @@
+set -eu
+w=$(cd "$(dirname "$0")" && pwd)
+cd "$1"
+flags=(-D_DARWIN_C_SOURCE -Wall -Wextra -Werror -Iinclude -Ivendor)
+for kind in release preview; do
+  label=''
+  if [[ $kind = preview ]]; then
+    label=rc.7
+    sed -i '' 's/^#define KL_VERSION_PRERELEASE .*/#define KL_VERSION_PRERELEASE "rc.7"/;s/^#define KL_VERSION_IS_PRERELEASE .*/#define KL_VERSION_IS_PRERELEASE 1/;s/"3.6.0"/"3.6.0-rc.7"/' include/keel/version.h
+  fi
+  cc -std=c11 "${flags[@]}" -c src/version.c -o version.o
+  cc -std=c11 "${flags[@]}" tests/test_version.c version.o -o test_version
+  ./test_version
+  cc -std=c11 "${flags[@]}" "$w/oracle.c" version.o -o oracle
+  ./oracle "$label"
+  c++ -std=c++17 "${flags[@]}" -x c++ -c "$w/oracle.c" -o client.o
+  c++ client.o version.o -o cpp-client
+  ./cpp-client "$label"
+  echo "PASS $kind C and C++"
+done

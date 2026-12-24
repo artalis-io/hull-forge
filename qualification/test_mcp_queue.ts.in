@@ -4,7 +4,10 @@ import { Snapshot } from "../lib/project/snapshot.ts";
 import { review } from "../lib/project/review.ts";
 import { gitPatch } from "../lib/project/export.ts";
 import { db } from "hull:db";
-import { queue } from "../lib/delegation/queue.ts";
+import { crypto } from "hull:crypto";
+import { encoding } from "hull:encoding";
+import { revision } from "../lib/supervision/context.ts";
+import { queue, revokeQueue } from "../lib/delegation/queue.ts";
 import { jobs } from "../lib/services/jobs.ts";
 import type { Grant } from "../lib/services/jobs.ts";
 import { jobTools } from "../lib/mcp/jobs.ts";
@@ -104,4 +107,49 @@ test("MCP cancellation wins over a concurrent report and patch pages preserve Un
         offset = page.next;
     }
     test.eq(combined, patch);
+});
+
+test("single task grants bind exact Unicode instructions, identity and replay", () => {
+    const sql = db.default();
+    sql.exec("DROP TABLE IF EXISTS forge_mcp_grant");
+    sql.exec("DROP TABLE IF EXISTS forge_mcp_jobs");
+    const prompt = "Review π";
+    const bound = { ...grant, limit: 1, expiresAt: Date.now() + 60000, authorizedTask: { requestId: "job",
+        promptDigest: encoding.hex.encode(crypto.sha256(prompt)) } };
+    refuses(() => queue(sql, "fixture", "A", { ...bound, expiresAt: undefined }));
+    refuses(() => queue(sql, "fixture", "A", { ...bound, limit: 2 }));
+    const q = queue(sql, "fixture", "A", bound);
+    const { tasks } = jobs(q.store, []);
+    refuses(() => tasks.submit("other", prompt));
+    refuses(() => tasks.submit("job", prompt + " "));
+    test.eq(q.take(), undefined);
+    tasks.submit("job", prompt);
+    test.eq(q.take()?.prompt, prompt);
+    const reopened = queue(sql, "fixture", "A", bound);
+    jobs(reopened.store, []).tasks.submit("job", prompt);
+    test.eq(reopened.take(), undefined);
+    refuses(() => queue(sql, "fixture", "A", { ...bound, authorizedTask: undefined }));
+});
+
+test("expired and revoked queues deny new admission and claims across reopen", () => {
+    const sql = db.default();
+    for (const expired of [true, false]) {
+        sql.exec("DROP TABLE IF EXISTS forge_mcp_grant");
+        sql.exec("DROP TABLE IF EXISTS forge_mcp_jobs");
+        const config = { ...grant, expiresAt: Date.now() + (expired ? -1000 : 60000) };
+        const q = queue(sql, "fixture", "A", config);
+        if (!expired) {
+            refuses(() => revokeQueue(sql, revision(grant)));
+            q.store.submit("waiting", "pending");
+            revokeQueue(sql, revision(config));
+            revokeQueue(sql, revision(config));
+            q.store.submit("waiting", "pending");
+        }
+        for (const client of [q, queue(sql, "fixture", "A")]) {
+            refuses(() => client.store.submit("new", "denied"));
+            refuses(() => client.take());
+            if (!expired) test.eq(client.store.get("waiting").state, "queued");
+        }
+        test.eq(sql.query("SELECT id FROM forge_mcp_jobs WHERE id='new'").length, 0);
+    }
 });

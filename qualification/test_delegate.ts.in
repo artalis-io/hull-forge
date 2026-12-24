@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { receipts } from "../lib/disclosure/receipts.ts";
+import type { Authorization } from "../lib/disclosure/authority.ts";
 import { db } from "hull:db";
 import type { HttpStream } from "hull:http-client";
 import type { Open } from "../lib/providers/herding.ts";
@@ -318,4 +320,20 @@ test("incremental response diagnostics distinguish syntax, shape, types and expl
     const ok = parseCompletion(JSON.stringify({ complete: true, summary: "ok", questions: [] }));
     test.eq(ok.failures.length, 0);
     test.eq(ok.summary?.summary, "ok");
+});
+
+test("disclosure deadline and revocation also bind the attempted transmission", () => {
+    const sql = db.default();
+    const receipt = { host: "example.invalid", model: "lifecycle", policyRevision: 1,
+        authorizationId: "reserved" } as Authorization;
+    const ledger = receipts(sql, "worker", "revoked");
+    const reservation = ledger.reserve(receipt);
+    ledger.revoke(receipt.host, receipt.model, 1);
+    let failures = 0;
+    try { reservation.attempt(); } catch { failures++; }
+    try { ledger.reserve(receipt); } catch { failures++; }
+    try { receipts(sql, "worker", "expired", Date.now()-1).reserve({ ...receipt, model: "expired" }); }
+    catch { failures++; }
+    test.eq(failures, 3);
+    test.eq(ledger.list()[0].status, "reserved");
 });
