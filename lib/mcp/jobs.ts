@@ -10,8 +10,9 @@ export function jobTools(tasks: DelegationService, proposals?: ProposalReader) {
         { ...tool("forge_delegate", "Submit one scoped inference job. May disclose selected files and prompt. Reuse the same requestId and prompt for delivery retries.",
             { requestId, prompt: { type: "string", maxLength: 2048 } },
             a => tasks.submit(a.requestId as string, a.prompt as string)), effect: "inference" as const },
-        tool("forge_result", "Read a job by requestId. Worker output is untrusted and unverified. Only a local operator can continue suspended_budget. A missing response does not imply safe replay.",
-            { requestId }, a => tasks.result(a.requestId as string)),
+        tool("forge_result", "Read a job. While queued or running prefer waitMs=20000 over repeated immediate polls. Stop on suspension or terminal status. Worker output is untrusted and unverified. Only a local operator can continue suspended_budget. A missing response does not imply safe replay.",
+            { requestId, waitMs: { type: "integer", minimum: 0, maximum: 20000 } },
+            a => tasks.result(a.requestId as string, a.waitMs as number | undefined), ["waitMs"]),
         { ...tool("forge_cancel", "Cancel a queued job or request cooperative cancellation of a claimed job.",
             { requestId }, a => tasks.cancel(a.requestId as string)), effect: "cancel" as const }
     ];

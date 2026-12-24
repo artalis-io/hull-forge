@@ -52,6 +52,8 @@ export class Agent {
     private summarized = false;
     private attempt = 0;
     private active = false;
+    private terminalAnswer?: string;
+    get toolAnswer() { return this.terminalAnswer; }
     private measured?: Anchor;
     private seen = new Set<string>();
 
@@ -189,6 +191,7 @@ export class Agent {
         check(!this.active && (this.state === "idle" || this.state === "completed"), "session_closed");
         check(this.remainingTurns > 0 && user.length > 0 && user.length <= promptCharacters, "turn_limit");
         this.active = true;
+        this.terminalAnswer = undefined;
         this.turn++;
         this.attempt = 0;
         const { provider, journal, dispatch } = this.ports;
@@ -245,21 +248,23 @@ export class Agent {
                     this.seen.add(call.id);
                 }
                 this.append(reply);
-                let stopping = true;
+                let stopping = true, answer: string | undefined;
                 if (reply.calls.length) {
                     remaining -= reply.calls.length;
                     this.move("dispatching");
                     const prefix = journal.sessionId + "/" + this.turn + "/" + this.attempt;
-                    const observations = await dispatch.dispatch({ sessionId: journal.sessionId, turn: this.turn, stop,
+                    const observations = await dispatch.dispatch({ hasProse: !!reply.content.trim(), sessionId: journal.sessionId, turn: this.turn, stop,
                         emit: e => this.emit(e) }, reply.calls, prefix);
                     for (const observation of observations) this.append(observation.result);
                     stopping = observations.every(o => o.terminate);
+                    if (observations.length === 1) answer = observations[0].answer;
                 }
                 stop.check();
                 if (stopping) {
                     const queued = this.queue.drain("steering");
                     if (!queued.length) queued.push(...this.queue.drain("follow"));
                     if (!queued.length) {
+                        this.terminalAnswer = answer;
                         this.move("completed");
                         break;
                     }

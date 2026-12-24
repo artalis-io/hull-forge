@@ -20,7 +20,10 @@ app.main(ctx => {
         const source = selection(args, false);
         const { store } = queue(db.default(), name, source.baseline);
         if (binding && (!store.grant.authorizedTask || binding[1] !== revision(store.grant))) return 2;
-        const { tasks, proposals } = jobs(store, source.files);
+        const { tasks, proposals } = jobs(store, source.files, async ms => {
+            if (ctx.signal.aborted) throw new Error("aborted");
+            await hull.sleep(ms);
+        });
         return serve(ctx, source, jobTools(tasks, proposals));
     } catch {
         ctx.stderr.write("Forge MCP needs a matching worker database, queue and source selection.\n");

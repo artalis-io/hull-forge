@@ -18,7 +18,7 @@ export async function runTurn({ prepared, agent, journal }: Session, model: stri
         ? [{ name: e.name, phase: e.phase, reason: e.reason }] : []);
     const reply = events.findLast(e => e.type === "message" && e.message.role === "assistant");
     check(reply?.type === "message", "missing_reply");
-    return { ...prepared, answer: reply.message.content, operations };
+    return { ...prepared, answer: agent.toolAnswer ?? reply.message.content, operations };
 }
 
 export function proposal(turn: Awaited<ReturnType<typeof runTurn>>) {

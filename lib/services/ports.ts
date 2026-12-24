@@ -7,7 +7,7 @@ export interface ProjectQuery {
 export interface DelegationService {
     details(): unknown
     submit(requestId: string, prompt: string): unknown
-    result(requestId: string): unknown
+    result(requestId: string, waitMs?: number): unknown
     cancel(requestId: string): unknown
 }
 export interface ProposalReader {

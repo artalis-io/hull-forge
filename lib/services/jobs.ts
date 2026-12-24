@@ -25,15 +25,15 @@ export function ticketId(name: string, baseline: string, requestId: string) {
     return revision(["mcp", name, baseline, requestId]);
 }
 
-export function jobs(store: Store, files: { path: string, content: string }[]) {
+export function jobs(store: Store, files: { path: string, content: string }[],
+    pause?: (ms: number) => Promise<void>) {
     const { name, baseline, policy, limit, release } = store.grant;
     const identity = (requestId: string) => ticketId(name, baseline, requestId);
     function publish(id: string, kind: string, value: unknown) {
         store.record(id, kind, revision(value));
         return value;
     }
-    function result(requestId: string) {
-        const id = identity(requestId);
+    function read(id: string) {
         // A terminal report prevents future cancellation. Read the ticket last
         // to observe cancellation that won before report persistence.
         const report = store.report(id);
@@ -41,6 +41,11 @@ export function jobs(store: Store, files: { path: string, content: string }[]) {
         const stopped = row.state === "stopping" && report && report.status !== "running";
         const status = stopped ? "cancelled" : report && report.status !== "running" ? report.status :
             row.state === "claimed" ? "running_or_interrupted" : row.state;
+        return { report, stopped, status };
+    }
+    function result(requestId: string, current?: ReturnType<typeof read>) {
+        const id = identity(requestId);
+        const { report, stopped, status } = current ?? read(id);
         const body = !stopped && report?.status === "completed" && release !== "status" ? {
             summary: report.summary, questions: report.questions, truncated: report.truncated, citations: report.citations,
             toolFailures: report.toolFailures, proposal: report.proposal,
@@ -59,6 +64,20 @@ export function jobs(store: Store, files: { path: string, content: string }[]) {
         return publish(id, "result", JSON.stringify(result).length <= 4096 ? result :
             { ...metadata, proposal: body.proposal, toolFailures: body.toolFailures, truncated: true });
     }
+    // Internal observations are not releases. Publish one fresh projection on exit.
+    async function wait(requestId: string, remaining: number) {
+        check(pause, "wait_unavailable");
+        const id = identity(requestId);
+        while (remaining > 0) {
+            const current = read(id);
+            if (current.status !== "queued" && current.status !== "running_or_interrupted")
+                return result(requestId, current);
+            const interval = Math.min(250, remaining);
+            await pause(interval);
+            remaining -= interval;
+        }
+        return result(requestId);
+    }
     const tasks: DelegationService = {
         details: () => publish(name, "policy", { name, baseline, limit, release, expiresAt: store.grant.expiresAt, incremental: store.grant.incremental, taskClass: policy.taskClass, budget: policy.budget,
             writable: policy.writable, model: policy.model, host: policy.host, tools: policy.tools }),
@@ -67,7 +86,10 @@ export function jobs(store: Store, files: { path: string, content: string }[]) {
             store.submit(identity(requestId), prompt);
             return result(requestId);
         },
-        result,
+        result(requestId, waitMs = 0) {
+            check(Number.isSafeInteger(waitMs) && waitMs >= 0 && waitMs <= 20000, "invalid_wait");
+            return waitMs ? wait(requestId, waitMs) : result(requestId);
+        },
         cancel(requestId) {
             store.cancel(identity(requestId));
             return result(requestId);

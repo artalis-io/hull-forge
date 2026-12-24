@@ -191,3 +191,30 @@ for mode in default private; do
   fi
 done
 echo "PASS closed snapshot denial and opt-in private read receipts"
+
+# End the job at the successful batch, with no follow-up inference available.
+for mode in final-batch partial-final-batch; do
+  db="$tmp/$mode.db"
+  serve[1]=$db
+  ./worker "${serve[@]}" --allow-read a.ts --allow-read b.ts --allow-write a.ts --allow-write b.ts \
+    --task-class edit --tools edit_batch --tokens 8192 --requests 2 --timeout-ms 20000 <<< test-only >log 2>err &
+  pid=$!
+  wait_for ready
+  call forge_delegate "$(jq -nc --arg prompt "$mode" '{requestId:"final",prompt:$prompt}')" >/dev/null
+  call forge_result '{"requestId":"final","waitMs":5000}' >result.json
+  kill "$pid"
+  wait "$pid" || true
+  pid=
+  jq -e '.usage.requests==2 and .verified==false and (.obligations|length)==3' result.json
+  test "$(sqlite3 "$db" "SELECT count(*) FROM forge_mcp_releases WHERE kind='result'")" = 2
+  if [[ $mode == final-batch ]]; then
+    jq -e '.status=="completed" and .proposal.files==2 and .summary=="Review both changes"' result.json
+    call forge_patch "$(jq -c '{requestId,digest:.proposal.digest}' result.json)" |
+      jq -e '.verified==false and (.text|contains("+firstEdit") and contains("+secondEdit"))'
+  else
+    jq -e '.status=="failed" and .completionFailures==["missing_required_changes"] and (has("proposal")|not)' result.json
+    test "$(sqlite3 "$db" "SELECT count(proposal) FROM forge_tasks_v1")" = 0
+  fi
+  test "$(cat a.ts)" = oldA && test "$(cat b.ts)" = oldB
+done
+echo "PASS terminal edit batch, incomplete change refusal and bounded result wait"

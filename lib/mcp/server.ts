@@ -53,13 +53,18 @@ export function server(tools: Tool[]) {
         const tool = tools.find(t => t.name === params.name);
         const args = params.arguments === undefined ? {} : params.arguments;
         if (!tool || !record(args)) return invalid();
-        try {
-            const text = JSON.stringify(tool.call(args));
+        const render = (value: unknown) => {
+            const text = JSON.stringify(value);
             if (text.length > 4096) throw new Fault("result_limit");
             return reply({ content: [{ type: "text", text }] });
-        } catch (e) {
+        };
+        const failed = (e: unknown) => {
             if (!(e instanceof Fault)) return error(id, -32603, "Internal error");
             return reply({ isError: true, content: [{ type: "text", text: e.message }] });
-        }
+        };
+        try {
+            const value = tool.call(args);
+            return value instanceof Promise ? value.then(render).catch(failed) : render(value);
+        } catch (e) { return failed(e); }
     };
 }

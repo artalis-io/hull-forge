@@ -318,3 +318,32 @@ test("closed workspace lists overlay revisions and read scope without granting n
     const [result] = await closed.dispatch(ctx(), [call("read", {path:"absent.h"})], "scope");
     test.eq(result.result.content, "outside_selection");
 });
+
+test("only a sole successful durable edit batch may supply a terminal answer", async () => {
+    const s = new Snapshot([file("a", "old")]);
+    const completion = { complete: true, summary: "ready", questions: [] };
+    const edits = [{ path: "a", oldText: "old", newText: "new", revision: 1 }];
+    const final = call("edit_batch", { edits, completion });
+    const ordinary = codingTools(s, ["a"], undefined, undefined, true);
+    test.eq((await ordinary.dispatch(ctx(), [final], "ordinary"))[0].result.content, "invalid_arguments");
+    let saves = 0;
+    const tools = codingTools(s, ["a"], undefined, undefined, true, undefined, s, () => { saves++; }, true);
+    for (const invalid of [null, {}, { ...completion, complete: false }, { ...completion, questions: ["open"] },
+        { ...completion, summary: " " }, { ...completion, digest: "forged" }]) {
+        const [out] = await tools.dispatch(ctx(), [call("edit_batch", { edits, completion: invalid })], "bad");
+        test.eq(out.result.content, "invalid_arguments");
+        test.ok(!out.terminate && !out.answer);
+    }
+    const duplicate = { ...final, arguments: final.arguments.replace('"complete":true', '"complete":false,"complete":true') };
+    test.eq((await tools.dispatch(ctx(), [duplicate], "duplicate"))[0].result.content, "invalid_arguments");
+    test.eq((await tools.dispatch({ ...ctx(), hasProse: true }, [final], "mixed"))[0].result.content, "invalid_arguments");
+    const mixed = await tools.dispatch(ctx(), [final, call("read", { path: "a" })], "mixed");
+    test.ok(!mixed[0].terminate && mixed[0].result.error);
+    test.eq(saves, 0);
+    const [done] = await tools.dispatch(ctx(), [final], "done");
+    test.ok(done.terminate && done.answer === JSON.stringify(completion));
+    test.eq(saves, 1);
+    const [stale] = await tools.dispatch(ctx(), [final], "stale");
+    test.ok(stale.result.error && !stale.terminate && !stale.answer);
+    test.eq(saves, 1);
+});

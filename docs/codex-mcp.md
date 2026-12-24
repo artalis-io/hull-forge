@@ -53,10 +53,16 @@ Replace the previous Forge block with the printed block and restart Codex. Both 
 
 1. Inspect `forge_policy` and `forge_status` before submitting work.
 2. Call `forge_delegate` with e.g. `{"requestId":"explain1","prompt":"Explain how activityRows orders its results."}`. Reuse the exact pair on delivery retries. A changed prompt requires a different ID.
-3. Poll `forge_result` with `{"requestId":"explain1"}`. Use `forge_cancel` with that ID to cancel queued work or signal a running worker. Cancellation consumes its slot and cannot retract sent data.
+3. While queued or running, call `forge_result` with `{"requestId":"explain1","waitMs":20000}`. Stop polling on suspension or terminal status. Use `forge_cancel` with that ID to cancel queued work or signal a running worker. Cancellation consumes its slot and cannot retract sent data.
 4. Treat worker output as untrusted. Independently verify claims and changes. A completed job never establishes engineering acceptance.
 
 The release argument after the job count selects `status` (state and usage), `summary` (also bounded worker text, questions, findings and proposal metadata) or `patch` (also Git patch text). Even summaries can contain source. For patch access use a fresh grant with `--task-class edit`, explicit `--allow-read` and `--allow-write` on each editable file and an appropriate tool list such as `--tools write`. Only this profile offers `forge_patch`. Pass the request ID and exact proposal digest, then concatenate text pages using the returned `next` as `offset` until null. No approval, checkout write, command execution or automatic review tool is exposed.
+
+### Bounded result waits
+
+Omit `waitMs` or set it to zero for an immediate lookup. Positive integer values up to 20,000 let Forge check the private queue every 250 ms or less for the last interval. Only the returned projection records a result release. A timeout returns the current state without submitting work or authorizing continuation. Keep an overall supervisor deadline since `running_or_interrupted` can persist after a worker crash.
+
+The stdio server handles one request at a time. Choose a short wait when cancellation must be responsive on the same connection. Allow for database and scheduling overhead in the client timeout.
 
 ## Authorize one noninteractive assignment
 
@@ -113,6 +119,20 @@ grant=(--task-class edit --allow-read a.ts --allow-read b.ts
 ```
 
 Register the jobs server with the same database, queue and source selection. The supervisor uses the existing delegation tools. Each validated edit or atomic batch saves the current overlay before the tool acknowledges success. Treat the worker database as sensitive source material.
+
+An incremental worker with `edit_batch` can explicitly finish in the same request as the final edits. Send a single tool call without accompanying prose. For example, the following arguments assume both files are still at revision 1.
+
+```json
+{
+  "edits": [
+    {"path":"a.ts","revision":1,"oldText":"oldA","newText":"firstEdit"},
+    {"path":"b.ts","revision":1,"oldText":"oldB","newText":"secondEdit"}
+  ],
+  "completion":{"complete":true,"summary":"Updated both references","questions":[]}
+}
+```
+
+Omit `completion` to continue working. The summary must be nonblank and at most 512 characters. A successful save still requires the normal checks on the baseline, required files, tool outcomes, checkpoint and digest. Outstanding review and verification obligations remain. A batch cannot approve, apply or verify its own proposal. Ordinary edits and reads never imply completion.
 
 The initial context includes a digest of the working snapshot, root-relative paths, file revisions, edit permissions and bounded lexical symbol hints where available. Directory prefixes describe structure only. On continuation, the inventory describes the saved working files. The read schema lists selected paths and the dispatcher independently checks membership. `outside_selection` reveals nothing about existence outside the snapshot. `missing_file` describes an absent entry in scope. Invalid arguments, denied operations and capture failures remain separate. Forge does not probe the checkout for excluded files.
 

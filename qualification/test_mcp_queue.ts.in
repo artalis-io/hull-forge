@@ -153,3 +153,64 @@ test("expired and revoked queues deny new admission and claims across reopen", (
         test.eq(sql.query("SELECT id FROM forge_mcp_jobs WHERE id='new'").length, 0);
     }
 });
+
+test("wait observes transitions without publishing intermediate results or resubmitting", async () => {
+    let calls = 0, releases = 0, elapsed = 0;
+    let state: Ticket["state"] = "queued";
+    const store: Store = {
+        grant, get(id) { return { id, prompt: "", state }; },
+        report() { return undefined; },
+        submit() { throw new Error("unexpected enqueue"); },
+        cancel() {}, record() { releases++; }, artifact() { throw new Error("unexpected release"); }
+    };
+    const { tasks } = jobs(store, [], async ms => {
+        elapsed += ms;
+        if (++calls === 3) state = "cancelled";
+    });
+    const result = jobTools(tasks).find(t => t.name === "forge_result")!;
+    const requestId = "fixture";
+    for (const waitMs of [-1, 20001, 1.5, "2", null]) refuses(() => result.call({ requestId, waitMs }));
+    test.ok(JSON.stringify(result.call({ requestId })).includes("queued"));
+    test.eq(elapsed, 0);
+    test.ok(JSON.stringify(await result.call({ requestId, waitMs: 260 })).includes("queued"));
+    test.eq(elapsed, 260);
+    test.ok(JSON.stringify(await result.call({ requestId, waitMs: 20000 })).includes("cancelled"));
+    test.eq(elapsed, 510);
+    await result.call({ requestId, waitMs: 20000 });
+    test.eq(elapsed, 510);
+    test.eq(releases, 4);
+});
+
+test("MCP6 B timing replay reaches private suspension in two bounded result calls", async () => {
+    // Relative to the submission receipt. Exclude the verifier's own result lookup.
+    const polls = [3982, 10413, 13418, 16425, 19434, 22438, 25444, 28460, 31463, 34468];
+    const end = 33867;
+    let now = 0, releases = 0;
+    const store: Store = {
+        grant, get(id) { return { id, prompt: "", state: "claimed" }; },
+        report(taskId) {
+            return now < end ? { taskId, status: "running" } :
+                { taskId, status: "suspended_budget", checkpoint: "private" };
+        },
+        submit() { throw new Error("unexpected enqueue"); },
+        cancel() {}, record() { releases++; }, artifact() { throw new Error("unexpected release"); }
+    };
+    const { tasks } = jobs(store, [], async ms => { now += ms; });
+    const result = jobTools(tasks).find(t => t.name === "forge_result")!;
+    const args = { requestId: "refactor" };
+    for (const t of polls) {
+        now = t;
+        const observed = JSON.stringify(result.call(args));
+        test.ok(observed.includes(t === polls.at(-1) ? "suspended_budget" : "running_or_interrupted"));
+    }
+    test.eq(releases, 10);
+    releases = 0;
+    now = polls[0];
+    const wait = () => result.call({ ...args, waitMs: 20000 });
+    test.ok(JSON.stringify(await wait()).includes("running_or_interrupted"));
+    test.eq(now, polls[0] + 20000);
+    const last = JSON.stringify(await wait());
+    test.ok(last.includes("suspended_budget") && !last.includes("private"));
+    test.eq(releases, 2);
+    test.ok(now >= end && now < end + 250);
+});

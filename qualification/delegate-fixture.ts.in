@@ -24,7 +24,14 @@ app.main(ctx => workerCli(ctx, db.default(), async (_, url, opts) => {
         const continued = ctx.args.includes("--continue");
         if (continued && n === 1 && (!request.includes("firstEdit") || request.includes("oldA")))
             throw new Error("stale_context");
-        const delta = incremental && n === 1 && request.includes("scope-control") ?
+        const finalBatch = incremental && n === 1 && request.includes("final-batch");
+        if (finalBatch && !request.includes('"completion"')) throw new Error("missing_schema");
+        const delta = finalBatch ? call("edit_batch", {
+            completion: { complete: true, summary: "Review both changes", questions: [] },
+            edits: [{ path: "a.ts", revision: 1, oldText: "oldA", newText: "firstEdit" },
+                ...(request.includes("partial-final-batch") ? [] :
+                    [{ path: "b.ts", revision: 1, oldText: "oldB", newText: "secondEdit" }])]
+        }) : incremental && n === 1 && request.includes("scope-control") ?
             call("read", { path: "unselected.h" }) : incremental && n === 1 ? call("edit_batch", { edits: [
             { path: continued ? "b.ts" : "a.ts", revision: 1,
                 oldText: request.includes("force-mismatch") ? "private-unmatched" : continued ? "oldB" : "oldA",

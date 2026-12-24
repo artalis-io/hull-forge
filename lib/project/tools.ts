@@ -169,7 +169,7 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
     if (reviewer) check(reviewPaths.size && Array.from(reviewPaths).every(path => snapshot.get(path)), "invalid_review_path");
     const indexed = source !== snapshot;
     const selected = closedSelection ? new Set(snapshot.paths()) : undefined;
-    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines, indexed, selected);
+    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines, indexed, selected, !!persist);
     return new ToolDispatcher<Plan>({
         id: "snapshot",
         async run(p, id, stop): Promise<Outcome> {

@@ -68,7 +68,8 @@ export function task(input: Record<string, unknown>, policy: Policy, incremental
     }
     const request = { files, context: { selected: paths, instructions: false, tokens: 2048, inventory: incremental || undefined },
         prompt: taskClass === "review" ? reviewInstruction + prompt :
-            incremental && taskClass === "edit" ? prompt + "\n" + incrementalInstruction :
+            incremental && taskClass === "edit" ? prompt + "\n" + incrementalInstruction +
+                (tools.includes("edit_batch") ? "\nIf ready, prefer sending that object as completion in the final edit_batch, alone without prose. No further answer is needed." : "") :
             "Complete this scoped task. Never claim approval. End with a JSON object containing a summary string " +
             "and a questions array of unresolved questions.\n" + prompt };
     // Validate the entire turn before a ledger claim consumes the delivery key.

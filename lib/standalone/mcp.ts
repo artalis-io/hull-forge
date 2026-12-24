@@ -20,14 +20,14 @@ export function selection(args: string[], allowIndex: boolean) {
     return capture(roots, [], allowIndex);
 }
 
-export function serve(ctx: Hull.MainContext, source: ReturnType<typeof selection>, extra: Tool[] = []) {
+export async function serve(ctx: Hull.MainContext, source: ReturnType<typeof selection>, extra: Tool[] = []) {
     const query = projectQuery(source.index ?? new Snapshot(source.files), source.baseline, new Date().toISOString());
     const tools = toolsFor({ ...query, status: () => ({ ...query.status(), readOnly: !extra.length }) });
     const handle = server([...tools, searchTool(query), ...extra]);
     while (!ctx.signal.aborted) {
         const line = ctx.stdin.read();
         if (line === null) break;
-        const response = handle(line);
+        const response = await handle(line);
         if (response) {
             ctx.stdout.write(JSON.stringify(response) + "\n");
             ctx.stdout.flush();

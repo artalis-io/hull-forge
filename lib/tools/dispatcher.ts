@@ -11,12 +11,14 @@ export type Tool<P> = {
     plan(args: string): P | undefined
     sequential?: boolean
     terminate?: boolean
+    terminalAnswer?(plan: P): string | undefined
 }
 
 type Context = {
+    hasProse?: boolean
     sessionId: string, turn?: number, stop: Cancellation, emit: (fact: Fact) => void
 }
-type Observation = { result: Result, terminate: boolean }
+type Observation = { result: Result, terminate: boolean, answer?: string }
 export interface Dispatch {
     schemas(): Schema[]
     dispatch(ctx: Context, calls: Call[], prefix: string): Promise<Observation[]>
@@ -56,7 +58,7 @@ export class ToolDispatcher<P extends { path: string, paths?: string[] }> implem
 
     schemas(): Schema[] { return Array.from(this.tools.values(), t => t.schema); }
 
-    private async invoke(ctx: Context, call: Call, operationId: string): Promise<Observation> {
+    private async invoke(ctx: Context, call: Call, operationId: string, single: boolean): Promise<Observation> {
         const { stop } = ctx;
         const log = (phase: Operation["phase"], details: Partial<Operation> = {}) =>
             ctx.emit({ type: "operation", operationId, name: call.name, callId: call.id, phase, ...details });
@@ -76,6 +78,8 @@ export class ToolDispatcher<P extends { path: string, paths?: string[] }> implem
             if (!tool) return deny("unavailable");
             const plan = tool.plan(call.arguments);
             if (!plan) return deny("invalid_arguments");
+            const answer = tool.terminalAnswer?.(plan);
+            if (answer !== undefined && (!single || ctx.hasProse)) return deny("invalid_arguments");
             const scope = plan.paths ? { paths: plan.paths.slice() } : { path: plan.path };
             log("approval_requested", scope);
             const grant = await this.policy.authorize({ ...plan, operationId,
@@ -98,7 +102,7 @@ export class ToolDispatcher<P extends { path: string, paths?: string[] }> implem
             }
             log("completed", { bytes: out.bytes });
             return { result: { role: "tool", callId: call.id, content: out.text, error: false },
-                terminate: tool.terminate === true };
+                answer, terminate: answer !== undefined || tool.terminate === true };
         } catch {
             if (started || stop.cancelled) {
                 log("interrupted", { uncertain: started, reason: stop.cancelled ? "cancelled" : "outcome_unknown" });
@@ -115,7 +119,7 @@ export class ToolDispatcher<P extends { path: string, paths?: string[] }> implem
             const group: Promise<Observation>[] = [];
             const sequential = this.tools.get(calls[i].name)?.sequential;
             while (true) {
-                group.push(this.invoke(ctx, calls[i], prefix + "/" + i));
+                group.push(this.invoke(ctx, calls[i], prefix + "/" + i, calls.length === 1));
                 i++;
                 if (sequential || group.length === 4 || i === calls.length || this.tools.get(calls[i].name)?.sequential) break;
             }
