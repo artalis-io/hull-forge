@@ -1,6 +1,6 @@
 # Working on Hull Forge
 
-Forge is a standalone Hull TypeScript coding harness for supervised work on macOS ARM64 and Linux ARM64 and x86-64. Start with [README.md](README.md) and [the session architecture](docs/standalone-architecture.md). Hull 0.30.3 is the build pin. Use erasable TypeScript with explicit type imports. The native application embeds Hull. No external language runtime is required to run it.
+Forge is a standalone Hull TypeScript coding harness for supervised work on macOS ARM64 and Linux ARM64 and x86-64. Start with [README.md](README.md) and [the session architecture](docs/standalone-architecture.md). Hull 0.30.6 is the build pin. Use erasable TypeScript with explicit type imports. The native application embeds Hull. No external language runtime is required to run it.
 
 Users work on selected repository snapshots with a persistent overlay. Preserve checkout and index contents, require fresh grants and review, and distinguish patch approval from engineering acceptance. General build, test and repair still require an external verifier. Hull development execution and asynchronous stdin are upstream dependencies. Enterprise isolation is paused. Context planning and reuse stay opt-in.
 

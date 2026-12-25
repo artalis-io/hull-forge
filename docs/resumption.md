@@ -17,7 +17,7 @@ Forge is a [snapshot coding pilot](project-qualification.md). Live profiles stil
 
 ## Dependency baseline and resumption gates
 
-Build runtime Hull `v0.30.3`. [CI](../.github/workflows/ci.yml) pins Linux x86_64 SHA-256 `af87efaebd4bf283d3d73a42474e6a74eec2dab3876d84ea29c211f8080cfe0e`. The source revisions below are design review snapshots.
+Build runtime Hull `v0.30.6`. [CI](../.github/workflows/ci.yml) pins Linux x86_64 SHA-256 `49c1c56296e7394df96a4b9ce86d9107941be26ed491061b0dc400d4cc2fa30b`. The source revisions below are design review snapshots.
 
 | Dependency | Required evidence before the engineering pilot |
 |---|---|

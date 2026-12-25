@@ -27,7 +27,7 @@ See [standalone hardening](docs/standalone-hardening.md) for offline definitions
 
 ## Build from source
 
-Build from a trusted checkout with [Hull 0.30.3](https://github.com/artalis-io/hull/tree/v0.30.3). For a release installation missing the terminal feature, run `hull feature install tui` once on the build machine.
+Build from a trusted checkout with [Hull 0.30.6](https://github.com/artalis-io/hull/tree/v0.30.6). For a release installation missing the terminal feature, run `hull feature install tui` once on the build machine.
 
 ```sh
 stage=$(mktemp -d)
