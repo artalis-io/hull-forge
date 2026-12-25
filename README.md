@@ -2,15 +2,15 @@
 
 Hull Forge is a standalone coding agent written in Hull TypeScript. It reads selected files from an existing repository, works with a configured model, and proposes edits in a persistent overlay. You can steer a turn, inspect the diff, resume a session and export an approved Git patch. **Forge leaves the checkout and Git index untouched.**
 
-**v0.1.1 · Supervised engineering.** Native builds cover macOS ARM64, Linux ARM64 and Linux x86-64. In the [Forge and Keel trial](docs/evidence/supervised-2026-12-21/README.md), a two-file TypeScript refactor passed external checks and a guided build-script edit matched the historical fix. Two answers contained incorrect source references. Check citations and verify patches independently. Forge does not apply changes to the checkout or run a general build–test–repair loop.
+**v0.1.2 · Supervised engineering.** Native builds cover macOS ARM64, Linux ARM64 and Linux x86-64. In the [Forge and Keel trial](docs/evidence/supervised-2026-12-21/README.md), a two-file TypeScript refactor passed external checks and a guided build-script edit matched the historical fix. Two answers contained incorrect source references. Check citations and verify patches independently. Forge does not apply changes to the checkout or run a general build–test–repair loop.
 
 ## Install
 
-Download the archive for your machine and `SHA256SUMS` from [the v0.1.1 release](https://github.com/artalis-io/hull-forge/releases/tag/v0.1.1). Run the following in the download directory. Choose `linux-arm64` or `linux-x86_64` on Linux and use `sha256sum -c -` if `shasum` is unavailable.
+Download the archive for your machine and `SHA256SUMS` from [the v0.1.2 release](https://github.com/artalis-io/hull-forge/releases/tag/v0.1.2). Run the following in the download directory. Choose `linux-arm64` or `linux-x86_64` on Linux and use `sha256sum -c -` if `shasum` is unavailable.
 
 ```sh
 platform=macos-arm64
-package="forge-0.1.1-$platform"
+package="forge-0.1.2-$platform"
 grep -F "  $package.tar.gz" SHA256SUMS | shasum -a 256 -c - &&
   tar -xzf "$package.tar.gz" &&
   mkdir -p "$HOME/.local/bin" &&
