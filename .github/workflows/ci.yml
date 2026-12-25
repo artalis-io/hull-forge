@@ -16,11 +16,11 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           persist-credentials: false
-      - name: Install Hull 0.30.3
+      - name: Install Hull 0.30.6
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 4 --retry-all-errors https://github.com/artalis-io/hull/releases/download/v0.30.3/hull-linux-x86_64 -o hull
-          echo 'af87efaebd4bf283d3d73a42474e6a74eec2dab3876d84ea29c211f8080cfe0e  hull' | sha256sum -c -
+          curl -fsSL --retry 4 --retry-all-errors https://github.com/artalis-io/hull/releases/download/v0.30.6/hull-linux-x86_64 -o hull
+          echo '49c1c56296e7394df96a4b9ce86d9107941be26ed491061b0dc400d4cc2fa30b  hull' | sha256sum -c -
           install -Dm755 hull "$HOME/.local/bin/hull"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Agent and SSE tests
@@ -79,10 +79,10 @@ jobs:
         include:
           - runner: ubuntu-24.04
             arch: x86_64
-            digest: af87efaebd4bf283d3d73a42474e6a74eec2dab3876d84ea29c211f8080cfe0e
+            digest: 49c1c56296e7394df96a4b9ce86d9107941be26ed491061b0dc400d4cc2fa30b
           - runner: ubuntu-24.04-arm
             arch: aarch64
-            digest: 5759cf618d2108182d5862772053743a22d67aa07ee23cd51ad9b62fba5ef369
+            digest: f17c17ce0caa322d374a55aac1f54e87a39cdf9573600449c55efd4809dd0510
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -97,7 +97,7 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = "$ARCH"
           stage=$(mktemp -d)
-          curl -fsSL --retry 4 --retry-all-errors "https://github.com/artalis-io/hull/releases/download/v0.30.3/hull-linux-$ARCH" -o "$stage/hull"
+          curl -fsSL --retry 4 --retry-all-errors "https://github.com/artalis-io/hull/releases/download/v0.30.6/hull-linux-$ARCH" -o "$stage/hull"
           echo "$DIGEST  $stage/hull" | sha256sum -c -
           chmod +x "$stage/hull"
           export PATH="$stage:$PATH"
