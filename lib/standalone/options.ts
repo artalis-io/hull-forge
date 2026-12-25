@@ -11,6 +11,8 @@ export const architecture = "";
 export const usage = [
     version + "   --version   --help",
     "Interactive: Enter starts a task, /help lists commands. --line uses plain text.",
+    "--engineering adds a selection inventory and multi-range reads in headless development.",
+    "--required-final-tool needs --provider herding --batch-edits --requests N and advertised required single-call support.",
     "--requests N caps headless development inference including probes, retries and compaction (2-96).",
     "Development defaults: --tool-calls 64 --rounds 48 --timeout 900 (seconds, includes final answer).",
     "--profile qualification restores 8 calls, 12 rounds, 180 seconds and bounded snapshots.",
@@ -27,7 +29,7 @@ export const usage = [
     "Offline alternatives: --definition, --references, --callers NAME or --dependencies, --impact, --instructions FILE",
     "--project-tokens N sets the project allocation for a new session. --read-lines N caps pages at 1-100 lines.",
     "--plan-context shortens automatic context and withdraws stale source.",
-    "--batch-edits enables atomic edit_batch for explicitly writable files.",
+    "--batch-edits enables atomic edit_batch for writable files, including one complete headless development batch on the final request.",
     "forge --experiment B0..B4 --provider herding --headless --context 16384 --output 1536 --include PATH TASK",
     "forge --repair-from ID [--resume SESSION] --headless --include tsconfig.json --allow-write tsconfig.json",
     "      One repair attempt for a failed config check. Review and verify separately.",
@@ -40,12 +42,13 @@ export const usage = [
 
 export function options(args: string[], fallback: string) {
     let model = fallback, provider = "compatible", window = 8192, output = 1024;
+    let engineering = false;
     let requests: number | undefined;
     let profile = "development", calls = 64, rounds = 48, seconds = 900;
     const overrides = new Set<string>();
     let planner = false, locate = "";
     let inspection: Inspection | undefined, projectTokens: number | undefined, readLines: number | undefined;
-    let experiment = "", repairFrom = "", reuse = false, batches = false;
+    let experiment = "", repairFrom = "", reuse = false, batches = false, requireFinalTool = false;
     let reconcile = "", acceptPlan = "";
     let carry = "", resume = "", latest = false, prompt = "", headless = false, line = false;
     let stdio = false, probe = false, review = false, exportPatch = false, list = false;
@@ -71,12 +74,14 @@ export function options(args: string[], fallback: string) {
         switch (flag) {
         case "--profile": profile = take(); break;
         case "--tool-calls": calls = Number(take()); break;
+        case "--engineering": engineering = true; break;
         case "--requests": requests = Number(take()); break;
         case "--rounds": rounds = Number(take()); break;
         case "--timeout": seconds = Number(take()); break;
         case "--plan-context": planner = true; break;
         case "--project-tokens": projectTokens = Number(take()); break;
         case "--read-lines": readLines = Number(take()); break;
+        case "--required-final-tool": requireFinalTool = true; break;
         case "--batch-edits": batches = true; break;
         case "--reuse-reads": reuse = true; break;
         case "--repair-from": repairFrom = take(); break;
@@ -122,6 +127,7 @@ export function options(args: string[], fallback: string) {
         && (!headless || ((prompt || repairFrom) && roots.length)) && prompt.length <= promptCharacters, "invalid_arguments");
     check(profile === "development" || profile === "qualification", "invalid_profile");
     const development = profile === "development" && !experiment && !repairFrom;
+    check(!engineering || (development && headless && !inspection && !locate && !reconcile), "invalid_engineering_mode");
     check(requests === undefined || (development && headless && Number.isSafeInteger(requests) &&
         requests >= 2 && requests <= 96), "invalid_request_limit");
     if (!development) {
@@ -143,6 +149,7 @@ export function options(args: string[], fallback: string) {
         writable.length === 1 && writable[0] === roots[0]), "invalid_repair");
     const paired = experiment === "B1" && planner && reuse;
     check(!reuse || ((!experiment || paired) && !probe && !review && !exportPatch && !list), "invalid_reuse");
+    check(!requireFinalTool || (batches && requests && discovered && !reconcile && !inspection), "invalid_final_tool_mode");
     check(!batches || (writable.length && !experiment && !probe && !review && !exportPatch && !list && !repairFrom), "invalid_batch_mode");
     check(!planner || ((!experiment || paired) && !probe && !review && !exportPatch && !list && !repairFrom), "invalid_planner");
     check(!locate || (!planner && !reuse && !batches && !probe && !review && !exportPatch && !list && !line &&
@@ -154,6 +161,6 @@ export function options(args: string[], fallback: string) {
     if (projectTokens !== undefined)
         check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
             projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
-    return { limits, requests, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    return { limits, requireFinalTool, engineering, requests, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }

@@ -6,7 +6,7 @@ import { projectFeedback } from "./feedback.ts";
 import { reuseReads } from "./reuse.ts";
 import { Agent } from "../agent/engine.ts";
 import { MemoryJournal } from "../sessions/journal.ts";
-import { check } from "../protocol/types.ts";
+import { check, record } from "../protocol/types.ts";
 import type { SessionEvent } from "../protocol/types.ts";
 import { reviewFile } from "./reviewer.ts";
 import { projectTools } from "./registry.ts";
@@ -18,6 +18,7 @@ import type { Provider } from "../protocol/types.ts";
 import { review } from "./review.ts";
 import { validateInput } from "./checkpoint-input.ts";
 import { taskMessage } from "./task.ts";
+import { withSelection } from "./inventory.ts";
 import { prepare } from "./prepare.ts";
 import type { TurnLimits } from "../protocol/limits.ts";
 import { repositoryView } from "./repository.ts";
@@ -26,7 +27,9 @@ import type { SourceView } from "./snapshot.ts";
 export type RuntimeOptions = {
     limits?: TurnLimits
     remainingRequests?: () => number
+    engineering?: boolean
     finalBatch?: boolean
+    requireFinalTool?: boolean
     index?: SourceView
     verifier?: VerificationBackend
     provider: (confirm: (id: string) => void, tools: boolean) => Provider
@@ -83,14 +86,18 @@ function projectSession(model: string, input: Record<string, unknown>,
     const available = codingTools(snapshot, writable, options.reviewFiles?.length ? {
         paths: options.reviewFiles, run: (file, id, stop) => reviewFile(provider, model, id, file, stop)
     } : undefined, observations, options.batches, options.readLines, source, options.overlay?.save, !!options.overlay,
-        options.finalBatch);
+        options.finalBatch, options.engineering);
     const dispatch = options.tools ? available.select(options.tools) : available;
     const journal = new MemoryJournal("project", () => Date.now(), notify, prior?.events);
     const plan = (messages: typeof context.messages) =>
         planContext(messages, snapshot, prepared.context.automatic, prepared.prompt);
     const agent = new Agent({ provider, journal, limits: options.limits, project: context.messages,
-        remainingRequests: options.remainingRequests,
-        projectForRequest: options.planner ? messages => plan([...messages]).messages : undefined,
+        remainingRequests: options.remainingRequests, requireFinalTool: options.requireFinalTool,
+        projectForRequest: messages => {
+            const context = options.planner ? plan([...messages]).messages : [...messages];
+            const tokens = record(input.context) && typeof input.context.tokens === "number" ? input.context.tokens : 2048;
+            return options.engineering ? withSelection(context, source, snapshot, writable, tokens) : context;
+        },
         projectHistory: (history, project) => projectFeedback(options.reuse ? reuseReads(history, project) : history),
         autoCompact: !!options.taskWindow, maxContext: options.taskWindow,
         task: taskInput ? () => taskMessage(taskInput(),

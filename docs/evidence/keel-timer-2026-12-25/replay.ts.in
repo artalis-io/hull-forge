@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { encoding } from "hull:encoding";
+import { fs } from "hull:fs";
+import { projectRuntime } from "./lib/project/runtime.ts";
+import { newTask } from "./lib/project/task.ts";
+import { Stop } from "./lib/protocol/cancel.ts";
+import { initialEstimate } from "./lib/context/budget.ts";
+import { Scripted, reply } from "./lib/providers/mock.ts";
+import type { Frame } from "./lib/protocol/types.ts";
+import { bytes } from "./lib/project/snapshot.ts";
+
+const paths = ["include/keel/timer.h","src/timer.c","tests/test_timer.c"];
+app.manifest({ modules: ["hull/fs@1","hull/encoding@1","hull/crypto@1"], fs: {read:["prompt","work/"]} });
+
+function batch(id: string, reads: object[]): Frame[] {
+    const args = JSON.stringify({reads});
+    return [{kind:"delta",calls:[{index:0,id,name:"read_batch",args}]},{kind:"finish",reason:"tool_calls"},{kind:"done"}];
+}
+
+app.main(async ctx => {
+    const prompt = encoding.utf8.decode(fs.read("prompt"))!.trimEnd();
+    const files = paths.map(path => ({path,content:encoding.utf8.decode(fs.read("work/"+path))!}));
+    const baseline = "6cd4228bcd8066429e03c5f558168560d6781dcade05e5fb583e10f8312a9b6a";
+    const model = "mistral5-nano-e32-sm121-tp1";
+    const first = batch("first",paths.map(path => ({path,offset:1,limit:256,revision:1})));
+    const second = batch("second",[{path:paths[1],offset:29,limit:149,revision:1},{path:paths[2],offset:37,limit:305,revision:1}]);
+    const next = batch("next",[{path:paths[1],offset:102,revision:1},{path:paths[2],offset:136,revision:1}]);
+    const focus = batch("focus",[{path:paths[0]}, {path:paths[1],functionName:"timer_cancel"},
+        {path:paths[1],functionName:"kl_timer_fire"},{path:paths[2],offset:209,limit:33}]);
+    for (const [mode,steps] of Object.entries({originalOffsets:[first,second],continued:[first,next],firstPage:[first],targeted:[focus]})) {
+        const provider = new Scripted([...steps,reply("offline")], {models:[{id:model,tools:"yes",
+            context_length:16384,max_completion_tokens:4096}],limits:{}});
+        const start = projectRuntime(model, {provider:()=>provider, remainingRequests:()=>3-provider.requests.length,
+            engineering:true,batches:true,finalBatch:true,taskWindow:16384,maxOutput:4096,
+            limits:{calls:8,rounds:4,autoOutput:false}});
+        const session = start({prompt,files,task:newTask(baseline,prompt),
+            context:{auto:3,mapTokens:256,scoped:false,tokens:2048}},paths,()=>{});
+        const state = await session.agent.run(prompt,model,new Stop());
+        const estimates = provider.requests.map(r=>initialEstimate(r.messages,r.tools));
+        const ranges = [], seen = new Set<string>();
+        for (const message of provider.requests.at(-1)!.messages) {
+            if (message.role!=="tool") continue;
+            if (message.error) throw Error(message.content);
+            for (const page of JSON.parse(message.content)) {
+                const end = page.offset + page.source.split("\n").length - 1;
+                const actual = files.find(f=>f.path===page.path)!.content.split("\n").slice(page.offset-1,end).join("\n");
+                if (page.source!==actual) throw Error("source mismatch");
+                for (let n=page.offset;n<=end;n++) seen.add(page.path+":"+n);
+                ranges.push([page.path,page.offset,end,bytes(page.source)]);
+            }
+        }
+        if (mode === "continued" && (ranges[1][2] !== 101 || ranges[2][2] !== 135)) throw Error("refresh continuation offsets");
+        if (mode === "targeted" && (ranges[1][2] !== 114 || ranges[2][2] !== 177)) throw Error("incomplete function");
+        ctx.stdout.write(JSON.stringify({mode,state,estimates,maxInput:Math.max(...estimates),
+            ranges,uniqueLines:seen.size,toolsAvailable:provider.requests.map(r=>r.tools.length>0)})+"\n");
+    }
+    return 0;
+});

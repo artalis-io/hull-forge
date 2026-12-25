@@ -16,6 +16,7 @@ export type Model = {
     id: string, tools: "yes" | "no" | "unknown",
     max_model_len?: number, context_length?: number, model_context?: number,
     max_prompt_tokens?: number, max_completion_tokens?: number,
+    requiredSingleTool?: boolean
     reasoningFields?: string[]
     hs_route?: "auto" | "cloud", hs_serves?: string
 }
@@ -24,7 +25,7 @@ export type KeyLimits = {
     require_stream?: boolean, queue?: number, tokens_per_day?: number, node_tokens_per_day?: number
 }
 export type Catalog = { models: Model[], limits: KeyLimits }
-export type Request = { model: string, messages: Message[], tools: Schema[], maxTokens: number }
+export type Request = { model: string, messages: Message[], tools: Schema[], maxTokens: number, requireTool?: true }
 export type Usage = { cached_tokens?: number, reasoning_tokens?: number, prompt_tokens?: number, completion_tokens?: number, total_tokens?: number }
 export type Failure = {
     kind: "failure", code: string, status?: number, retryAfterMs?: number,
@@ -72,7 +73,7 @@ export type Fact =
     | { type: "provider", failure: Failure }
     | { type: "metadata", data: Extract<Frame, {kind:"metadata"}> }
     | { type: "operation", operationId: string, callId: string, name: string, phase: Phase,
-        reason?: string, uncertain?: boolean, path?: string, paths?: string[], bytes?: number, expiresAt?: number }
+        reason?: string, uncertain?: boolean, items?: number, path?: string, paths?: string[], bytes?: number, expiresAt?: number }
 export type SessionEvent = Fact & {
     version: 1, sessionId: string, turn: number, attempt: number, sequence: number, at: number
 }

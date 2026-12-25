@@ -27,6 +27,35 @@ app.post("/v1/chat/completions", async (req, res) => {
         await frame({ content: '{"status":' });
         await frame({ content: '"ready"}' });
         await frame({}, "stop");
+    } else if (!probe && body.messages.some((m: { content: string }) => m.content === "last batch")) {
+        const reads = body.messages.filter((m: { role: string }) => m.role === "tool").length;
+        if (reads < 2) {
+            await frame({ tool_calls: [{ index: 0, id: "page" + reads, type: "function", function: { name: "read",
+                arguments: JSON.stringify({path: reads ? "b.ts" : "a.ts", revision:1}) } }] });
+        } else {
+            const tool = body.tools?.[0]?.function;
+            if (body.tools?.length !== 1 || tool.name !== "edit_batch" || !tool.parameters.required.includes("completion")) {
+                res.status(400).text("unexpected final tools");
+                return;
+            }
+            const edits = ["a.ts", "b.ts"].map(path => ({ path, revision:1, oldText:"old", newText:"new" }));
+            const completion = { complete:true, summary:"Review final batch", questions:[] };
+            await frame({ tool_calls: [{ index: 0, id: "final", type: "function", function: { name: "edit_batch",
+                arguments: JSON.stringify({ edits, completion }) } }] });
+        }
+        await frame({}, "tool_calls");
+    } else if (!probe && !summary && last.content === "read ranges") {
+        const inventory = body.messages.find((m: { role: string, content: string }) =>
+            m.role === "user" && m.content.startsWith('{"selectedFiles":'));
+        if (!inventory || !JSON.parse(inventory.content).complete ||
+            !body.tools.some((t: { function: { name: string, parameters: { properties: Record<string, unknown> } } }) =>
+                t.function.name === "read" && t.function.parameters.properties.reads && t.function.parameters.properties.revision)) {
+            res.status(400).text("missing inventory or tool");
+            return;
+        }
+        await frame({ tool_calls: [{ index: 0, id: "ranges", type: "function", function: { name: "read",
+            arguments: JSON.stringify({ reads: [{ path: "a.ts" }, { path: "b.ts" }] }) } }] });
+        await frame({}, "tool_calls");
     } else if (!summary && body.messages.some((m: { content: string }) => m.content === "finish batch")) {
         const edits = ["a.ts", "b.ts"].map(path => ({ path, revision: 1, oldText: "old", newText: "new" }));
         const completion = { complete: true, summary: "Review both files", questions: [] };

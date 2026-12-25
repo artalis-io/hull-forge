@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { crypto } from "hull:crypto";
 import { encoding } from "hull:encoding";
-import type { Snapshot } from "./snapshot.ts";
+import type { Message } from "../protocol/types.ts";
+import type { Snapshot, SourceView } from "./snapshot.ts";
+import { cFunctions } from "./c-functions.ts";
 import { codeLines, rankSymbols } from "./symbols.ts";
 
 // Lexical hints have no bearing on the path grant or the revision check.
@@ -23,4 +25,52 @@ export function inventory(source: Snapshot, writable: string[], prompt: string) 
     const paths = files.map(f => ({ path: f.path, revision: f.revision, editable: writable.includes(f.path) }));
     const symbols = files.map(f => hints(f, prompt));
     return { digest, paths, symbols };
+}
+
+// Mandatory guidance and existing source messages have priority over discovery.
+export function withSelection(project: Message[], source: SourceView, overlay: Snapshot, writable: string[], tokens: number) {
+    const room = tokens * 4 - JSON.stringify(project).length - 1;
+    if (room <= 0) return project;
+    const message = selectionMessage(source, overlay, writable, room);
+    return JSON.stringify(message).length <= room ? [...project, message] : project;
+}
+
+// An index can contain thousands of files. Listing never materializes their contents.
+export function selectionMessage(source: SourceView, overlay: Snapshot, writable: string[], room = Infinity): Message {
+    const paths = source.paths();
+    const files: { path: string, editable: boolean, revision?: number, cFunctionHints?: (string | number)[][] }[] = [];
+    let remaining = 2048;
+    for (const path of paths.slice(0, 32)) {
+        const file = { path, editable: writable.includes(path), revision: overlay.get(path)?.revision };
+        remaining -= JSON.stringify(file).length + 1;
+        if (remaining < 0) break;
+        files.push(file);
+    }
+    // Spend only spare inventory space on hints, never displacing paths.
+    for (const entry of files) {
+        const file = overlay.get(entry.path);
+        if (!file || remaining < 40) continue;
+        const hints = cFunctions(file).filter(s => s.name.length <= 128).slice(0, 12).map(s => [s.name, s.first, s.last]);
+        const extra = JSON.stringify({ cFunctionHints: hints }).length;
+        if (hints.length && extra <= remaining) {
+            entry.cFunctionHints = hints;
+            remaining -= extra;
+        }
+    }
+    function render(): Message {
+        const complete = files.length === paths.length;
+        return { role: "user", content: JSON.stringify({ selectedFiles: paths.length, complete, files,
+            scope: complete ? "Only listed files are readable. Imports grant no access." :
+                "Partial listing. Use find or ls to discover other selected files. Imports grant no access." }) };
+    }
+    let message = render();
+    if (JSON.stringify(message).length > room) {
+        for (const entry of files) delete entry.cFunctionHints;
+        message = render();
+        while (files.length && JSON.stringify(message).length > room) {
+            files.pop();
+            message = render();
+        }
+    }
+    return message;
 }

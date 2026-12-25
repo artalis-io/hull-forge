@@ -7,6 +7,8 @@ const recovery = new Map([
     ["no_match", "Check the current source, including whitespace. Use an exact match."],
     ["ambiguous_match", "Include enough surrounding source to identify exactly one match."],
     ["overlapping_edits", "Combine overlapping replacements against the same original revision."],
+    ["function_unresolved", "No unique lexical C definition. Use grep and explicit line ranges."],
+    ["line_too_large", "Request one range at a time. A line exceeding the byte cap cannot be read in full."],
     ["invalid_offset", "Check the current page and use its one-based next_offset if present."],
     ["missing_file", "File unavailable in this snapshot. Check selected paths before retrying."],
     ["missing_directory", "No selected files under this directory. Check paths in the snapshot."],

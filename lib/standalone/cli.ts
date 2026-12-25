@@ -185,10 +185,12 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
             if (index && prior) exportBase = prior.input.files;
             const meter = new RunUsage(campaign, opt.requests);
             const open = transport(sql, id, host, key!, model);
-            segments.push({ id, meter, tools: [], errors: 0 });
+            const segment = { id, meter, tools: [], errors: 0, dispatchRounds: 0 };
+            segments.push(segment);
             const start = projectRuntime(model, {
-                limits: opt.limits, index,
+                limits: opt.limits, index, engineering: opt.engineering,
                 remainingRequests: opt.requests ? () => meter.remainingRequests : undefined,
+                requireFinalTool: opt.requireFinalTool,
                 finalBatch: headless && !!opt.limits && opt.batches,
                 readLines: opt.readLines, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
                 provider: (confirmTarget, tools) => provider === "compatible"
@@ -199,11 +201,12 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
             const trace = panel?.trace && toolTrace(panel.trace);
             const counters = panel?.activity && activity(meter, opt.window, opt.limits?.calls ?? 8, prior?.events);
             if (counters) panel?.activity?.(counters.read);
-            return start(input, grants, trace || counters ? event => {
+            return start(input, grants, event => {
+                if (event.type === "state" && event.state === "dispatching") segment.dispatchRounds++;
                 notify(event);
                 counters?.observe(event);
                 trace?.(event);
-            } : notify, prior, switched);
+            }, prior, switched);
         };
         const input = { files, prompt, task, context };
         const session: SessionOptions = {

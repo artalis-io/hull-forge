@@ -468,3 +468,19 @@ test("safe retry rechecks request allowance before advertising tools", async () 
     test.eq(await empty.run(), "failed");
     test.eq(empty.provider.requests.length, 0);
 });
+
+test("development drains refused batches for usage without dispatch or credit for a truncated stream", async () => {
+    const limits = { calls: 1, rounds: 3, autoOutput: false };
+    const batch = tools(call(), call("b", "read", args, 1), call("c", "read", args, 2));
+    batch.splice(-1, 0, { kind: "usage", usage: { prompt_tokens: 70, completion_tokens: 33 } });
+    const r = setup([batch, reply("incomplete")], { approve: allow, limits });
+    test.eq(await r.run(), "completed");
+    test.ok(r.journal.history().some(e => e.type === "usage" && e.usage.completion_tokens === 33));
+    test.eq(r.backend.starts.length, 0);
+    for (const faulty of [batch.slice(0, 3), tools(call(), call("c", "read", args, 2))]) {
+        const bad = setup([faulty], { approve: allow, limits });
+        test.eq(await bad.run(), "failed");
+        test.eq(bad.backend.starts.length, 0);
+        test.eq(bad.provider.requests.length, 1);
+    }
+});

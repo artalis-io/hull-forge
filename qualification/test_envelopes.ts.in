@@ -222,8 +222,11 @@ for (const mode of ["ordinary", "terminal", "stale", "save_failure"]) {
         test.eq(JSON.stringify(penultimate.tools), JSON.stringify(JSON.parse(requests[1]).tools));
         test.ok(!requests[2].includes("Last opportunity"));
         if (mode !== "terminal") {
-            test.eq(JSON.parse(requests[3]).tools, undefined);
-            test.ok(JSON.parse(requests[3]).messages.at(-1).content.includes("Do not request tools"));
+            const last = JSON.parse(requests[3]);
+            test.eq(last.tools.length, 1);
+            test.eq(last.tools[0].function.name, "edit_batch");
+            test.ok(last.tools[0].function.parameters.required.includes("completion"));
+            test.ok(last.messages.at(-1).content.includes("Final request"));
             rejects(() => meter.reserve({model:"local",messages:[],tools:[],maxTokens:512}));
         }
         test.eq(result.answer, mode === "terminal" ? "review both" : "finished");
@@ -235,5 +238,111 @@ for (const mode of ["ordinary", "terminal", "stale", "save_failure"]) {
         test.eq(saved.undo.length, mode === "stale" ? 0 : 1);
         test.eq(saved.approved.files[0].content, "old");
         test.eq(saved.working.files[0].content, mode === "stale" ? "old" : "new");
+    });
+}
+
+for (const mode of ["forced", "declined", "text", "empty", "unsupported", "deliver", "round", "spent", "missing", "stale", "mixed", "prose", "read", "write", "denied", "prior", "save"]) {
+    test("last request restricts dispatch and preserves gross budgets " + mode, async () => {
+        const required = ["forced", "declined", "text", "empty", "spent", "unsupported"].includes(mode);
+        const meter = new RunUsage(undefined, mode === "round" ? 5 : 4);
+        const requests: string[] = [];
+        const open: Open = async (_, url, opts) => {
+            if (url.endsWith("/models")) return response(JSON.stringify({data:[{id:"local",context_length:16384,
+                hs_tool_choice:mode === "unsupported" ? undefined : {version:1, required_single:true}}]}));
+            if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+            requests.push(String(opts.body));
+            const n = requests.length;
+            const call = (name: string, args: unknown, index = 0) => ({
+                index, id: "op" + n + "_" + index, function: { name, arguments: JSON.stringify(args) }
+            });
+            const edits = ["a","b"].map(path => ({ path, revision: mode === "stale" && path === "b" ? 2 : 1,
+                oldText: "old", newText: "new" }));
+            const completion = mode === "missing" ? undefined : {complete:true, summary:"review both", questions:[]};
+            const batch = mode === "declined" || mode === "empty" ?
+                call("edit_batch",{edits:[],completion:{complete:mode === "empty",summary:"unknown",questions:[]}}) :
+                call("edit_batch",{edits,completion});
+            const calls = n === 1 ? [call("echo",{value:"violet"})] :
+                n === 3 && mode === "prior" ? [call("edit", edits[0])] :
+                n < 4 ? [call("read",{path:n === 2 ? "a" : "b"})] :
+                mode === "read" ? [call("read",{path:"a"})] :
+                mode === "write" ? [call("write",{path:"a",revision:1,content:"wrong"})] :
+                mode === "mixed" ? [batch,call("read",{path:"a"},1)] : [batch];
+            const text = n === 4 && (mode === "spent" || mode === "text");
+            const delta = text ? { content:"no edits" } :
+                { tool_calls:calls, ...(n === 4 && mode === "prose" ? {content:"extra"} : {}) };
+            const sse = (o: unknown) => "data: " + JSON.stringify(o) + "\n\n";
+            return response(sse({choices:[{index:0,delta,finish_reason:text ? "stop" : "tool_calls"}]}) +
+                sse({choices:[],usage:{prompt_tokens:120,completion_tokens:15,total_tokens:135}}) + "data: [DONE]\n\n");
+        };
+        const start = projectLauncher("example.invalid", "local", open, {
+            meter, remainingRequests: () => meter.remainingRequests, batches:true, finalBatch:true, requireFinalTool:required,
+            limits:{calls:mode === "spent" ? 2 : 3,rounds:mode === "round" ? 3 : 4,autoOutput:false}, taskWindow:16384
+        });
+        const store = new ProjectStore(db.default(), "last" + mode, "fixture", "local");
+        const input = {prompt:"change both", task:newTask("a".repeat(64),"change both"),
+            files:["a","b"].map(path => ({path,content:"old"}))};
+        if (mode === "save") store.save = () => { throw Error("checkpoint_failed"); };
+        const denied: string[] = [];
+        const run = () => headlessSession({start,model:"local",input,writable:mode === "denied" ? ["a"] : ["a","b"],
+            stop:new Stop(),store,options:{tasks:true, operation: op => { if (op.phase === "denied") denied.push(op.reason ?? ""); }}});
+        if (mode === "save") {
+            let failed = false;
+            try { await run(); } catch (e) { failed = e instanceof Error && e.message === "checkpoint_failed"; }
+            test.ok(failed);
+            test.eq(requests.length,4);
+            rejects(() => store.read());
+            return;
+        }
+        const result = await run();
+        if (mode === "unsupported") {
+            test.eq(result.error,"required_tool_unavailable");
+            test.eq(requests.length,1);
+            return;
+        }
+        if (mode === "declined") test.eq(denied.join(), "incomplete");
+        if (mode === "empty") test.eq(denied.join(), "invalid_arguments");
+        for (const body of requests.slice(0,3)) {
+            test.eq(JSON.parse(body).tool_choice,undefined);
+            test.eq(JSON.parse(body).parallel_tool_calls,undefined);
+        }
+        test.eq(requests.length,4);
+        test.eq(meter.report().requests,4);
+        test.eq(meter.report().unreported,0);
+        const last = JSON.parse(requests[3]);
+        test.eq(last.max_tokens,512);
+        const forced = required && mode !== "spent";
+        test.eq(last.tool_choice,forced ? "required" : undefined);
+        test.eq(last.parallel_tool_calls,forced ? false : undefined);
+        if (mode === "spent") test.eq(last.tools,undefined);
+        else {
+            test.eq(last.tools.length,1);
+            test.eq(last.tools[0].function.name,"edit_batch");
+            test.ok(last.tools[0].function.parameters.required.includes("completion"));
+        }
+        const saved = store.read();
+        const success = mode === "forced" || mode === "deliver" || mode === "round";
+        test.eq(result.rc,success || mode === "spent" ? 0 : 1);
+        test.eq(result.result.patch.length,0);
+        if (mode === "prior") {
+            test.eq(result.taskOutcome,"suspended_budget");
+            test.ok(recover(saved.events).suspended);
+            test.eq(saved.working.files[0].content,"new");
+            test.eq(saved.working.files[1].content,"old");
+            test.ok(saved.approved.files.every(f => f.content === "old"));
+            test.eq(saved.undo.length,1);
+            return;
+        }
+        test.eq(result.proposal.patch.length,success ? 2 : 0);
+        test.eq(saved.undo.length,success ? 1 : 0);
+        test.ok(saved.approved.files.every(f => f.content === "old"));
+        test.ok(saved.working.files.every(f => f.content === (success ? "new" : "old")));
+        if (success) {
+            test.eq(result.answer,"review both");
+            test.eq(result.taskOutcome,"awaiting_approval");
+            test.ok(recover(saved.events).completed);
+        } else if (mode !== "spent") {
+            test.eq(result.taskOutcome,"suspended_budget");
+            test.ok(recover(saved.events).suspended);
+        }
     });
 }

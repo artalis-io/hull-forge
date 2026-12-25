@@ -93,7 +93,7 @@ forge --provider herding --include lib --tool-calls 12 --rounds 8 --timeout 180
 
 The default development profile allows 64 tool calls and 48 rounds per turn with a 900-second timeout. Longer turns can cost more. Use `--profile qualification` for the previous 8-call, 12-round, 180-second profile and small snapshots. See [turn budgets](docs/standalone.md#turn-budgets) for provider limits and continuation.
 
-For headless development, `--requests 4` limits the entire job to four inference requests, including the tool probe. Forge reserves the last request for a text answer. With `--batch-edits`, the model can also finish early by submitting a validated final batch for review. Approval and verification remain separate.
+For headless development, `--requests 4` limits the entire job to four inference requests, including the tool probe. The last request accepts text or, with `--batch-edits` and a tool call remaining, one atomic `edit_batch` with completion metadata. A valid batch can also finish the job early. Approval and verification remain separate.
 
 ### Terminal controls
 

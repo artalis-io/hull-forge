@@ -20,7 +20,7 @@ import { updateTask } from "./task.ts";
 import type { TaskState } from "./task.ts";
 import type { CheckCommand } from "../verification/backend.ts";
 
-export type Operation = { name: string, phase: "completed" | "failed" | "denied", reason?: string };
+export type Operation = { name: string, phase: "completed" | "failed" | "denied", items?: number, reason?: string };
 export type Notice =
     | { kind: "operation", operation: Operation }
     | { kind: "answer", content: string }
@@ -79,7 +79,7 @@ export function openSession(request: SessionRequest, observer: SessionObserver =
             if (item) observe(item);
         }
         if (event.type === "operation" && (event.phase === "completed" || event.phase === "denied" || event.phase === "failed")) {
-            const operation: Operation = { name: event.name, phase: event.phase, reason: event.reason };
+            const operation: Operation = { name: event.name, phase: event.phase, items: event.items, reason: event.reason };
             options.operation?.({ ...operation });
             emit({ kind: "operation", operation });
         }

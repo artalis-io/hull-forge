@@ -81,7 +81,9 @@ export function chatBody(request: Request) {
         };
         return { role: m.role, content: m.content };
     });
-    return { model: request.model, messages, max_tokens: request.maxTokens,
+    check(!request.requireTool || request.tools.length === 1, "invalid_tool_choice");
+    return { ...(request.requireTool ? { tool_choice: "required", parallel_tool_calls: false } : {}),
+        model: request.model, messages, max_tokens: request.maxTokens,
         stream: true, stream_options: { include_usage: true },
         tools: request.tools.length ? request.tools.map(schema => ({ type: "function", function: schema })) : undefined };
 }

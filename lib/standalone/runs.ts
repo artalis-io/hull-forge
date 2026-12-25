@@ -2,7 +2,7 @@
 import type { Operation, SessionResult } from "../project/session.ts";
 import type { RunUsage } from "./usage.ts";
 
-export type Segment = { id: string, meter: RunUsage, tools: Operation[], errors: number };
+export type Segment = { id: string, meter: RunUsage, tools: Operation[], errors: number, dispatchRounds: number };
 
 // Run persistence uses the machine outcome. Prompt text, answers and patch bodies
 // belong to the session checkpoint and stay out of the run accounting table.
@@ -14,6 +14,8 @@ export function runReceipt(outcome: SessionResult, segments: Segment[], meta: {
     const { rc, error, progress, taskOutcome, pending } = outcome;
     return { version: 1, ...meta, progress, taskOutcome, pending, exit: rc, error,
         segments: segments.map(s => ({ id: s.id, usage: s.meter.report(), identities: s.meter.identities,
+            dispatchRounds: s.dispatchRounds, toolCalls: s.tools.length,
+            completedItems: s.tools.reduce((sum, op) => sum + (op.phase === "completed" ? op.items ?? 1 : 0), 0),
             tools: s.tools, toolErrors: s.errors })),
         status: rc === 130 ? "cancelled" : rc ? "failed" : toolErrors ? "completed_with_tool_errors" : "completed",
         toolErrors, usage: meter.report(), verification: "not_run", applied: false,

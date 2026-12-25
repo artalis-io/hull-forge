@@ -1,0 +1,5 @@
+{"model":"mistral5-nano-e32-sm121-tp1","fields":[],"context":1048576}
+{"mode":"edit","served":"mistral5-nano-e32-sm121-tp1","ms":4161,"finish":"tool_calls","calls":["edit_batch"],"prose":false,"valid":true,"exact":true,"declined":false,"usage":{"prompt_tokens":371,"completion_tokens":244,"total_tokens":615,"reasoning_tokens":150}}
+{"mode":"read_distraction","served":"mistral5-nano-e32-sm121-tp1","ms":6116,"finish":"tool_calls","calls":["edit_batch"],"prose":false,"valid":true,"exact":true,"declined":false,"usage":{"prompt_tokens":407,"completion_tokens":364,"total_tokens":771,"reasoning_tokens":269}}
+{"mode":"decline","served":"mistral5-nano-e32-sm121-tp1","ms":4396,"finish":"tool_calls","calls":["edit_batch"],"prose":false,"valid":false,"exact":false,"declined":true,"usage":{"prompt_tokens":374,"completion_tokens":242,"total_tokens":616,"reasoning_tokens":187}}
+{"total":{"requests":3,"input":1152,"output":850,"total":2002,"reserved":0},"elapsed":15061}
