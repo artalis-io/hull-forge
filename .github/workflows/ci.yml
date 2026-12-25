@@ -107,7 +107,7 @@ jobs:
           production=$(mktemp -d)
           HULL_STATE_DIR="$production" hull stage-forge.ts -d :memory: -- --arch="$ARCH"
           hull build "$production/src" -o "$stage/forge"
-          forge --version | grep -Fx 'Hull Forge 0.1.1'
+          forge --version | grep -Fx 'Hull Forge 0.1.2'
           sha256sum "$stage/forge"
           mkdir "$stage/project"
           cp lib/project/task.ts "$stage/project/"
