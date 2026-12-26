@@ -9,6 +9,7 @@ import { recover } from "../lib/sessions/recovery.ts";
 import { projectFeedback } from "../lib/project/feedback.ts";
 import { chatBody, decode } from "../lib/providers/gateway.ts";
 import { completeCapture, configVerdict } from "../lib/verification/config.ts";
+import { TokenBudget } from "../lib/protocol/token-budget.ts";
 import { RunUsage } from "../lib/standalone/usage.ts";
 
 function rejects(fn: () => unknown) {
@@ -207,4 +208,57 @@ test("project recovery hints preserve error codes and leave successful tools and
         test.ok(result.role === "tool" && result.hint?.includes("snapshot"));
     }
     test.ok(!Object.hasOwn(failure, "hint"));
+});
+
+test("counted admission charges even rejected timer usage", () => {
+    const model = { id: "local", tools: "yes" as const, countedDeployment: "a".repeat(64) };
+    const request = { model: model.id, messages: [], tools: [], maxTokens: 4096 };
+    for (const output of [1240, 1528]) {
+        const meter = new RunUsage(undefined, 5, new TokenBudget(16384));
+        meter.confirmLimits(model, {});
+        for (const [prompt_tokens, completion_tokens] of [[85,176],[2530,104],[5376,135]]) {
+            meter.reserve(request).settle({ prompt_tokens, completion_tokens, cached_tokens: 80 });
+        }
+        const last = meter.reserve(request);
+        test.eq(last.allowance?.remaining, 7978);
+        const settle = () => last.settle({ prompt_tokens: 6738, completion_tokens: output });
+        if (output === 1240) settle();
+        else rejects(settle);
+        rejects(settle);
+        rejects(() => meter.reserve(request));
+        const report = meter.report();
+        test.eq(report.requests, 4);
+        test.eq(report.unreported, 0);
+        test.eq(report.input, 14729);
+        test.eq(report.output, 415 + output);
+        test.eq(report.tokenBudget?.used, 15144 + output);
+        test.eq(report.tokenBudget?.reserved, 0);
+    }
+});
+
+test("strict admission pins a direct deployment and holds uncertain charges", () => {
+    const meter = new RunUsage(undefined, 4, new TokenBudget(1000));
+    const model = { id: "local", tools: "yes" as const };
+    const request = { model: model.id, messages: [], tools: [], maxTokens: 4096 };
+    rejects(() => meter.confirmLimits(model, {}));
+    rejects(() => meter.reserve(request));
+    const pinned = { ...model, countedDeployment: "a".repeat(64) };
+    rejects(() => meter.confirmLimits({ ...pinned, hs_serves: "another" }, {}));
+    meter.confirmLimits(pinned, {});
+    rejects(() => meter.confirmLimits({ ...pinned, countedDeployment: "b".repeat(64) }, {}));
+    rejects(() => meter.reserve({ ...request, model: "another" }));
+    const first = meter.reserve(request);
+    test.eq(first.maxTokens, 999);
+    rejects(() => meter.reserve(request));
+    rejects(() => first.settle({ prompt_tokens: 10, completion_tokens: 1, total_tokens: 9 }));
+    rejects(() => meter.reserve(request));
+    test.eq(meter.report().tokenBudget?.reserved, 1000);
+    test.eq(meter.report().unreported, 1);
+});
+
+test("strict token budget needs explicit Herding Sparks headless request limits", () => {
+    const args = ["--headless", "--include", "src", "--token-budget", "16384", "fix"];
+    rejects(() => options(["--provider", "herding", ...args], "local"));
+    rejects(() => options(["--requests", "4", "--provider", "compatible", ...args], "local"));
+    test.eq(options(["--requests", "4", "--provider", "herding", ...args], "local").tokenBudget, 16384);
 });

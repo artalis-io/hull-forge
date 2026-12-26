@@ -3,7 +3,8 @@ import { InputCache } from "../protocol/cache.ts";
 import type { WorkerUsage } from "./contracts.ts";
 import { initialEstimate } from "../context/budget.ts";
 import { check } from "../protocol/types.ts";
-import type { InferenceMeter, Request, Usage } from "../protocol/types.ts";
+import { TokenBudget } from "../protocol/token-budget.ts";
+import type { Model, InferenceMeter, Request, Usage } from "../protocol/types.ts";
 
 export type Limits = { tokens: number, requests: number, timeoutMs: number }
 
@@ -32,16 +33,26 @@ export class WorkerBudget implements InferenceMeter {
 
     get expired() { return Date.now() >= this.deadline; }
 
+    private counted?: TokenBudget;
+    confirmLimits(model: Model) {
+        if (!this.counted && !model.countedDeployment) return;
+        check(this.counted || !this.requests, "deployment_changed");
+        this.counted ??= new TokenBudget(this.cap.tokens);
+        this.counted.confirmLimits(model);
+    }
+
     reserve(request: Request) {
         check(!this.expired, "deadline_exceeded");
         check(this.requests < this.cap.requests, "request_budget_exhausted");
-        const estimate = initialEstimate(request.messages, request.tools);
-        const maxTokens = Math.min(request.maxTokens, this.cap.tokens - this.total - this.reserved - estimate);
+        const guard = this.counted?.reserve(request);
+        const estimate = guard ? 0 : initialEstimate(request.messages, request.tools);
+        const maxTokens = guard?.maxTokens ?? Math.min(request.maxTokens, this.cap.tokens - this.total - this.reserved - estimate);
         check(maxTokens > 0, "token_budget_exhausted");
         this.requests++;
-        this.reserved += estimate + maxTokens;
+        const charge = guard?.allowance.remaining ?? estimate + maxTokens;
+        this.reserved += charge;
         let settled = false;
-        return { maxTokens, settle: (usage: Usage) => {
+        return { maxTokens, allowance: guard?.allowance, settle: (usage: Usage) => {
             check(!settled, "duplicate_usage");
             const { prompt_tokens: input, completion_tokens: output, total_tokens } = usage;
             check(input !== undefined && output !== undefined && Number.isSafeInteger(input) &&
@@ -50,10 +61,11 @@ export class WorkerBudget implements InferenceMeter {
             check(Number.isSafeInteger(total) && total >= input + output, "invalid_usage");
             settled = true;
             this.cache.observe(usage);
-            this.reserved -= estimate + maxTokens;
+            this.reserved -= charge;
             this.input += input;
             this.output += output;
             this.total += total;
+            guard?.settle(usage);
             check(this.total + this.reserved <= this.cap.tokens, "token_budget_exhausted");
             check(output <= maxTokens, "output_exhausted");
             check(!this.expired, "deadline_exceeded");

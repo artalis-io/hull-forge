@@ -39,9 +39,17 @@ export function catalogFrom(list: unknown, key: unknown): Catalog {
         check(m.hs_serves === undefined || (typeof m.hs_serves === "string" &&
             /^[\w./:@-]{1,160}$/.test(m.hs_serves)), "invalid_model");
         check(m.hs_route === undefined || m.hs_route === "auto" || m.hs_route === "cloud", "invalid_route");
+        const counted = m.hs_token_budget;
+        const countedDeployment = record(counted) && counted.version === 1 && typeof counted.definition === "string" &&
+            /^[0-9a-f]{64}$/.test(counted.definition) && !m.hs_route && !m.hs_serves ? counted.definition : undefined;
+        const reasoning = m.hs_reasoning;
+        const low = !m.hs_route && !m.hs_serves && record(reasoning) && reasoning.version === 1 && Array.isArray(reasoning.efforts) &&
+            reasoning.efforts.includes("low");
         const choice = m.hs_tool_choice;
         const requiredSingleTool = record(choice) && choice.version === 1 && choice.required_single === true;
-        return { id: m.id, tools: "unknown", ...(requiredSingleTool ? { requiredSingleTool } : {}), reasoningFields: reasoningFields(m), context_length: tokenLimit(m.context_length),
+        return { id: m.id, tools: "unknown", ...(requiredSingleTool ? { requiredSingleTool } : {}),
+            ...(countedDeployment ? { countedDeployment } : {}), ...(low ? { reasoningEfforts: ["low"] } : {}),
+            reasoningFields: reasoningFields(m), context_length: tokenLimit(m.context_length),
             max_model_len: tokenLimit(m.max_model_len), model_context: tokenLimit(m.model_context),
             max_prompt_tokens: tokenLimit(m.max_prompt_tokens), max_completion_tokens: tokenLimit(m.max_completion_tokens),
             hs_route: m.hs_route, hs_serves: typeof m.hs_serves === "string" ? m.hs_serves : undefined };

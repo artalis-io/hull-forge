@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { RunUsage } from "../lib/standalone/usage.ts";
+import { TokenBudget } from "../lib/protocol/token-budget.ts";
+import { collect } from "../lib/providers/response.ts";
 import type { HttpStream } from "hull:http-client";
 import { HerdingSparks, catalogFrom } from "../lib/providers/herding.ts";
 import type { Open } from "../lib/providers/herding.ts";
@@ -358,4 +361,38 @@ test("reasoning capability hints never forward arbitrary catalog fields or enabl
     test.ok(fields.includes("enable_thinking"));
     test.ok(!JSON.stringify(list).includes("secret-marker"));
     test.eq(catalogFrom(models, key).models[0].reasoningFields?.length, 0);
+});
+
+test("counting and low effort need explicit direct service metadata", () => {
+    const definition = "a".repeat(64);
+    const capabilities = { hs_token_budget: {version: 1, definition},
+        hs_reasoning: {version: 1, efforts: ["low", "secret-marker"]} };
+    const rows = catalogFrom({ data: [
+        { id: "pinned", ...capabilities },
+        { id: "alias", hs_serves: "pinned", ...capabilities },
+        { id: "unknown", hs_token_budget: {version: 1, definition: "bad"}, hs_reasoning: {version: 2, efforts: ["low"]} }
+    ] }, key).models;
+    test.eq(rows[0].countedDeployment, definition);
+    test.eq(rows[0].reasoningEfforts?.join(), "low");
+    for (const row of rows.slice(1)) {
+        test.eq(row.countedDeployment, undefined);
+        test.eq(row.reasoningEfforts, undefined);
+    }
+});
+
+test("only terminal usage settles an over-limit stream before refusal", async () => {
+    for (const complete of [true, false]) {
+        const meter = new RunUsage(undefined, 1, new TokenBudget(1000));
+        meter.confirmLimits({ id: "local", tools: "yes", countedDeployment: "a".repeat(64) }, {});
+        const open: Open = async () => response(delta({content:"partial"}, "stop") +
+            event({choices:[], usage:{prompt_tokens:100,completion_tokens:65,total_tokens:165}}) + (complete ? done : ""));
+        const provider = new HerdingSparks("example.invalid", false, undefined, open, {meter});
+        const stop = new Stop();
+        const stream = provider.stream({model:"local",messages:[{role:"user",content:"test"}],tools:[],maxTokens:64},stop);
+        const result = await collect(stream, stop, () => {}, 1, 64);
+        test.ok("failure" in result);
+        test.eq(meter.report().unreported, complete ? 0 : 1);
+        test.eq(meter.report().tokenBudget?.used, complete ? 165 : 0);
+        test.eq(meter.report().tokenBudget?.reserved, complete ? 0 : 1000);
+    }
 });

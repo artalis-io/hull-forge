@@ -144,7 +144,7 @@ export abstract class ChatCompletions implements Provider {
         if (reservation) request = { ...request, maxTokens: reservation.maxTokens };
         let finished = false;
         let reported: Extract<Frame, {kind:"usage"}>["usage"] | undefined;
-        const body = JSON.stringify({ ...chatBody(request), response_format: format });
+        const body = JSON.stringify({ ...chatBody(request, reservation?.allowance), response_format: format });
         this.inspect("inference_start", { model: request.model, maxTokens: request.maxTokens });
         let first = true;
         let closed = false, response: HttpStream | undefined;

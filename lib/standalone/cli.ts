@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { TokenBudget } from "../protocol/token-budget.ts";
 import { crypto } from "hull:crypto";
 import { Fault, check } from "../protocol/types.ts";
 import { Stop } from "../protocol/cancel.ts";
@@ -180,10 +181,11 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         }
         const runId = crypto.randomToken(16);
         const segments: Segment[] = [];
+        const tokens = opt.tokenBudget === undefined ? undefined : new TokenBudget(opt.tokenBudget);
         let exportBase = files;
         const launcher: StartSession = (input, grants, notify, prior, switched) => {
             if (index && prior) exportBase = prior.input.files;
-            const meter = new RunUsage(campaign, opt.requests);
+            const meter = new RunUsage(campaign, opt.requests, tokens);
             const open = transport(sql, id, host, key!, model);
             const segment = { id, meter, tools: [], errors: 0, dispatchRounds: 0 };
             segments.push(segment);

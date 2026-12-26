@@ -2,7 +2,7 @@
 // Pure Chat Completions wire decoder. Hull's SSE client owns line and UTF-8 framing.
 import { cachedInput } from "../protocol/cache.ts";
 import { check, record } from "../protocol/types.ts";
-import type { Frame, Failure, Request } from "../protocol/types.ts";
+import type { Frame, Failure, Request, TokenAllowance } from "../protocol/types.ts";
 
 export function admission(status: number, code: string, retryAfterMs?: number): Failure {
     const temporary = (status === 429 && ["queue_full", "queue_timeout", "too_many_pending"].includes(code))
@@ -70,7 +70,7 @@ export function decode(data: string): Frame[] {
 }
 
 // Pure request projection for the existing /v1/chat/completions route. No credentials or I/O.
-export function chatBody(request: Request) {
+export function chatBody(request: Request, allowance?: TokenAllowance) {
     const messages = request.messages.map(m => {
         if (m.role === "tool") return { role: "tool", tool_call_id: m.callId,
             content: m.error ? JSON.stringify({ error: m.content, hint: m.hint }) : m.content };
@@ -83,7 +83,10 @@ export function chatBody(request: Request) {
     });
     check(!request.requireTool || request.tools.length === 1, "invalid_tool_choice");
     return { ...(request.requireTool ? { tool_choice: "required", parallel_tool_calls: false } : {}),
-        model: request.model, messages, max_tokens: request.maxTokens,
+        model: request.model, messages,
+        // Older gateways expect max_tokens. Omitting it makes unsupported admission fail closed.
+        ...(allowance ? { hs_budget: { version: 1, definition: allowance.definition,
+            remaining: allowance.remaining, output: request.maxTokens } } : { max_tokens: request.maxTokens }),
         stream: true, stream_options: { include_usage: true },
         tools: request.tools.length ? request.tools.map(schema => ({ type: "function", function: schema })) : undefined };
 }

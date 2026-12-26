@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { encoding } from "hull:encoding";
+import { fs } from "hull:fs";
+import { prepare } from "./lib/project/prepare.ts";
+import { withSelection } from "./lib/project/inventory.ts";
+import { reuseReads } from "./lib/project/reuse.ts";
+import { lines } from "./lib/project/lines.ts";
+import { bytes } from "./lib/project/snapshot.ts";
+import { chatBody } from "./lib/providers/gateway.ts";
+import type { Message } from "./lib/protocol/types.ts";
+
+app.manifest({ modules:["hull/fs@1","hull/encoding@1","hull/crypto@1"], fs:{read:["run-src.json","run-low.json"]} });
+
+function size(messages: Message[]) {
+    const body = chatBody({ messages, model:"offline", tools:[], maxTokens:4096 });
+    return bytes(JSON.stringify(body.messages.filter(m => m.role === "tool")));
+}
+
+app.main(ctx => {
+    for (const effort of ["default", "low"]) {
+        const name = effort === "default" ? "run-src.json" : "run-low.json";
+        const {input, events} = JSON.parse(encoding.utf8.decode(fs.read(name))!);
+        const paths = ["include/keel/timer.h", "src/timer.c", "tests/test_timer.c"];
+        const {context,snapshot} = prepare(input, paths);
+        const project = withSelection(context.messages, snapshot, snapshot, paths, input.context.tokens);
+        const visible = new Map<string,string[]>();
+        for (const m of project) if (m.role === "user" && m.content.startsWith('{"guidance":false,')) {
+            const file = JSON.parse(m.content);
+            visible.set(file.path, lines(file.content));
+        }
+        const history: Message[] = [];
+        const rounds = [];
+        for (const event of events) {
+            if (event.type === "message") { history.push(event.message); continue; }
+            if (event.type !== "request") continue;
+            const before = JSON.stringify(history);
+            const projected = reuseReads(history, project);
+            const references = [];
+            for (const [i,m] of projected.entries()) {
+                if (m === history[i]) continue;
+                if (m.role !== "tool") throw Error("changed non-tool message");
+                const original = JSON.parse(history[i].content);
+                const pages = JSON.parse(m.content);
+                if (pages.length !== original.length) throw Error("lost page");
+                for (const [j,page] of pages.entries()) {
+                    const ref = page.identical_lines_in_project;
+                    if (ref) {
+                        const source = visible.get(ref.path)!.slice(ref.first-1,ref.first-1+ref.count).join("\n");
+                        if (original[j].source !== source) throw Error("range mismatch");
+                        references.push(ref);
+                        delete page.identical_lines_in_project;
+                        page.source = source;
+                    }
+                    const keys = Object.keys(original[j]).sort();
+                    if (JSON.stringify(Object.keys(page).sort()) !== JSON.stringify(keys) ||
+                        keys.some(k => JSON.stringify(page[k]) !== JSON.stringify(original[j][k]))) throw Error("metadata mismatch");
+                }
+            }
+            if (JSON.stringify(history) !== before) throw Error("history mutation");
+            rounds.push({before:size(history), after:size(projected), references});
+        }
+        ctx.stdout.write(JSON.stringify({effort,visible:[...visible.keys()],rounds})+"\n");
+    }
+    return 0;
+});

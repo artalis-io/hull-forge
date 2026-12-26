@@ -106,3 +106,21 @@ test("cache reads do not reduce delegated budget consumption", () => {
     test.eq(trace.samples()[0].cachedInput, 90);
     test.eq(trace.samples()[1].cachedInput, undefined);
 });
+
+test("worker diagnostics retain the counted envelope and unresolved reservation", () => {
+    const budget = new WorkerBudget({ requests: 3, tokens: 4096, timeoutMs: 2000 });
+    const meter = diagnostics().measure(budget);
+    const definition = "b".repeat(64);
+    meter.confirmLimits!({ id: "fixture", tools: "yes", countedDeployment: definition }, {});
+    const request = { model: "fixture", messages: [], tools: [], maxTokens: 512 };
+    const first = meter.reserve(request);
+    test.eq(first.allowance?.definition, definition);
+    test.eq(first.allowance?.remaining, 4096);
+    first.settle({ prompt_tokens: 300, completion_tokens: 16, total_tokens: 320 });
+    test.eq(meter.reserve(request).allowance?.remaining, 3776);
+    test.eq(budget.report().reserved, 3776);
+    let refused = false;
+    try { meter.reserve(request); } catch { refused = true; }
+    test.ok(refused);
+    test.eq(budget.report().requests, 2);
+});

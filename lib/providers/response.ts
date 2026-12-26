@@ -86,7 +86,6 @@ export async function collect(stream: Stream, stop: Cancellation,
                 if (usage.prompt_tokens !== undefined && usage.completion_tokens !== undefined &&
                     usage.total_tokens !== undefined)
                     check(usage.total_tokens >= usage.prompt_tokens + usage.completion_tokens);
-                check((usage.completion_tokens ?? 0) <= maxTokens, "output_exhausted");
                 break;
             case "finish":
                 check(!finish && typeof f.reason === "string" && f.reason.length > 0);
@@ -94,6 +93,8 @@ export async function collect(stream: Stream, stop: Cancellation,
                 partial = true;
                 break;
             case "done": {
+                // Consume terminal framing so the meter can account for a rejected response.
+                check((usage?.completion_tokens ?? 0) <= maxTokens, "output_exhausted");
                 check(finish !== "length", "output_exhausted");
                 check(finish === (calls.length ? "tool_calls" : "stop"), "invalid_finish");
                 const ids = new Set<string>();
