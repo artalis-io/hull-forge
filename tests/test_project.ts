@@ -58,6 +58,7 @@ test("one-based read, directory listing, recursive glob and literal search", asy
     const [read, ls, find, grep, empty] = results.map(o => JSON.parse(o.result.content));
     test.eq(read.lines.join(), "2");
     test.eq(read.next_offset, 3);
+    test.ok(read.evidence.startsWith("src/a.ts:2@"));
     test.eq(ls.items.join(), "a.ts,b/");
     test.eq(find.items.join(), "src/a.ts,src/b/b.ts");
     test.eq(grep.items[0].path, "src/b/b.ts");
@@ -284,4 +285,65 @@ test("map prioritizes a named caller and sheds lower-ranked sites before the def
     const smaller = preview(Math.ceil((JSON.stringify(full.messages[1]).length + 1) / 4) - 1);
     test.eq(JSON.parse(smaller.messages[1].content).symbolMap[0].possibleCallers.length, 2);
     test.eq(smaller.mapped, 1);
+});
+
+test("reads with bare carriage returns withhold ambiguous span evidence", async () => {
+    const source = new Snapshot([file("mixed.ts", "one\rtwo\nthree")]);
+    const [page] = await codingTools(source).dispatch(ctx(), [call("read", {path:"mixed.ts", offset:2})], "mixed");
+    const result = JSON.parse(page.result.content);
+    test.eq(result.lines[0], "three");
+    test.eq(result.evidence, undefined);
+});
+
+test("closed workspace lists overlay revisions and read scope without granting new files", async () => {
+    const source = new Snapshot([file("src/π.c", "int oldName(void);"), file("main.ts", "export const test = 2;")]);
+    const options = { inventory: true, selected: source.paths(), tokens: 2048 };
+    const before = projectContext(source, options, "", ["src/π.c"]);
+    const overlay = source.copy();
+    overlay.put("src/π.c", "int newName(void);", 1);
+    const after = projectContext(source, options, "", ["src/π.c"], undefined, [], overlay);
+    const manifest = JSON.parse(after.messages[1].content);
+    test.ok(manifest.snapshot !== JSON.parse(before.messages[1].content).snapshot);
+    test.ok(after.estimatedTokens <= options.tokens);
+    test.ok(!after.messages[0].content.includes("π"));
+    test.ok(!JSON.stringify(after.messages).includes("oldName"));
+    test.eq(manifest.files[1].revision, 2);
+    test.eq(manifest.files[1].symbolHints[0], "newName");
+    test.eq(manifest.files[0].editable, false);
+    test.eq(manifest.files[1].editable, true);
+    const closed = codingTools(overlay, [], undefined, undefined, true, undefined, overlay, undefined, true);
+    const open = codingTools(overlay);
+    test.ok(JSON.stringify(closed.schemas()).includes("src/π.c"));
+    test.ok(!JSON.stringify(open.schemas()).includes("src/π.c"));
+    const [result] = await closed.dispatch(ctx(), [call("read", {path:"absent.h"})], "scope");
+    test.eq(result.result.content, "outside_selection");
+});
+
+test("only a sole successful durable edit batch may supply a terminal answer", async () => {
+    const s = new Snapshot([file("a", "old")]);
+    const completion = { complete: true, summary: "ready", questions: [] };
+    const edits = [{ path: "a", oldText: "old", newText: "new", revision: 1 }];
+    const final = call("edit_batch", { edits, completion });
+    const ordinary = codingTools(s, ["a"], undefined, undefined, true);
+    test.eq((await ordinary.dispatch(ctx(), [final], "ordinary"))[0].result.content, "invalid_arguments");
+    let saves = 0;
+    const tools = codingTools(s, ["a"], undefined, undefined, true, undefined, s, () => { saves++; }, true);
+    for (const invalid of [null, {}, { ...completion, complete: false }, { ...completion, questions: ["open"] },
+        { ...completion, summary: " " }, { ...completion, digest: "forged" }]) {
+        const [out] = await tools.dispatch(ctx(), [call("edit_batch", { edits, completion: invalid })], "bad");
+        test.eq(out.result.content, "invalid_arguments");
+        test.ok(!out.terminate && !out.answer);
+    }
+    const duplicate = { ...final, arguments: final.arguments.replace('"complete":true', '"complete":false,"complete":true') };
+    test.eq((await tools.dispatch(ctx(), [duplicate], "duplicate"))[0].result.content, "invalid_arguments");
+    test.eq((await tools.dispatch({ ...ctx(), hasProse: true }, [final], "mixed"))[0].result.content, "invalid_arguments");
+    const mixed = await tools.dispatch(ctx(), [final, call("read", { path: "a" })], "mixed");
+    test.ok(!mixed[0].terminate && mixed[0].result.error);
+    test.eq(saves, 0);
+    const [done] = await tools.dispatch(ctx(), [final], "done");
+    test.ok(done.terminate && done.answer === JSON.stringify(completion));
+    test.eq(saves, 1);
+    const [stale] = await tools.dispatch(ctx(), [final], "stale");
+    test.ok(stale.result.error && !stale.terminate && !stale.answer);
+    test.eq(saves, 1);
 });

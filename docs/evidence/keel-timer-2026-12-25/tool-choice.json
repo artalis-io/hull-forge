@@ -1,0 +1,68 @@
+{
+  "catalog": {
+    "model": "mistral5-nano-e32-sm121-tp1",
+    "fields": [],
+    "context": 1048576
+  },
+  "cases": [
+    {
+      "seq": 1,
+      "status": "200",
+      "bytes": 1772,
+      "toolsDigest": "600ca8a42d3ecbc3887297cd18af9a805d044e7d85fd6f9d5d5a3a06bb6987b6",
+      "bodyDigest": "c623e8d690b66c0be5dc2828c22c18bcfb48a93204f31851f0eaa499bcaac170",
+      "mode": "named",
+      "error": "invalid_finish",
+      "usage": null,
+      "rawFinish": null
+    },
+    {
+      "seq": 1,
+      "status": "200",
+      "bytes": 1677,
+      "toolsDigest": "600ca8a42d3ecbc3887297cd18af9a805d044e7d85fd6f9d5d5a3a06bb6987b6",
+      "bodyDigest": "d44014fb39efa9c5ef805720dca3f8afb7ac0803beba835c02a3355add934c0f",
+      "mode": "auto",
+      "served": "mistral5-nano-e32-sm121-tp1",
+      "ms": 6699,
+      "finish": "tool_calls",
+      "calls": [
+        "edit_batch"
+      ],
+      "prose": false,
+      "valid": true,
+      "exact": true,
+      "usage": {
+        "prompt_tokens": 388,
+        "completion_tokens": 398,
+        "total_tokens": 786,
+        "reasoning_tokens": 303
+      }
+    },
+    {
+      "seq": 2,
+      "status": "200",
+      "bytes": 2681,
+      "toolsDigest": "bb592e8b2fb403a5f166dddb9c30961de0e1243b05ff155da1879553fe7e8424",
+      "bodyDigest": "3d0ec7164a55c317790bec2153ce5135f1a0883645351dd4b1a9e21a5c665a67",
+      "mode": "named_with_read",
+      "served": "mistral5-nano-e32-sm121-tp1",
+      "error": "invalid_finish",
+      "finish": "stop",
+      "name": "edit_batch",
+      "proseBytes": 0,
+      "valid": true,
+      "derivedUsage": {
+        "input": 664,
+        "output": 192
+      }
+    }
+  ],
+  "reportedForLastTwo": {
+    "requests": 2,
+    "input": 1052,
+    "output": 590,
+    "total": 1642,
+    "reserved": 0
+  }
+}

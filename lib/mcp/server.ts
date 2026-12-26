@@ -4,6 +4,7 @@ import { Fault, record } from "../protocol/types.ts";
 type Fields = Record<string, unknown>
 export type Tool = {
     name: string, description: string, inputSchema: Fields,
+    effect?: "inference" | "cancel"
     call(args: Fields): unknown
 }
 
@@ -13,12 +14,11 @@ function error(id: unknown, code: number, message: string) {
     return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
-// One initialized client per stdio process. Tools are synchronous, read-only
-// queries over the capture pinned when this process started.
+// One initialized client per stdio process. A worker submission only enqueues work.
 export function server(tools: Tool[]) {
     let phase = "new";
-    const descriptors = tools.map(({ name, description, inputSchema }) => ({
-        name, description, inputSchema, annotations: { readOnlyHint: true, openWorldHint: false }
+    const descriptors = tools.map(({ name, description, inputSchema, effect }) => ({
+        name, description, inputSchema, annotations: { readOnlyHint: !effect, openWorldHint: effect === "inference" }
     }));
     return function handle(line: string) {
         if (line.length > 65536) return error(null, -32600, "Request too large");
@@ -45,7 +45,7 @@ export function server(tools: Tool[]) {
                 || typeof clientInfo.name !== "string" || typeof clientInfo.version !== "string") return invalid();
             phase = "starting";
             return reply({ protocolVersion: versions.includes(protocolVersion) ? protocolVersion : versions[0],
-                capabilities: { tools: { listChanged: false } }, serverInfo: { name: "hull-forge", version: "0.1.0" } });
+                capabilities: { tools: { listChanged: false } }, serverInfo: { name: "hull-forge", version: "0.1.1" } });
         }
         if (phase !== "ready") return error(id, -32002, "Not initialized");
         if (method === "tools/list") return params.cursor === undefined ? reply({ tools: descriptors }) : invalid();
@@ -53,13 +53,18 @@ export function server(tools: Tool[]) {
         const tool = tools.find(t => t.name === params.name);
         const args = params.arguments === undefined ? {} : params.arguments;
         if (!tool || !record(args)) return invalid();
-        try {
-            const text = JSON.stringify(tool.call(args));
+        const render = (value: unknown) => {
+            const text = JSON.stringify(value);
             if (text.length > 4096) throw new Fault("result_limit");
             return reply({ content: [{ type: "text", text }] });
-        } catch (e) {
+        };
+        const failed = (e: unknown) => {
             if (!(e instanceof Fault)) return error(id, -32603, "Internal error");
             return reply({ isError: true, content: [{ type: "text", text: e.message }] });
-        }
+        };
+        try {
+            const value = tool.call(args);
+            return value instanceof Promise ? value.then(render).catch(failed) : render(value);
+        } catch (e) { return failed(e); }
     };
 }

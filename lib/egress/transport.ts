@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { httpClient } from "hull:http-client";
-import { check } from "../protocol/types.ts";
+import { check, validBearer } from "../protocol/types.ts";
 import { loopback } from "../disclosure/kernel.ts";
 import { authority } from "../disclosure/authority.ts";
 import type { Authorization, Proposal } from "../disclosure/authority.ts";
@@ -14,7 +14,7 @@ type Reserve = ReturnType<typeof receipts>["reserve"];
 export function mediated(host: string, key: string, grants: readonly Grant[], reserve: Reserve, fixture?: Open): Open {
     const local = loopback(host) && grants.every(g => g.scope === "operator");
     check((local || /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host)) && grants.every(g => g.host === host), "invalid_host");
-    check(local ? key === "" : /^[!-~]{1,512}$/.test(key), "missing_key");
+    check(local ? key === "" : validBearer(key), "missing_key");
     const gate = authority(grants);
     function transmit(method: string, url: string, body?: string) {
         const options = { body, headers: { ...(local ? {} : { Authorization: "Bearer " + key }), "Content-Type": "application/json",

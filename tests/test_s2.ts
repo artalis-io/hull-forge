@@ -167,3 +167,31 @@ test("selective decisions invalidate review and undo preserves accepted files", 
     test.eq(changes.result().patch.length, 1);
     test.eq(changes.pendingTurns, 0);
 });
+
+test("compact failure output requires operator selection before losing evidence, rejects controls and still requires a fresh handoff", () => {
+    const scope = { session: "s", baseline: "a".repeat(64), overlay: "b".repeat(64) };
+    const open = exchange(undefined, scope, false, "export suite");
+    const report = (output: string, result = "failed", exit = 1) => exchange(open, scope, false,
+        "import " + JSON.stringify({ ...open.request, result, exit, output }));
+    const raw = "PASS\n".repeat(210) + "expected 2, got 1\n" + "PASS\n".repeat(210);
+    rejects(() => report(raw));
+    test.eq(open.report, undefined);
+    const text = "expected 2, got 1";
+    const failed = report(text);
+    test.eq(failed.report!.outcome, "reported_failure");
+    test.eq(failed.report!.exit, 1);
+    test.eq(report("x".repeat(2046) + "𐐀").report!.diagnostic.length, 2048);
+    rejects(() => report("x".repeat(2047) + "𐐀"));
+    const op = open.request.operation;
+    rejects(() => repairHandoff(failed, { ...scope, baseline: "f".repeat(64) }, false, op));
+    const handoff = repairHandoff(failed, scope, false, op);
+    test.ok(handoff.prompt.includes(text));
+    rejects(() => repairHandoff(handoff.saved, scope, false, op));
+    test.eq(report("first\r\nlast\tline").report?.diagnostic, "first | last line");
+    rejects(() => report("hidden\x1b[2J"));
+    rejects(() => report("broken\ud800"));
+    rejects(() => report("ok", "passed", 0));
+    rejects(() => report("x".repeat(8200)));
+    rejects(() => exchange(open, scope, false, "import " + JSON.stringify({
+        ...open.request, result: "failed", exit: 1, diagnostic: raw })));
+});

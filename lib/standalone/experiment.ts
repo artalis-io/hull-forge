@@ -32,6 +32,25 @@ export function composition(request: Request, seen: Set<string>) {
     return sizes;
 }
 
+// Compare consecutive projected chat messages, not tokenizer or server cache state.
+// Only counts are persisted. A different tool schema or model resets the comparison.
+export function prefixTracker() {
+    let previous: { scope: string, messages: string[] } | undefined;
+    return (request: Request) => {
+        const body = chatBody(request);
+        const scope = JSON.stringify([body.model, body.tools]);
+        const messages = body.messages.map(m => JSON.stringify(m));
+        let sharedMessages = 0, sharedMessageBytes = 0;
+        if (previous?.scope === scope) {
+            while (sharedMessages < messages.length && previous.messages[sharedMessages] === messages[sharedMessages]) {
+                sharedMessageBytes += bytes(messages[sharedMessages++]);
+            }
+        }
+        previous = { scope, messages };
+        return { sharedMessages, sharedMessageBytes };
+    };
+}
+
 // One serial campaign per private state directory. Outstanding reservations survive exit.
 // The gateway catalog caps templated input at 131072. Never refund a missing report.
 export function experiment(sql: Hull.DbConnection, name: string, model: string) {
@@ -47,7 +66,8 @@ export function experiment(sql: Hull.DbConnection, name: string, model: string) 
         return row;
     }
     const seen = new Set<string>();
-    const trace: { bytes: ReturnType<typeof composition>, maxTokens: number, usage?: Usage, finish?: string }[] = [];
+    const prefix = prefixTracker();
+    const trace: { prefix?: ReturnType<typeof prefix>, bytes: ReturnType<typeof composition>, maxTokens: number, usage?: Usage, finish?: string }[] = [];
     return { limits, balance, trace,
         confirmLimits(selected: Model, key: KeyLimits) {
             check(selected.id === model && (selected.max_prompt_tokens ?? Infinity) <= 131072 &&
@@ -60,6 +80,7 @@ export function experiment(sql: Hull.DbConnection, name: string, model: string) 
             check(sql.exec(`UPDATE forge_experiment_v1 SET tokens=tokens-?,calls=calls-1
                 WHERE id=1 AND model=? AND tokens>=? AND calls>0 AND ends>?`,
                 [amount, model, amount, Date.now()]) === 1, "campaign_limit");
+            entry.prefix = prefix(request);
             trace.push(entry);
             return {
                 finish(reason: string) {

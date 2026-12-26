@@ -78,7 +78,9 @@ evidence = ("supervision/", "allocation/", "project/index.ts", "project/symbols.
             "project/review.ts", "project/snapshot.ts", "resources/catalog.ts", "hull:crypto")
 restrict("disclosure/kernel.ts", "disclosure/kernel.ts")
 restrict("disclosure/", *pure, "disclosure/", "hull:crypto")
-restrict("delegation/summary.ts", *pure)
+restrict("delegation/summary.ts", *pure, "delegation/contracts.ts")
+restrict("delegation/completion.ts", *pure, "delegation/contracts.ts", "project/snapshot.ts",
+         "project/review.ts", "hull:crypto")
 restrict("supervisor/history.ts", *pure, "supervision/context.ts", "project/snapshot.ts", "hull:crypto")
 restrict("supervisor/context.ts", *pure, "workflow/plan.ts", "economics/measurement.ts")
 restrict("supervisor/evidence.ts", *pure, *evidence, "delegation/contracts.ts")
@@ -86,7 +88,15 @@ restrict("supervisor/binding.ts", "protocol/", "delegation/contracts.ts", "workf
          "workflow/store.ts", "economics/measurement.ts")
 restrict("workflow/commands.ts", "protocol/", "workflow/", "economics/", "delegation/contracts.ts")
 restrict("supervision/", *pure, *evidence)
-restrict("mcp/tools.ts", *pure, *evidence, "mcp/server.ts")
+restrict("mcp/tools.ts", *pure, *evidence, "mcp/server.ts", "mcp/schema.ts")
+restrict("mcp/", *pure, *evidence, "mcp/", "services/ports.ts")
+restrict("services/ports.ts", *pure)
+for name in ("mcp/jobs.ts", "mcp/query.ts"):
+    restrict(name, *pure, "mcp/schema.ts", "mcp/server.ts", "services/ports.ts")
+for name in ("standalone/mcp.ts", "services/jobs.ts", "services/query.ts"):
+    for dep in closures[name]:
+        if dep.startswith(("providers/", "agent/", "egress/", "project/gateway", "delegation/worker", "hull:db")):
+            raise SystemExit(f"MCP query path reaches execution: {name} -> {dep}")
 restrict("resources/", *pure, "resources/")
 restrict("tools/dispatcher.ts", *pure, "tools/contracts.ts")
 restrict("project/metadata.ts", *pure)
@@ -96,8 +106,11 @@ restrict("verification/commands.ts", *pure, "verification/backend.ts")
 restrict("project/lines.ts", *pure)
 restrict("project/changes.ts", *pure, "project/review.ts", "project/snapshot.ts", "hull:crypto")
 restrict("project/symbols.ts", *pure)
-restrict("project/prepare.ts", *pure, "project/metadata.ts", "project/symbols.ts", "resources/", "project/context.ts", "project/index.ts", "project/snapshot.ts")
-restrict("project/tools.ts", *pure, "tools/dispatcher.ts", "tools/contracts.ts", "project/snapshot.ts", "project/lines.ts", "project/registry.ts")
+restrict("project/c-functions.ts", *pure, "project/symbols.ts")
+restrict("project/inventory.ts", *pure, "project/c-functions.ts", "project/snapshot.ts", "project/symbols.ts", "hull:crypto")
+restrict("project/prepare.ts", *pure, "project/c-functions.ts", "project/inventory.ts", "hull:crypto", "project/metadata.ts", "project/symbols.ts", "resources/", "project/context.ts", "project/index.ts", "project/snapshot.ts")
+restrict("project/reference.ts", *pure, "project/reference.ts", "hull:crypto")
+restrict("project/tools.ts", *pure, "project/c-functions.ts", "project/symbols.ts", "tools/dispatcher.ts", "tools/contracts.ts", "project/snapshot.ts", "project/lines.ts", "project/registry.ts", "project/reference.ts", "hull:crypto")
 for dep in closures["project/reviewer.ts"]:
     if dep in {"project/tools.ts", "project/gateway.ts", "project/store.ts", "providers/herding.ts",
                "hull:db", "hull:http-client", "hull:fs"}:

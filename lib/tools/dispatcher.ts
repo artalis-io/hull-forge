@@ -3,22 +3,29 @@ import { check } from "../protocol/types.ts";
 import type { Call, Fact, Result, Schema } from "../protocol/types.ts";
 import { waiting } from "../protocol/cancel.ts";
 import type { Cancellation } from "../protocol/cancel.ts";
-import { maxBytes } from "./contracts.ts";
+import { maxBytes, maxBatchBytes } from "./contracts.ts";
 import type { Outcome, Grant } from "./contracts.ts";
 
 export type Tool<P> = {
     schema: Schema
     plan(args: string): P | undefined
+    resultLimit?: typeof maxBatchBytes
+    declines?(raw: string): boolean
+    finalTool?(required?: boolean): Tool<P>
+    itemCount?(plan: P): number
     sequential?: boolean
     terminate?: boolean
+    terminalAnswer?(plan: P): string | undefined
 }
 
 type Context = {
+    hasProse?: boolean
     sessionId: string, turn?: number, stop: Cancellation, emit: (fact: Fact) => void
 }
-type Observation = { result: Result, terminate: boolean }
+type Observation = { result: Result, terminate: boolean, answer?: string }
 export interface Dispatch {
     schemas(): Schema[]
+    finalOnly?(required?: boolean): Dispatch | undefined
     dispatch(ctx: Context, calls: Call[], prefix: string): Promise<Observation[]>
 }
 
@@ -54,9 +61,21 @@ export class ToolDispatcher<P extends { path: string, paths?: string[] }> implem
             Array.from(this.tools.values()).filter(tool => names.includes(tool.schema.name)));
     }
 
+    // Derive the last-request view from the active selection, retaining its policy and backend.
+    finalOnly(required = false): Dispatch | undefined {
+        const tools: Tool<P>[] = [];
+        for (const [name, tool] of this.tools) {
+            if (!tool.finalTool) continue;
+            const final = tool.finalTool(required);
+            check(final.schema.name === name && final.terminalAnswer, "invalid_terminal_tool");
+            tools.push(final);
+        }
+        return tools.length ? new ToolDispatcher(this.backend, this.policy, tools) : undefined;
+    }
+
     schemas(): Schema[] { return Array.from(this.tools.values(), t => t.schema); }
 
-    private async invoke(ctx: Context, call: Call, operationId: string): Promise<Observation> {
+    private async invoke(ctx: Context, call: Call, operationId: string, single: boolean): Promise<Observation> {
         const { stop } = ctx;
         const log = (phase: Operation["phase"], details: Partial<Operation> = {}) =>
             ctx.emit({ type: "operation", operationId, name: call.name, callId: call.id, phase, ...details });
@@ -74,8 +93,12 @@ export class ToolDispatcher<P extends { path: string, paths?: string[] }> implem
             stop.check();
             const tool = this.tools.get(call.name);
             if (!tool) return deny("unavailable");
+            if (single && !ctx.hasProse && tool.declines?.(call.arguments)) return deny("incomplete");
             const plan = tool.plan(call.arguments);
             if (!plan) return deny("invalid_arguments");
+            const items = tool.itemCount?.(plan);
+            const answer = tool.terminalAnswer?.(plan);
+            if (answer !== undefined && (!single || ctx.hasProse)) return deny("invalid_arguments");
             const scope = plan.paths ? { paths: plan.paths.slice() } : { path: plan.path };
             log("approval_requested", scope);
             const grant = await this.policy.authorize({ ...plan, operationId,
@@ -89,16 +112,17 @@ export class ToolDispatcher<P extends { path: string, paths?: string[] }> implem
             started = true;
             const out = await waiting(stop, this.backend.run(plan, operationId, stop));
             if (!out.ok) {
-                log("failed", { reason: out.code });
+                log("failed", { items, reason: out.code });
                 return error(out.code);
             }
-            if (out.bytes > maxBytes || out.text.length > maxBytes) {
+            const limit = Math.min(tool.resultLimit ?? maxBytes, maxBatchBytes);
+            if (out.bytes > limit || out.text.length > limit) {
                 log("failed", { reason: "too_large" });
                 return error("too_large");
             }
-            log("completed", { bytes: out.bytes });
+            log("completed", { items, bytes: out.bytes });
             return { result: { role: "tool", callId: call.id, content: out.text, error: false },
-                terminate: tool.terminate === true };
+                answer, terminate: answer !== undefined || tool.terminate === true };
         } catch {
             if (started || stop.cancelled) {
                 log("interrupted", { uncertain: started, reason: stop.cancelled ? "cancelled" : "outcome_unknown" });
@@ -115,7 +139,7 @@ export class ToolDispatcher<P extends { path: string, paths?: string[] }> implem
             const group: Promise<Observation>[] = [];
             const sequential = this.tools.get(calls[i].name)?.sequential;
             while (true) {
-                group.push(this.invoke(ctx, calls[i], prefix + "/" + i));
+                group.push(this.invoke(ctx, calls[i], prefix + "/" + i, calls.length === 1));
                 i++;
                 if (sequential || group.length === 4 || i === calls.length || this.tools.get(calls[i].name)?.sequential) break;
             }

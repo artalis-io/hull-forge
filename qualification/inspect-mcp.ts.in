@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { selection, serve } from "./lib/standalone/mcp.ts";
+
+app.manifest({
+    modules: ["hull/fs@1", "hull/encoding@1", "hull/crypto@1"],
+    fs: { read: ["."] }
+});
+
+app.main(ctx => {
+    try { return serve(ctx, selection(ctx.args, true)); }
+    catch {
+        ctx.stderr.write("Forge MCP needs a valid selection. Use --include PATH from a trusted project.\n");
+        return 2;
+    }
+});

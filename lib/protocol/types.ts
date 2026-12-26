@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Cancellation } from "./cancel.ts";
 
+export function validBearer(key: unknown): key is string {
+    return typeof key === "string" && /^[!-~]{1,512}$/.test(key);
+}
+
 export type Call = { id: string, name: string, arguments: string }
-export type Result = { role: "tool", callId: string, content: string, error: boolean }
+export type Result = { role: "tool", callId: string, content: string, error: boolean, hint?: string }
 export type Message =
     | { role: "user" | "system", content: string }
     | { role: "assistant", content: string, calls: Call[], finish: string }
@@ -12,6 +16,7 @@ export type Model = {
     id: string, tools: "yes" | "no" | "unknown",
     max_model_len?: number, context_length?: number, model_context?: number,
     max_prompt_tokens?: number, max_completion_tokens?: number,
+    requiredSingleTool?: boolean
     reasoningFields?: string[]
     hs_route?: "auto" | "cloud", hs_serves?: string
 }
@@ -20,8 +25,8 @@ export type KeyLimits = {
     require_stream?: boolean, queue?: number, tokens_per_day?: number, node_tokens_per_day?: number
 }
 export type Catalog = { models: Model[], limits: KeyLimits }
-export type Request = { model: string, messages: Message[], tools: Schema[], maxTokens: number }
-export type Usage = { reasoning_tokens?: number, prompt_tokens?: number, completion_tokens?: number, total_tokens?: number }
+export type Request = { model: string, messages: Message[], tools: Schema[], maxTokens: number, requireTool?: true }
+export type Usage = { cached_tokens?: number, reasoning_tokens?: number, prompt_tokens?: number, completion_tokens?: number, total_tokens?: number }
 export type Failure = {
     kind: "failure", code: string, status?: number, retryAfterMs?: number,
     category: "transport" | "provider" | "admission" | "stream" | "protocol", retryable: boolean
@@ -38,6 +43,7 @@ export type Frame =
 export interface InferenceMeter {
     confirmLimits?(model: Model, limits: KeyLimits): void
     reserve(request: Request): { maxTokens: number, observeModel?(served: string): void,
+        observeDelta?(textUnits: number, reasoningUnits: number, argumentUnits: number, callFragments: number): void,
         observeFinish?(reason: string): void, settle(usage: Usage): void }
 }
 export interface Stream {
@@ -67,7 +73,7 @@ export type Fact =
     | { type: "provider", failure: Failure }
     | { type: "metadata", data: Extract<Frame, {kind:"metadata"}> }
     | { type: "operation", operationId: string, callId: string, name: string, phase: Phase,
-        reason?: string, uncertain?: boolean, path?: string, paths?: string[], bytes?: number, expiresAt?: number }
+        reason?: string, uncertain?: boolean, items?: number, path?: string, paths?: string[], bytes?: number, expiresAt?: number }
 export type SessionEvent = Fact & {
     version: 1, sessionId: string, turn: number, attempt: number, sequence: number, at: number
 }

@@ -45,7 +45,10 @@ export function updateTask(t: TaskState, name: string, value: string, revision: 
 
 export function taskMessage(t: TaskState, revision: string, window: number): Message {
     const current = t.evidence.filter(e => e.revision === revision);
-    const projection = { ...t, revision, evidence: [] as string[], omittedEvidence: t.evidence.length };
+    // Keep stable operator instructions first even if restored keys arrived in another order.
+    const { baseline, objective, constraints, decisions, obligations, steps, blocker } = t;
+    const projection = { baseline, objective, constraints, decisions, obligations, steps, blocker,
+        revision, evidence: [] as string[], omittedEvidence: t.evidence.length };
     const limit = Math.min(16384, window);
     for (const note of current.slice().reverse()) {
         projection.evidence.push(note.text);

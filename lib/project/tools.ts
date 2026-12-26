@@ -5,8 +5,10 @@ import type { Outcome } from "../tools/contracts.ts";
 import { ToolDispatcher } from "../tools/dispatcher.ts";
 import { projectTools } from "./registry.ts";
 import type { Plan } from "./registry.ts";
-import { maxBytes } from "../tools/contracts.ts";
+import { cFunctions } from "./c-functions.ts";
+import { maxBytes, maxBatchBytes } from "../tools/contracts.ts";
 import { lines, changedLines } from "./lines.ts";
+import { spanRef } from "./reference.ts";
 import { Snapshot, bytes, validPath } from "./snapshot.ts";
 import type { SourceView } from "./snapshot.ts";
 
@@ -34,10 +36,10 @@ function glob(pattern: string, path: string) {
     return positions.has(path.length);
 }
 
-function output(value: unknown): Outcome {
+function output(value: unknown, limit = maxBytes): Outcome {
     const text = JSON.stringify(value);
     const length = bytes(text);
-    check(length <= maxBytes, "too_large");
+    check(length <= limit, "too_large");
     return { ok: true, text, bytes: length };
 }
 
@@ -64,10 +66,17 @@ function query(snapshot: SourceView, p: Plan, indexed: boolean) {
         const start = p.offset ?? 1;
         const data = lines(file.content);
         check(start === 1 || start <= data.length, "invalid_offset");
+        const read = (next_offset?: number) => {
+            const page = { revision: file.revision, lines: items, next_offset };
+            const evidence = items.length && !/\r(?!\n)/.test(file.content) ?
+                spanRef(file, start, start + items.length - 1) : undefined;
+            const bound = { ...page, evidence };
+            return output(bytes(JSON.stringify(bound)) <= maxBytes ? bound : page);
+        };
         for (let i = start - 1; i < data.length; i++) {
-            if (!add(data[i])) return output({ revision: file.revision, lines: items, next_offset: i + 1 });
+            if (!add(data[i])) return read(i + 1);
         }
-        return output({ revision: file.revision, lines: items });
+        return read();
     }
     const prefix = p.path === "." ? "" : p.path + "/";
     const paths = snapshot.paths().filter(path => path.startsWith(prefix));
@@ -152,7 +161,7 @@ type Reviewer = {
 
 export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewer?: Reviewer,
     observations?: { run(plan: Plan, execute: () => Outcome): Outcome }, batches = false, readLines?: number,
-    source: SourceView = snapshot) {
+    source: SourceView = snapshot, persist?: (next: Snapshot) => void, closedSelection = false, finalBatch = false, engineering = false) {
     check(writable.every(validPath), "invalid_write_path");
     const allowed = new Set(writable);
     const used = new Set<string>();
@@ -160,11 +169,14 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
     const delegated = new Set<string>();
     if (reviewer) check(reviewPaths.size && Array.from(reviewPaths).every(path => snapshot.get(path)), "invalid_review_path");
     const indexed = source !== snapshot;
-    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines, indexed);
+    const selected = closedSelection ? new Set(snapshot.paths()) : undefined;
+    const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines, indexed, selected,
+        persist ? "json" : finalBatch ? "summary" : undefined, engineering);
     return new ToolDispatcher<Plan>({
         id: "snapshot",
         async run(p, id, stop): Promise<Outcome> {
             try {
+                if (p.kind === "read" && selected) check(selected.has(p.path), "outside_selection");
                 if (p.kind === "delegate_review") {
                     const file = snapshot.get(p.path);
                     check(reviewer && file && reviewPaths.has(p.path), "invalid_review_path");
@@ -173,7 +185,17 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
                 // Validate continuation against the live overlay before consulting cached pages.
                 if (p.kind === "read" && p.revision !== undefined)
                     check(source.get(p.path)?.revision === p.revision, "stale_revision");
-                const execute = () => p.edits ? batch(snapshot, p.edits) : p.kind === "edit" || p.kind === "write" ? mutate(snapshot, p) : query(source, p, indexed);
+                const execute = () => {
+                    if (p.reads) return readPages(source, p.reads);
+                    if (!p.edits && p.kind !== "edit" && p.kind !== "write") return query(source, p, indexed);
+                    const next = persist ? snapshot.copy() : snapshot;
+                    const result = p.edits ? batch(next, p.edits) : mutate(next, p);
+                    if (persist && result.ok) {
+                        persist(next);
+                        snapshot.restore(next);
+                    }
+                    return result;
+                };
                 return observations ? observations.run(p, execute) : execute();
             } catch (e) {
                 if (e instanceof Fault) return { ok: false, code: e.message };
@@ -182,6 +204,7 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
         }
     }, {
         async authorize(p) {
+            if (p.reads && selected && p.reads.some(read => !selected.has(read.path))) return "deny";
             if (p.edits?.some(edit => !allowed.has(edit.path))) return "deny";
             if ((p.kind === "edit" || p.kind === "write") && !allowed.has(p.path)) return "deny";
             const delegation = p.kind === "delegate_review";
@@ -196,4 +219,41 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
             } };
         }
     }, active);
+}
+
+// Repeated ranges cannot multiply a file's allowance. Reserve array framing too.
+function readPages(source: SourceView, reads: Plan[]) {
+    const count = new Set(reads.map(r => r.path)).size;
+    const allowance = Math.min(maxBytes, Math.floor((maxBatchBytes - reads.length - 1) / count));
+    const remaining = new Map<string, number>();
+    const pages = reads.map((read, i) => {
+        const file = source.get(read.path);
+        check(file, "outside_selection");
+        check(read.revision === undefined || read.revision === file.revision, "stale_revision");
+        const data = lines(file.content);
+        const matches = read.functionName && cFunctions(file).filter(s => s.name === read.functionName);
+        check(!read.functionName || matches?.length === 1, "function_unresolved");
+        const span = matches ? matches[0] : undefined;
+        const offset = read.offset ?? span?.first ?? 1;
+        const last = span?.last ?? data.length;
+        check(span ? offset >= span.first && offset <= last : offset === 1 || offset <= last, "invalid_offset");
+        const page = { path: file.path, revision: file.revision, offset, total: data.length, lexicalFunction: span };
+        const available = remaining.get(file.path) ?? allowance;
+        const share = Math.floor(available / reads.slice(i).filter(r => r.path === file.path).length);
+        let space = share - bytes(JSON.stringify({ ...page, source: "", next_offset: data.length }));
+        let end = offset - 1;
+        while (end < last && end - offset + 1 < read.limit!) {
+            space -= bytes(JSON.stringify(data[end])) - 2 + (end === offset - 1 ? 0 : 2);
+            if (space < 0) break;
+            end++;
+        }
+        check(end >= offset || !data.length, "line_too_large");
+        const result = { ...page, source: data.slice(offset - 1, end).join("\n"),
+            next_offset: end < last ? end + 1 : undefined };
+        const used = bytes(JSON.stringify(result));
+        check(used <= share, "too_large");
+        remaining.set(file.path, available - used);
+        return result;
+    });
+    return output(pages, maxBatchBytes);
 }

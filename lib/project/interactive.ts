@@ -43,6 +43,9 @@ function render(ui: Console, event: Notice) {
     switch (event.kind) {
     case "operation": return ui.show("Tool", event.operation);
     case "answer": return ui.show("Assistant", event.content);
+    case "citations": return ui.show("Source checks", event.report.items.map(c =>
+        c.status + "  " + c.path + (c.line === undefined ? "" : ":" + c.line + (c.end === c.line ? "" : "-" + c.end)) +
+        "  " + c.reason.replaceAll("_", " ")).join("\n") + (event.report.truncated ? "\nMore references unchecked" : ""));
     case "failure": return ui.show("Turn failed", event.code);
     case "refused": return ui.show(event.code === "turn_limit" ? "Turn limit reached" : "Prompt too long", event.limit);
     case "suspended": return ui.show("Budget suspended", { id: event.id, reason: event.reason });

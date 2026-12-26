@@ -9,7 +9,7 @@ import type { Message, SessionEvent } from "../protocol/types.ts";
 export function budgetBoundary(events: SessionEvent[]) {
     const end = events.at(-1);
     if (end?.type !== "state" || end.state !== "failed" || end.turn >= sessionTurns ||
-        !["call_limit", "output_exhausted", "round_limit", "campaign_limit"].includes(end.code ?? "")) return false;
+        !["call_limit", "output_exhausted", "round_limit", "campaign_limit", "terminal_call_failed"].includes(end.code ?? "")) return false;
     for (let i = events.length - 2; i >= 0 && events[i].turn === end.turn; i--) {
         if (events[i].type === "provider") return false;
         if (events[i].type === "request") return true;

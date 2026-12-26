@@ -22,6 +22,7 @@ function tools(...frames: Frame[]): Frame[] {
 }
 function setup(scripts: Script[], options: {
     limits?: { calls: number, rounds: number, autoOutput: boolean }, output?: number,
+    remainingRequests?: () => number,
     approve?: Approve, backend?: MockBackend, on?: (e: SessionEvent) => void,
     registry?: typeof read[], models?: typeof catalog, now?: () => number
 } = {}) {
@@ -32,7 +33,7 @@ function setup(scripts: Script[], options: {
     const policy = new Policy(now, options.approve);
     const provider = new Scripted(scripts, options.models);
     const delays: number[] = [];
-    const agent = new Agent({ journal, provider, limits: options.limits, maxOutput: options.output, dispatch: new Dispatcher(backend, policy, options.registry),
+    const agent = new Agent({ journal, provider, remainingRequests: options.remainingRequests, limits: options.limits, maxOutput: options.output, dispatch: new Dispatcher(backend, policy, options.registry),
         sleep: async ms => { delays.push(ms); } });
     const run = () => agent.run("start", "scripted", stop);
     const operations = () => journal.history().filter(e => e.type === "operation");
@@ -448,5 +449,38 @@ test("discovered window and key caps independently bound the development output"
         });
         test.eq(await r.run(), "completed");
         test.eq(r.provider.requests[0].maxTokens, expected);
+    }
+});
+
+test("safe retry rechecks request allowance before advertising tools", async () => {
+    let left = 2;
+    const r = setup([[transport], reply("incomplete")], {
+        limits: { calls: 8, rounds: 4, autoOutput: false },
+        remainingRequests: () => left,
+        on: e => { if (e.type === "request") left--; }
+    });
+    test.eq(await r.run(), "completed");
+    test.eq(left, 0);
+    test.ok(r.provider.requests[0].tools.length > 0);
+    test.eq(r.provider.requests[1].tools.length, 0);
+    test.eq(r.delays.length, 1);
+    const empty = setup([], { remainingRequests: () => 0 });
+    test.eq(await empty.run(), "failed");
+    test.eq(empty.provider.requests.length, 0);
+});
+
+test("development drains refused batches for usage without dispatch or credit for a truncated stream", async () => {
+    const limits = { calls: 1, rounds: 3, autoOutput: false };
+    const batch = tools(call(), call("b", "read", args, 1), call("c", "read", args, 2));
+    batch.splice(-1, 0, { kind: "usage", usage: { prompt_tokens: 70, completion_tokens: 33 } });
+    const r = setup([batch, reply("incomplete")], { approve: allow, limits });
+    test.eq(await r.run(), "completed");
+    test.ok(r.journal.history().some(e => e.type === "usage" && e.usage.completion_tokens === 33));
+    test.eq(r.backend.starts.length, 0);
+    for (const faulty of [batch.slice(0, 3), tools(call(), call("c", "read", args, 2))]) {
+        const bad = setup([faulty], { approve: allow, limits });
+        test.eq(await bad.run(), "failed");
+        test.eq(bad.backend.starts.length, 0);
+        test.eq(bad.provider.requests.length, 1);
     }
 });

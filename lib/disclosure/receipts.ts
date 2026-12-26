@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { check } from "../protocol/types.ts";
+import { policyCondition, revocations } from "./lifecycle.ts";
 import type { Authorization } from "./authority.ts";
 
-export function receipts(sql: Hull.DbConnection, flow: string, step: string) {
+export function receipts(sql: Hull.DbConnection, flow: string, step: string, expiresAt?: number) {
     sql.exec("CREATE TABLE IF NOT EXISTS forge_disclosures_v1 (seq INTEGER PRIMARY KEY, flow TEXT, step TEXT, receipt TEXT, status TEXT)");
     sql.exec("CREATE TABLE IF NOT EXISTS forge_disclosure_responses_v1 (seq INTEGER PRIMARY KEY, status TEXT NOT NULL)");
     sql.exec("CREATE TABLE IF NOT EXISTS forge_disclosure_attempts_v1 (seq INTEGER PRIMARY KEY, authorization TEXT UNIQUE NOT NULL)");
-    sql.exec("CREATE TABLE IF NOT EXISTS forge_disclosure_revocations_v1 (host TEXT, model TEXT, revision INTEGER, PRIMARY KEY(host,model,revision))");
-    const allowed = "NOT EXISTS (SELECT 1 FROM forge_disclosure_revocations_v1 WHERE host=? AND model=? AND revision=?)";
     return {
-        revoke(host: string, model: string, revision: number) {
-            sql.exec("INSERT OR IGNORE INTO forge_disclosure_revocations_v1 VALUES (?,?,?)", [host, model, revision]);
-        },
+        revoke: revocations(sql),
         reserve(receipt: Authorization) {
-            const target = [receipt.host, receipt.model, receipt.policyRevision];
+            const { active: allowed, args: target } = policyCondition(receipt.host, receipt.model, receipt.policyRevision, expiresAt);
             const row = sql.query<{seq: number}>(
                 "INSERT INTO forge_disclosures_v1(flow,step,receipt,status) SELECT ?,?,?,? WHERE " + allowed + " RETURNING seq",
                 [flow, step, JSON.stringify(receipt), "reserved", ...target])[0];

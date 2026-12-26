@@ -3,6 +3,7 @@
 import { check } from "../protocol/types.ts";
 import type { ContextOptions } from "./metadata.ts";
 import type { Message } from "../protocol/types.ts";
+import { inventory } from "./inventory.ts";
 import { discover } from "../resources/catalog.ts";
 import { rankSymbols } from "./symbols.ts";
 import { sourceFiles, rankFiles, instructionsFor } from "./index.ts";
@@ -48,6 +49,21 @@ export function projectContext(snapshot: Snapshot, options: ContextOptions = {},
     const permissions = writable.length ? " Editable paths: " + JSON.stringify(writable) : " This snapshot is read-only.";
     const messages: Message[] = [{ role: "system", content: system + permissions }];
     const cost = () => Math.ceil(JSON.stringify(messages).length / 4);
+    if (options.inventory === true) {
+        check(selected.length === source.paths().length && new Set(selected).size === selected.length &&
+            selected.length <= 16 && selected.every(path => source.get(path)), "invalid_inventory");
+        const { digest, paths, symbols } = inventory(source, writable, prompt);
+        // Keep file names and symbol hints in untrusted data, never in the system role.
+        messages[0].content = system + " Only the listed files are available. Directories and imports grant no access. " +
+            "Do not retry outside_selection or seek dependencies outside this snapshot.";
+        const describe = (withHints: boolean) => JSON.stringify({ snapshot: digest,
+            files: paths.map((row, i) => ({ ...row, symbolHints: withHints && symbols[i].length ? symbols[i] : undefined })) });
+        messages.push({ role: "user", content: describe(false) });
+        check(cost() <= tokens, "inventory_too_large");
+        const minimum = cost();
+        messages[1].content = describe(true);
+        if (cost() > Math.min(tokens, minimum + 128)) messages[1].content = describe(false);
+    }
     const included = new Set<string>(), omitted: string[] = [];
     function include(path: string, guidance: boolean) {
         if (included.has(path)) return;

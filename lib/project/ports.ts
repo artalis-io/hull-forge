@@ -18,6 +18,7 @@ export type StartSession = (input: Record<string, unknown>, writable: string[],
         source?: SourceView
         agent: {
             readonly remainingTurns: number
+            readonly toolAnswer?: string
             run(prompt: string, model: string, stop: Stop): Promise<State>
             compact(model: string, stop: Stop): Promise<boolean>
         }

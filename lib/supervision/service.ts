@@ -4,6 +4,7 @@ import { rankFiles, sourceFiles } from "../project/index.ts";
 import { rankSymbols, symbolNames, symbolSpans } from "../project/symbols.ts";
 import { allocate, kinds } from "../allocation/decision.ts";
 import { changes, evidence, revision, projectLabel } from "./context.ts";
+import type { SourceView } from "../project/snapshot.ts";
 import type { Capture } from "./capture.ts";
 
 function page(rows: unknown[], offset: number) {
@@ -23,7 +24,7 @@ function page(rows: unknown[], offset: number) {
     return { items, total: rows.length, next: next < rows.length ? next : null };
 }
 
-export function supervision({ snapshot, captured, proposal, facts }: Capture) {
+export function supervision({ snapshot, captured, proposal, facts }: Omit<Capture, "snapshot"> & { snapshot: SourceView }) {
     const topics = Array.from(facts.keys()).sort();
     const files = snapshot.paths().length;
     const sources = sourceFiles(snapshot);

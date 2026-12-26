@@ -3,6 +3,11 @@ import { check } from "../protocol/types.ts";
 import { Snapshot } from "./snapshot.ts";
 import { approve } from "./review.ts";
 
+export function supportedPatchPath(path: string) {
+    return /^[A-Za-z0-9_.\x20/+-]+$/.test(path) && !path.split("/").some(part =>
+        part.toLowerCase() === ".git" || part !== part.trim());
+}
+
 // Full-file hunks preserve exact blank lines and unterminated final lines.
 export function gitPatch(files: unknown, input: unknown, expected: string, writable: string[]) {
     const changes = approve(files, input, expected, writable);
@@ -17,8 +22,7 @@ export function gitPatch(files: unknown, input: unknown, expected: string, writa
         return { body, range: lines.length ? "1," + lines.length : "0,0" };
     }
     for (const { path, content } of changes) {
-        check(/^[A-Za-z0-9_.\x20/+-]+$/.test(path) && !path.split("/").some(part =>
-            part.toLowerCase() === ".git" || part !== part.trim()), "unsupported_patch_path");
+        check(supportedPatchPath(path), "unsupported_patch_path");
         const previous = original.get(path);
         const before = side(previous?.content ?? "", "-"), after = side(content, "+");
         output += "diff --git a/" + path + " b/" + path + "\n";

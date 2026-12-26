@@ -646,3 +646,40 @@ test("startup screen is interactive only and never signals readiness on a failed
         if (args[0] === "--list") test.eq(JSON.parse(result.stdout).paths[0], "app.ts");
     }
 });
+
+test("standalone preserves the original claim and checks the final overlay", async () => {
+    const answer = "a.ts:1#quote=`new` and a.ts:81";
+    const result = await headlessSession({ start: launcher(new Scripted([edit("a.ts","old","new"),reply(answer)])),
+        input: {files:[{path:"a.ts",content:"old"}],prompt:"update"}, model, writable:["a.ts"], options:{}, stop:new Stop() });
+    test.eq(result.answer, answer);
+    test.eq(result.citations?.items[0].revision, 2);
+    test.eq(result.citations?.items[0].status, "verified");
+    test.eq(result.citations?.items[1].status, "contradicted");
+});
+
+test("reject, undo and selective rejection invalidate the prior answer checks", async () => {
+    for (const action of ["reject", "undo", "file"] as const) {
+        const answer = "a.ts:1#quote=`new`";
+        const api = openSession({ start: launcher(new Scripted([edit("a.ts","old","new"),reply(answer)])),
+            input: {files:[{path:"a.ts",content:"old"}],prompt:"update"}, model, writable:["a.ts"], options:{}, stop:new Stop() });
+        await api.begin();
+        test.eq(api.result().citations?.items[0].status, "verified");
+        if (action === "file") {
+            api.changes.review();
+            api.changes.decide("a.ts", "reject");
+        } else api.changes.rollback(action);
+        test.eq(api.result().citations?.items[0].reason, "stale_source");
+        test.eq(api.result().citations?.items[0].status, "unverified");
+        test.eq(api.result().answer, answer);
+    }
+});
+
+test("an empty final answer never validates the tool preamble", async () => {
+    const changes = edit("a.ts", "old", "new");
+    changes.unshift({kind:"delta",text:"a.ts:1#quote=`new`"});
+    const result = await headlessSession({ start: launcher(new Scripted([changes,reply("")])),
+        input: {files:[{path:"a.ts",content:"old"}],prompt:"update"}, model, writable:["a.ts"], options:{}, stop:new Stop() });
+    test.eq(result.rc, 0);
+    test.eq(result.answer, "");
+    test.eq(result.citations, undefined);
+});

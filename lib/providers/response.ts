@@ -51,13 +51,16 @@ export async function collect(stream: Stream, stop: Cancellation,
                     partial = true;
                     const i = fragment.index;
                     check(Number.isSafeInteger(i) && i >= 0, "invalid_call_index");
-                    if (i >= maxCalls) {
+                    if (i >= maxCalls && !extended) {
                         // Only the next consecutive slot establishes exhaustion. A malformed
                         // or sparse index alone must not authorize a budget checkpoint.
                         check(i === maxCalls && calls.length === maxCalls &&
                             Array.from(calls).every(Boolean), "invalid_call_index");
                         throw new Fault("call_limit");
                     }
+                    // Development streams may finish metering a refused batch. Never
+                    // dispatch a prefix, allocate sparse overflow slots or relax frame limits.
+                    if (i >= maxCalls) check(i <= calls.length && i < 128, "invalid_call_index");
                     const call = calls[i] ??= { id: "", name: "", arguments: "" };
                     if (fragment.id !== undefined) {
                         check(!call.id && typeof fragment.id === "string" && identifier.test(fragment.id));
@@ -98,6 +101,7 @@ export async function collect(stream: Stream, stop: Cancellation,
                     check(call && call.id && call.name && !ids.has(call.id), "invalid_call");
                     ids.add(call.id);
                 }
+                check(calls.length <= maxCalls, "call_limit");
                 return { usage, message: { role: "assistant", content, calls, finish } };
             }
             default: check(false);

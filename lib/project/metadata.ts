@@ -10,4 +10,4 @@ export type Counters = { observations: number, repeated: number, cacheHits: numb
     resolved: number, repeatsInRow: number, reassessments: number }
 export type Fact = { kind: "observation" | "changed" | "resolved" | "reassess", digest?: string }
 export type Evidence = { facts: Fact[], entries: Entry[], blobs: Record<string, string>, seen: string[], counters: Counters }
-export type ContextOptions = { scoped?: boolean, mapTokens?: number, skills?: boolean, auto?: number, focus?: string, selected?: string[], instructions?: boolean, tokens?: number }
+export type ContextOptions = { inventory?: boolean, scoped?: boolean, mapTokens?: number, skills?: boolean, auto?: number, focus?: string, selected?: string[], instructions?: boolean, tokens?: number }

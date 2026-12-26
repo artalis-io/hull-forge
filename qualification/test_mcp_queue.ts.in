@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Ticket, Store } from "../lib/services/jobs.ts";
+import { Snapshot } from "../lib/project/snapshot.ts";
+import { review } from "../lib/project/review.ts";
+import { gitPatch } from "../lib/project/export.ts";
+import { db } from "hull:db";
+import { crypto } from "hull:crypto";
+import { encoding } from "hull:encoding";
+import { revision } from "../lib/supervision/context.ts";
+import { queue, revokeQueue } from "../lib/delegation/queue.ts";
+import { jobs } from "../lib/services/jobs.ts";
+import type { Grant } from "../lib/services/jobs.ts";
+import { jobTools } from "../lib/mcp/jobs.ts";
+import { server } from "../lib/mcp/server.ts";
+
+const grant: Grant = { name: "fixture", baseline: "A", limit: 3, release: "status",
+    policy: { host: "example.invalid", model: "fixture", paths: ["file.ts"], writable: [], tools: [],
+        taskClass: "explain", budget: { tokens: 2048, requests: 1, timeoutMs: 2000 } } };
+function refuses(run: () => unknown) {
+    let refused = false;
+    try { run(); } catch { refused = true; }
+    test.ok(refused);
+}
+test("MCP admission, restart, cancellation, release and lifetime caps", () => {
+    const sql = db.default();
+    const q = queue(sql, "fixture", "A", grant);
+    const { tasks, proposals } = jobs(q.store, []);
+    test.eq(proposals, undefined);
+    const tools = jobTools(tasks, proposals);
+    const handle = server(tools);
+    handle(JSON.stringify({ id: 1, jsonrpc: "2.0", method: "initialize", params: {
+        protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "fixture", version: "1" } } }));
+    handle(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+    const listed = JSON.parse(JSON.stringify(handle('{"jsonrpc":"2.0","id":2,"method":"tools/list"}')));
+    test.eq(listed.result.tools.find((t: {name:string}) => t.name === "forge_delegate").annotations.readOnlyHint, false);
+    test.ok(!JSON.stringify(listed).includes("forge_patch"));
+    const submit = tools.find(t => t.name === "forge_delegate")!;
+    for (const field of ["host", "model", "writable", "paths", "tokens", "release", "taskClass", "key"])
+        refuses(() => submit.call({ requestId: "a", prompt: "explain", [field]: "override" }));
+    refuses(() => tasks.submit("../bad", "x"));
+    refuses(() => tasks.submit("a", "x".repeat(2049)));
+    tasks.submit("a", "cancel before running");
+    tasks.cancel("a");
+    test.eq(q.take(), undefined);
+    test.ok(JSON.stringify(tasks.result("a")).includes("cancelled"));
+    tasks.submit("b", "bounded");
+    const current = q.take()!;
+    const restored = queue(sql, "fixture", "A", grant);
+    const replay = jobs(restored.store, []).tasks;
+    test.ok(JSON.stringify(replay.submit("b", "bounded")).includes("running_or_interrupted"));
+    refuses(() => replay.submit("b", "conflict"));
+    test.eq(restored.take(), undefined);
+    replay.cancel("b");
+    test.eq(q.store.get(current.id).state, "stopping");
+    replay.submit("c", "summary");
+    const third = q.take()!;
+    const job = { id: third.id, key: third.id, fingerprint: "test" };
+    q.ledger.claim(job);
+    q.ledger.finish(job, { taskId: job.id, status: "completed", summary: "PRIVATE", error: "private_marker", questions: ["PRIVATE"],
+        citations: { items: [{ path: "PRIVATE.ts", status: "verified", kind: "file", reason: "selected_file" }], truncated: false } });
+    const output = JSON.stringify(replay.result("c"));
+    test.ok(output.includes("completed") && !output.includes("PRIVATE") && !output.includes("private_marker"));
+    refuses(() => replay.submit("d", "exceeds cap"));
+    refuses(() => queue(sql, "other", "A"));
+    refuses(() => queue(sql, "fixture", "B"));
+    refuses(() => queue(sql, "fixture", "A", { ...grant, release: "patch" }));
+    refuses(() => queue(sql, "fixture", "A", { ...grant, profile: "hscli-test" }));
+    sql.exec("DROP TABLE forge_mcp_releases");
+    refuses(() => replay.result("c"));
+});
+
+test("MCP cancellation wins over a concurrent report and patch pages preserve Unicode", () => {
+    const files = [{ path: "file.ts", content: "a" }];
+    const base = new Snapshot(files);
+    const changed = base.copy();
+    changed.put("file.ts", "𐐀".repeat(900), 1);
+    const artifact = review(base, changed);
+    const patch = gitPatch(files, artifact.patch, artifact.digest, ["file.ts"]);
+    let state: Ticket["state"] = "claimed", cancel = true;
+    const store: Store = {
+        grant: { ...grant, release: "patch", policy: { ...grant.policy, writable: ["file.ts"] } },
+        get(id) { return { id, prompt: "", state }; },
+        report(id) {
+            if (cancel) state = "stopping";
+            return { taskId: id, status: "completed", proposal: { digest: artifact.digest, files: 1 },
+                summary: "\u0001".repeat(512), questions: ["\u0001".repeat(160), "\u0001".repeat(160)] };
+        },
+        submit() {}, cancel() {}, record() {}, artifact() { return artifact; }
+    };
+    const { tasks, proposals } = jobs(store, files);
+    const stopped = JSON.stringify(tasks.result("a"));
+    test.ok(stopped.includes("cancelled") && !stopped.includes("proposal"));
+    state = "claimed";
+    refuses(() => proposals!.page("a", artifact.digest));
+    cancel = false;
+    state = "claimed";
+    const result = JSON.stringify(tasks.result("a"));
+    test.ok(result.length < 4096 && result.includes("completed") && result.includes('"truncated":true'));
+    const first = patch.indexOf("𐐀");
+    refuses(() => proposals!.page("a", artifact.digest, first + 1));
+    let offset: number | null = first % 2 === 0 ? 1 : 0;
+    let combined = patch.slice(0, offset);
+    while (offset !== null) {
+        const page = proposals!.page("a", artifact.digest, offset) as {text:string, next:number|null};
+        test.ok(!/[\ud800-\udbff]$/.test(page.text));
+        combined += page.text;
+        offset = page.next;
+    }
+    test.eq(combined, patch);
+});
+
+test("single task grants bind exact Unicode instructions, identity and replay", () => {
+    const sql = db.default();
+    sql.exec("DROP TABLE IF EXISTS forge_mcp_grant");
+    sql.exec("DROP TABLE IF EXISTS forge_mcp_jobs");
+    const prompt = "Review π";
+    const bound = { ...grant, limit: 1, expiresAt: Date.now() + 60000, authorizedTask: { requestId: "job",
+        promptDigest: encoding.hex.encode(crypto.sha256(prompt)) } };
+    refuses(() => queue(sql, "fixture", "A", { ...bound, expiresAt: undefined }));
+    refuses(() => queue(sql, "fixture", "A", { ...bound, limit: 2 }));
+    const q = queue(sql, "fixture", "A", bound);
+    const { tasks } = jobs(q.store, []);
+    refuses(() => tasks.submit("other", prompt));
+    refuses(() => tasks.submit("job", prompt + " "));
+    test.eq(q.take(), undefined);
+    tasks.submit("job", prompt);
+    test.eq(q.take()?.prompt, prompt);
+    const reopened = queue(sql, "fixture", "A", bound);
+    jobs(reopened.store, []).tasks.submit("job", prompt);
+    test.eq(reopened.take(), undefined);
+    refuses(() => queue(sql, "fixture", "A", { ...bound, authorizedTask: undefined }));
+});
+
+test("expired and revoked queues deny new admission and claims across reopen", () => {
+    const sql = db.default();
+    for (const expired of [true, false]) {
+        sql.exec("DROP TABLE IF EXISTS forge_mcp_grant");
+        sql.exec("DROP TABLE IF EXISTS forge_mcp_jobs");
+        const config = { ...grant, expiresAt: Date.now() + (expired ? -1000 : 60000) };
+        const q = queue(sql, "fixture", "A", config);
+        if (!expired) {
+            refuses(() => revokeQueue(sql, revision(grant)));
+            q.store.submit("waiting", "pending");
+            revokeQueue(sql, revision(config));
+            revokeQueue(sql, revision(config));
+            q.store.submit("waiting", "pending");
+        }
+        for (const client of [q, queue(sql, "fixture", "A")]) {
+            refuses(() => client.store.submit("new", "denied"));
+            refuses(() => client.take());
+            if (!expired) test.eq(client.store.get("waiting").state, "queued");
+        }
+        test.eq(sql.query("SELECT id FROM forge_mcp_jobs WHERE id='new'").length, 0);
+    }
+});
+
+test("wait observes transitions without publishing intermediate results or resubmitting", async () => {
+    let calls = 0, releases = 0, elapsed = 0;
+    let state: Ticket["state"] = "queued";
+    const store: Store = {
+        grant, get(id) { return { id, prompt: "", state }; },
+        report() { return undefined; },
+        submit() { throw new Error("unexpected enqueue"); },
+        cancel() {}, record() { releases++; }, artifact() { throw new Error("unexpected release"); }
+    };
+    const { tasks } = jobs(store, [], async ms => {
+        elapsed += ms;
+        if (++calls === 3) state = "cancelled";
+    });
+    const result = jobTools(tasks).find(t => t.name === "forge_result")!;
+    const requestId = "fixture";
+    for (const waitMs of [-1, 20001, 1.5, "2", null]) refuses(() => result.call({ requestId, waitMs }));
+    test.ok(JSON.stringify(result.call({ requestId })).includes("queued"));
+    test.eq(elapsed, 0);
+    test.ok(JSON.stringify(await result.call({ requestId, waitMs: 260 })).includes("queued"));
+    test.eq(elapsed, 260);
+    test.ok(JSON.stringify(await result.call({ requestId, waitMs: 20000 })).includes("cancelled"));
+    test.eq(elapsed, 510);
+    await result.call({ requestId, waitMs: 20000 });
+    test.eq(elapsed, 510);
+    test.eq(releases, 4);
+});
+
+test("MCP6 B timing replay reaches private suspension in two bounded result calls", async () => {
+    // Relative to the submission receipt. Exclude the verifier's own result lookup.
+    const polls = [3982, 10413, 13418, 16425, 19434, 22438, 25444, 28460, 31463, 34468];
+    const end = 33867;
+    let now = 0, releases = 0;
+    const store: Store = {
+        grant, get(id) { return { id, prompt: "", state: "claimed" }; },
+        report(taskId) {
+            return now < end ? { taskId, status: "running" } :
+                { taskId, status: "suspended_budget", checkpoint: "private" };
+        },
+        submit() { throw new Error("unexpected enqueue"); },
+        cancel() {}, record() { releases++; }, artifact() { throw new Error("unexpected release"); }
+    };
+    const { tasks } = jobs(store, [], async ms => { now += ms; });
+    const result = jobTools(tasks).find(t => t.name === "forge_result")!;
+    const args = { requestId: "refactor" };
+    for (const t of polls) {
+        now = t;
+        const observed = JSON.stringify(result.call(args));
+        test.ok(observed.includes(t === polls.at(-1) ? "suspended_budget" : "running_or_interrupted"));
+    }
+    test.eq(releases, 10);
+    releases = 0;
+    now = polls[0];
+    const wait = () => result.call({ ...args, waitMs: 20000 });
+    test.ok(JSON.stringify(await wait()).includes("running_or_interrupted"));
+    test.eq(now, polls[0] + 20000);
+    const last = JSON.stringify(await wait());
+    test.ok(last.includes("suspended_budget") && !last.includes("private"));
+    test.eq(releases, 2);
+    test.ok(now >= end && now < end + 250);
+});

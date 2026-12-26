@@ -18,15 +18,31 @@ const read: Frame[] = [
     { kind: "delta", calls: [{ index: 0, id: "r", name: "read", args: '{"path":"fixtures/read.txt"}' }] },
     { kind: "finish", reason: "tool_calls" }, { kind: "done" }
 ];
-function setup(scripts: Script[], ceiling = 8192, autoCompact = true) {
+function setup(scripts: Script[], ceiling = 8192, autoCompact = true, requests = Infinity) {
     const journal = new MemoryJournal("compaction", () => 1);
     const provider = new Scripted(scripts);
     const backend = new MockBackend();
     const dispatch = new Dispatcher(backend, new Policy(() => 1, async () => ({ scope: "once", expiresAt: 50 })));
     const agent = new Agent({ provider, journal, dispatch, autoCompact, maxOutput: 128,
+        remainingRequests: () => requests - provider.requests.length,
         maxContext: ceiling, sleep: async () => {} });
     return { journal, provider, agent, backend, run: (s: string) => agent.run(s, "scripted") };
 }
+
+test("overflow recovery preserves the last inference for a tool-free answer", async () => {
+    const r = setup([reply("previous"), [overflow], reply("brief"), reply("recovered")], 8192, true, 4);
+    await r.run("a".repeat(500));
+    test.eq(await r.run("next"), "completed");
+    test.eq(r.provider.requests.length, 4);
+    test.eq(r.provider.requests[3].tools.length, 0);
+    test.ok(r.provider.requests[3].messages.at(-1)?.content.includes("existing evidence"));
+
+    const short = setup([reply("previous"), [overflow]], 8192, true, 3);
+    await short.run("a".repeat(500));
+    test.eq(await short.run("next"), "failed");
+    test.eq(short.provider.requests.length, 2);
+    test.ok(!short.journal.history().some(e => e.type === "compaction"));
+});
 
 test("psi runtime_preflight summarizes old history before the next request", async () => {
     const r = setup([reply("old answer"), reply("brief"), reply("done")], 1024);

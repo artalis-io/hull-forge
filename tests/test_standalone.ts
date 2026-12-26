@@ -3,10 +3,11 @@ import { authorizeDisclosure, loopback } from "../lib/disclosure/kernel.ts";
 import type { Release, ReleasePolicy } from "../lib/disclosure/kernel.ts";
 import { newTask, taskMessage, updateTask } from "../lib/project/task.ts";
 import { options } from "../lib/standalone/options.ts";
-import { profile, composition } from "../lib/standalone/experiment.ts";
+import { profile, composition, prefixTracker } from "../lib/standalone/experiment.ts";
 import { MemoryJournal } from "../lib/sessions/journal.ts";
 import { recover } from "../lib/sessions/recovery.ts";
-import { decode } from "../lib/providers/gateway.ts";
+import { projectFeedback } from "../lib/project/feedback.ts";
+import { chatBody, decode } from "../lib/providers/gateway.ts";
 import { completeCapture, configVerdict } from "../lib/verification/config.ts";
 import { RunUsage } from "../lib/standalone/usage.ts";
 
@@ -156,4 +157,54 @@ test("matched B1 context arm preserves tool schemas and the base envelope", () =
     const sizes = composition({model:"fixture",tools:[],maxTokens:1536,
         messages:[{role:"user",content:'{"sourceExcerpt":"a"}'}]}, new Set());
     test.ok(sizes.source > 0 && !sizes.history);
+});
+
+test("cache counts keep missing, malformed, zero and partial coverage distinct", () => {
+    const meter = new RunUsage();
+    const request = { model: "local", messages: [], tools: [], maxTokens: 32 };
+    for (const n of [undefined, -1, 2.5, 11, "3", 0, 7]) {
+        const [frame] = decode(JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 2,
+            prompt_tokens_details: { cached_tokens: n } } }));
+        if (frame.kind !== "usage") throw Error("missing_usage");
+        meter.reserve(request).settle(frame.usage);
+        if (n === 0) test.eq(meter.report().cache?.cachedInput, 0);
+        else if (n !== 7) test.eq(meter.report().cache, undefined);
+    }
+    const report = meter.report();
+    test.eq(report.input, 70);
+    test.eq(report.cache?.requests, 2);
+    test.eq(report.cache?.cachedInput, 7);
+    test.eq(report.cache?.uncachedInput, 13);
+});
+
+test("stable task fields and exact wire prefixes survive appends and invalidate on changes", () => {
+    const t = newTask("f".repeat(64), "fix");
+    const message = taskMessage(t, "a", 8192);
+    const { obligations, ...rest } = t;
+    const reordered = { obligations, ...rest };
+    test.eq(taskMessage(reordered, "a", 8192).content, message.content);
+    const track = prefixTracker();
+    const request = { model: "test", tools: [], messages: [message], maxTokens: 3 };
+    test.eq(track(request).sharedMessages, 0);
+    const next = { ...request, messages: [message, message] };
+    test.eq(track(next).sharedMessages, 1);
+    test.eq(track({ ...next, messages: [message, taskMessage(t, "b", 8192)] }).sharedMessages, 1);
+    test.eq(track({ ...request, model: "other" }).sharedMessages, 0);
+    test.eq(track({ ...request, model: "other", tools: [{ name: "test", description: "", parameters: {} }] }).sharedMessages, 0);
+});
+
+test("project recovery hints preserve error codes and leave successful tools and history untouched", () => {
+    const failure = { role: "tool" as const, callId: "one", error: true, content: "stale_revision" };
+    const messages = [failure, { ...failure, error: false }, { ...failure, content: "unknown", hint: "untrusted" }];
+    const body = chatBody({ model: "test", maxTokens: 32, messages: projectFeedback(messages), tools: [] });
+    const parsed = JSON.parse(body.messages[0].content!);
+    test.eq(parsed.error, "stale_revision");
+    test.ok(parsed.hint.includes("current revision"));
+    test.eq(body.messages[1].content, "stale_revision");
+    test.eq(body.messages[2].content, '{"error":"unknown"}');
+    for (const content of ["missing_file", "missing_directory"]) {
+        const [result] = projectFeedback([{ ...failure, content }]);
+        test.ok(result.role === "tool" && result.hint?.includes("snapshot"));
+    }
+    test.ok(!Object.hasOwn(failure, "hint"));
 });

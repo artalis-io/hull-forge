@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Offline representation control. No model, persistent queue or repository writes.
+import { app } from "hull:app";
+import { fs } from "hull:fs";
+import { encoding } from "hull:encoding";
+import { Stop } from "./lib/protocol/cancel.ts";
+import { check } from "./lib/protocol/types.ts";
+import { Snapshot, bytes } from "./lib/project/snapshot.ts";
+import { codingTools } from "./lib/project/tools.ts";
+import { review } from "./lib/project/review.ts";
+import { gitPatch } from "./lib/project/export.ts";
+
+const display = "lib/project/activity.ts";
+const tests = "tests/test_activity.ts";
+app.manifest({
+    modules: ["hull/fs@1", "hull/crypto@1", "hull/encoding@1"],
+    fs: { read: ["lib/project/activity.ts", "tests/test_activity.ts"] }
+});
+app.main(async ctx => {
+    const paths = [display, tests];
+    const files = paths.map(path => ({ path, content: encoding.utf8.decode(fs.read(path))! }));
+    const original = new Snapshot(files);
+    const overlay = original.copy();
+    const tools = codingTools(overlay, paths, undefined, undefined, true);
+    const edit = (path: string, oldText: string, newText: string) => ({ path, revision: 1, oldText, newText });
+    const edits = [
+        edit(display, "export type Activity", 'export const missingUsageMarker = "*";\n\nexport type Activity'),
+        edit(display, 'a.unreported ? " *"', 'a.unreported ? " " + missingUsageMarker'),
+        edit(tests, "{ activityRows }", "{ activityRows, missingUsageMarker }"),
+        edit(tests, 'endsWith("*")', "endsWith(missingUsageMarker)")
+    ];
+    const args = JSON.stringify({ edits });
+    const [operation] = await tools.dispatch({sessionId:"control", stop:new Stop(), emit() {}},
+        [{ id:"batch", name:"edit_batch", arguments:args }], "control");
+    check(!operation.result.error, operation.result.content);
+    const proposed = review(original, overlay);
+    check(proposed.patch.length === 2, "incomplete_batch");
+    const patch = gitPatch(files, proposed.patch, proposed.digest, paths);
+    ctx.stderr.write(JSON.stringify({argumentBytes:bytes(args), patchBytes:bytes(patch), digest:proposed.digest}) + "\n");
+    ctx.stdout.write(patch);
+    return 0;
+});

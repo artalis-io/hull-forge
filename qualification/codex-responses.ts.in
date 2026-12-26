@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Loopback-only synthetic Responses stream. No upstream or credential.
+import { app } from "hull:app";
+app.manifest({ modules: ["hull/http-server@1"] });
+let n = 0;
+app.post("/v1/responses", (_req, res) => {
+    const event = (type:string, fields:object) => "event: " + type + "\ndata: " + JSON.stringify({type,...fields}) + "\n\n";
+    const response = {id:"resp_" + n, object:"response", model:"fixture"};
+    const item = n++ % 2 === 0 ?
+        {type:"function_call",namespace:"mcp__forge",name:"forge_delegate",call_id:"call_1",id:"fc_1",arguments:JSON.stringify({requestId:"approved",prompt:"Update a.ts"})} :
+        {type:"message",id:"msg_1",role:"assistant",content:[{type:"output_text",text:"finished"}]};
+    const body = event("response.created",{response}) + event("response.output_item.done",{output_index:0,item}) +
+        event("response.completed",{response:{...response,status:"completed",output:[item]}});
+    res.header("Content-Type","text/event-stream").bytes(body);
+});

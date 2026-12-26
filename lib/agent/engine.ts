@@ -33,6 +33,8 @@ export class Queues {
 
 type Ports = {
     limits?: TurnLimits,
+    requireFinalTool?: boolean,
+    remainingRequests?: () => number,
     projectForRequest?: (project: readonly Message[]) => Message[],
     projectHistory?: (history: Message[], project: readonly Message[]) => Message[],
     experimentalCalls?: 8 | 16 | 32,
@@ -52,6 +54,8 @@ export class Agent {
     private summarized = false;
     private attempt = 0;
     private active = false;
+    private terminalAnswer?: string;
+    get toolAnswer() { return this.terminalAnswer; }
     private measured?: Anchor;
     private seen = new Set<string>();
 
@@ -156,10 +160,13 @@ export class Agent {
         } finally { this.active = false; }
     }
 
-    private async response(request: Request, estimatedInput: number, stop: Stop, remaining: number) {
+    private requestsLeft() { return this.ports.remainingRequests?.() ?? Infinity; }
+
+    private async response(prepare: () => { request: Request, estimatedInput: number, remaining: number }, stop: Stop) {
         const { provider, sleep } = this.ports;
         for (let retry = 0; ; retry++) {
             stop.check();
+            const { request, estimatedInput, remaining } = prepare();
             this.attempt++;
             this.move("streaming");
             this.emit({ type: "request", model: request.model, maxTokens: request.maxTokens, estimatedInput });
@@ -168,6 +175,7 @@ export class Agent {
             const response = await collect(stream, stop, e => this.emit(e), remaining, request.maxTokens, !!this.ports.limits);
             stop.check();
             if ("message" in response) {
+                if (request.requireTool) check(response.message.calls.length === 1, "terminal_call_failed");
                 this.measured = anchor(request.model, request.messages.length + 1, request.tools, response.usage);
                 return response.message;
             }
@@ -177,7 +185,8 @@ export class Agent {
                 (failure.status === 400 || failure.status === 413) && this.ports.autoCompact) return undefined;
             const delay = Math.max(1000 * 2 ** retry, failure.retryAfterMs ?? 0);
             const safe = failure.category === "transport" || failure.category === "admission";
-            if (!safe || partial || !failure.retryable || retry >= (this.ports.maxRetries ?? 2) || delay > 60000)
+            if (!safe || partial || !failure.retryable || retry >= (this.ports.maxRetries ?? 2) || delay > 60000 ||
+                this.requestsLeft() <= 0)
                 throw new Fault(failure.code);
             this.move("backoff");
             stop.check();
@@ -189,6 +198,7 @@ export class Agent {
         check(!this.active && (this.state === "idle" || this.state === "completed"), "session_closed");
         check(this.remainingTurns > 0 && user.length > 0 && user.length <= promptCharacters, "turn_limit");
         this.active = true;
+        this.terminalAnswer = undefined;
         this.turn++;
         this.attempt = 0;
         const { provider, journal, dispatch } = this.ports;
@@ -201,31 +211,53 @@ export class Agent {
             check(model, "model_unavailable");
             const available = model.tools === "yes" ? dispatch.schemas() : [];
             const limits = this.ports.limits;
+            const force = this.ports.requireFinalTool;
+            const terminal = limits && available.length ? dispatch.finalOnly?.(force) : undefined;
+            check(!force || (model.requiredSingleTool && terminal?.schemas().length === 1), "required_tool_unavailable");
             const rounds = limits?.rounds ?? (this.ports.experimentalCalls ? 33 : 12);
             let remaining: number = limits?.calls ?? this.ports.experimentalCalls ?? 8, recovered = false;
             for (let round = 0; ; round++) {
                 stop.check();
                 check(round < rounds, "round_limit");
-                const final = !!limits && (remaining === 0 || round === rounds - 1);
-                const tools = final ? [] : available;
+                let final = !!limits && (remaining === 0 || round === rounds - 1);
+                const finalTools = remaining ? terminal?.schemas() ?? [] : [];
                 for (const text of this.queue.drain("steering")) this.append({ role: "user", content: text });
-                if (this.ports.autoCompact) await this.reduce(model, catalog.limits, tools, stop, "threshold");
-                const request = () => {
+                if (this.ports.autoCompact && this.requestsLeft() > 1)
+                    await this.reduce(model, catalog.limits, final ? finalTools : available, stop, "threshold");
+                // Discovery, compaction and safe retries can all spend a request outside a task round.
+                const request = () => this.response(() => {
+                    const left = this.requestsLeft();
+                    check(left > 0, "request_budget_exhausted");
+                    if (left === 1) final = true;
+                    let tools = final ? finalTools : available;
                     const messages = this.prompt(this.messages);
-                    if (final) messages.push({ role: "user", content:
+                    const output = this.outputLimit(model, catalog.limits);
+                    if (final && tools.length) {
+                        messages.push({ role: "user", content: force ?
+                            "Final request. Use the available tool once without prose. If incomplete, submit no edits with complete=false and explain why." :
+                            "Final request. Submit one complete change for review using the available tool without prose, or answer in text stating incomplete work and unverified claims." });
+                        // Never displace an otherwise affordable text answer with a tool schema.
+                        if (estimate(model, messages, tools, this.measured) >
+                            capacity(model, catalog.limits, output, this.ports.maxContext).input) {
+                            messages.pop();
+                            tools = [];
+                        }
+                    }
+                    if (final && !tools.length) messages.push({ role: "user", content:
                         "Tool budget reached. Answer from existing evidence now. State incomplete work and unverified claims. Do not request tools." });
-                    const b = budget(model, catalog.limits, messages, tools, this.outputLimit(model, catalog.limits),
+                    const b = budget(model, catalog.limits, messages, tools, output,
                         this.measured, this.ports.maxContext);
-                    return this.response({ model: model.id, tools, messages, maxTokens: b.maxTokens },
-                        b.estimatedInput, stop, final ? 0 : remaining);
-                };
+                    return { request: { model: model.id, tools, messages, maxTokens: b.maxTokens,
+                        ...(force && final && tools.length === 1 ? { requireTool: true as const } : {}) },
+                        estimatedInput: b.estimatedInput, remaining: final ? Math.min(1, tools.length) : remaining };
+                }, stop);
                 let reply;
                 try {
                     reply = await request();
-                    if (!reply && !recovered) {
+                    if (!reply && !recovered && this.requestsLeft() > 1) {
                         recovered = true;
                         this.move("preparing");
-                        if (await this.reduce(model, catalog.limits, tools, stop, "overflow")) reply = await request();
+                        if (await this.reduce(model, catalog.limits, final ? finalTools : available, stop, "overflow")) reply = await request();
                     }
                 } catch (e) {
                     // A batch larger than the remaining allowance was never dispatched.
@@ -237,29 +269,33 @@ export class Agent {
                 check(reply, "prompt_too_long");
                 if (final) {
                     this.measured = undefined;
-                    check(reply.content.trim().length > 0, "call_limit");
+                    check(reply.calls.length || reply.content.trim().length > 0, "call_limit");
                 }
-                check(!reply.calls.length || tools.length, "tools_disabled");
+                const active = final ? terminal : dispatch;
+                check(!reply.calls.length || (active && available.length), "tools_disabled");
                 for (const call of reply.calls) {
                     check(!this.seen.has(call.id), "repeated_call");
                     this.seen.add(call.id);
                 }
                 this.append(reply);
-                let stopping = true;
+                let stopping = true, answer: string | undefined;
                 if (reply.calls.length) {
                     remaining -= reply.calls.length;
                     this.move("dispatching");
                     const prefix = journal.sessionId + "/" + this.turn + "/" + this.attempt;
-                    const observations = await dispatch.dispatch({ sessionId: journal.sessionId, turn: this.turn, stop,
+                    const observations = await active!.dispatch({ hasProse: !!reply.content.trim(), sessionId: journal.sessionId, turn: this.turn, stop,
                         emit: e => this.emit(e) }, reply.calls, prefix);
                     for (const observation of observations) this.append(observation.result);
                     stopping = observations.every(o => o.terminate);
+                    if (observations.length === 1) answer = observations[0].answer;
+                    if (final) check(stopping && answer !== undefined, "terminal_call_failed");
                 }
                 stop.check();
                 if (stopping) {
                     const queued = this.queue.drain("steering");
                     if (!queued.length) queued.push(...this.queue.drain("follow"));
                     if (!queued.length) {
+                        this.terminalAnswer = answer;
                         this.move("completed");
                         break;
                     }

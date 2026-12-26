@@ -4,6 +4,8 @@ Hull Forge is a standalone coding agent written in Hull TypeScript. It reads sel
 
 **v0.1.2 · Supervised engineering.** Native builds cover macOS ARM64, Linux ARM64 and Linux x86-64. In the [Forge and Keel trial](docs/evidence/supervised-2026-12-21/README.md), a two-file TypeScript refactor passed external checks and a guided build-script edit matched the historical fix. Two answers contained incorrect source references. Check citations and verify patches independently. Forge does not apply changes to the checkout or run a general build–test–repair loop.
 
+**Using Codex?** The [native Forge MCP integration](docs/codex-mcp.md) lets Codex locate symbols and possible callers in an explicit selection without Forge making inference requests. A separate operator-started worker supports bounded delegation. Both profiles currently build from source and are absent from the v0.1.1 archive.
+
 ## Install
 
 Download the archive for your machine and `SHA256SUMS` from [the v0.1.2 release](https://github.com/artalis-io/hull-forge/releases/tag/v0.1.2). Run the following in the download directory. Choose `linux-arm64` or `linux-x86_64` on Linux and use `sha256sum -c -` if `shasum` is unavailable.
@@ -38,6 +40,22 @@ hull build "$stage/src" -o "$PWD/forge"
 ```
 
 Copy just `forge` to a matching machine. It embeds Hull. No Python, Node.js, Docker, external supervisor, MCP server or Hull-VM is required. The model runs separately. The repository’s default `hull build .` builds an older offline fixture.
+
+## Use Forge with Codex
+
+From the Forge checkout, build the optional MCP tools with Hull 0.30.3. Registration uses Bash, jq and the Codex CLI. This example selects just the activity display and its tests.
+
+```sh
+sh scripts/build-mcp.sh "$HOME/.local/bin"
+"$HOME/.local/bin/forge-codex" setup --include lib/project/activity.ts --include tests/test_activity.ts
+"$HOME/.local/bin/forge-codex" doctor
+```
+
+Open a new Codex thread in this trusted checkout and ask “Use Forge MCP to find the definition and callers of activityRows.” The default server can inspect the selected files offline. Tool results may enter your Codex model’s context.
+
+Forge [checks source references](docs/citations.md) separately from the answer. In a [two-job Mistral trial](docs/delegated-editing.md), a single-file repair passed independent tests and a two-file refactor exhausted its output allowance.
+
+Setup writes only the project’s `.codex/config.toml`. If that file exists, substitute `print` for `setup` and merge the block yourself. For [delegated jobs](docs/codex-mcp.md#opt-in-to-a-worker), the operator separately grants a worker its files, model, inference budget and result permissions. A returned patch still needs review and verification.
 
 ## Try a project
 
@@ -74,6 +92,8 @@ forge --provider herding --include lib --tool-calls 12 --rounds 8 --timeout 180
 ```
 
 The default development profile allows 64 tool calls and 48 rounds per turn with a 900-second timeout. Longer turns can cost more. Use `--profile qualification` for the previous 8-call, 12-round, 180-second profile and small snapshots. See [turn budgets](docs/standalone.md#turn-budgets) for provider limits and continuation.
+
+For headless development, `--requests 4` limits the entire job to four inference requests, including the tool probe. The last request accepts text or, with `--batch-edits` and a tool call remaining, one atomic `edit_batch` with completion metadata. A valid batch can also finish the job early. Approval and verification remain separate.
 
 ### Terminal controls
 

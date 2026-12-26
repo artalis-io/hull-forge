@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { app } from "hull:app";
+import { db } from "hull:db";
+import { Fault, check } from "./lib/protocol/types.ts";
+import { capture } from "./lib/standalone/workspace.ts";
+import { recoverProposal } from "./lib/delegation/recovery.ts";
+
+app.manifest({
+    modules: ["hull/fs@1", "hull/db@1", "hull/encoding@1", "hull/crypto@1"],
+    fs: { read: ["."] }
+});
+
+app.main(ctx => {
+    try {
+        const [id, ...paths] = ctx.args;
+        const review = paths[0] === "--review" ? paths.splice(0, 2) : undefined;
+        check(!review || /^[a-f0-9]{64}$/.test(review[1]), "invalid_review_digest");
+        check(/^[a-f0-9]{64}$/.test(id) && paths.length, "invalid_selection");
+        const source = capture(paths, []);
+        if (review) check(source.files.every(f => paths.includes(f.path)), "explicit_files_required");
+        const result = recoverProposal(db.default(), id, source, review?.[1]);
+        ctx.stdout.write(JSON.stringify(result) + "\n");
+        return 0;
+    } catch (e) {
+        ctx.stderr.write((e instanceof Fault ? e.message : "recovery_failed") + "\n");
+        return 1;
+    }
+});
