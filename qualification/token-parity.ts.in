@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Offline fixture generator for the 24 synthetic tokenizer cases.
+import { app } from "hull:app";
+import { digest } from "./lib/disclosure/policy.ts";
+import { projectTools } from "./lib/project/registry.ts";
+import { chatBody } from "./lib/providers/gateway.ts";
+import type { Request } from "./lib/protocol/types.ts";
+
+app.manifest({modules:["hull/encoding@1","hull/crypto@1"]});
+
+const model = "mistral5-nano-e32-sm121-tp1";
+const echo = { name: "echo", description: "Return the input.",
+    parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] } };
+
+// Use the public fleet routing algorithm to balance synthetic openings.
+// Always verify the actual response label independently.
+function opening(prompt: string, target: string) {
+    for (let i = 0; i < 100; i++) {
+        const content = i ? prompt + " Case " + i + "." : prompt;
+        const key = digest(JSON.stringify({ messages: [{ content, role: "user" }], model }));
+        const first = digest(key + "\nspark-3eb0") > digest(key + "\nspark-7468");
+        if ((first ? "node-1" : "node-2") === target) return content;
+    }
+    throw Error("routing");
+}
+
+app.main(async ctx => {
+    const replacement = ctx.args.length === 1 && ctx.args[0] === "--required-256";
+    if (ctx.args.length && !replacement) throw Error("invalid_mode");
+    const report = (row: unknown) => { ctx.stdout.write(JSON.stringify(row) + "\n"); ctx.stdout.flush(); };
+    const all = projectTools(true, new Set(), true, undefined, false, undefined, "summary", true);
+    const batch = all.find(t => t.schema.name === "edit_batch")!.finalTool!(true).schema;
+    for (const kind of ["plain","unicode","echo","tools","history","required"])
+    for (const target of ["node-2","node-1"])
+    for (const effort of ["default","low"]) {
+        if (replacement && kind !== "required") continue;
+        const prompt = kind === "plain" ? "Answer OK." : kind === "unicode" ? "Repeat café, 東京, árvíz." :
+            kind === "echo" ? 'Call echo exactly once with value "violet". No other output.' :
+            "Replace red with blue in the fictional file a.txt.";
+        const messages: Request["messages"] = [{ role: "user", content: opening(prompt, target) }];
+        if (kind === "history" || kind === "required") messages.push(
+            { role: "assistant", content: "", finish: "tool_calls",
+                calls: [{ id: "A12345678", name: "read", arguments: '{"path":"a.txt"}' }] },
+            { role: "tool", callId: "A12345678", content: '{"revision":1,"lines":["red"]}', error: false },
+            { role: "user", content: "Return the edit now." });
+        const tools = kind === "required" ? [batch] : kind === "echo" ? [echo] :
+            kind === "plain" || kind === "unicode" ? [] : all.map(t => t.schema);
+        const request: Request = { model, messages, tools, maxTokens: replacement ? 256 : 128,
+            ...(kind === "required" ? { requireTool: true } : {}) };
+        const extra = effort === "low" ? { reasoning_effort: "low" } : {};
+        const body = JSON.stringify({ ...chatBody(request), ...extra });
+        const meta = { kind, target, effort, digest: digest(body) };
+        const query = JSON.parse(body);
+        delete query.max_tokens;
+        delete query.stream;
+        delete query.stream_options;
+        report({ ...meta, query: { ...query, add_generation_prompt: true } });
+    }
+    return 0;
+});

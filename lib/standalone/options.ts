@@ -13,6 +13,7 @@ export const usage = [
     "Interactive: Enter starts a task, /help lists commands. --line uses plain text.",
     "--engineering adds a selection inventory and multi-range reads in headless development.",
     "--required-final-tool needs --provider herding --batch-edits --requests N and advertised required single-call support.",
+    "--token-budget N requires counted admission on a pinned Herding Sparks deployment and --requests N.",
     "--requests N caps headless development inference including probes, retries and compaction (2-96).",
     "Development defaults: --tool-calls 64 --rounds 48 --timeout 900 (seconds, includes final answer).",
     "--profile qualification restores 8 calls, 12 rounds, 180 seconds and bounded snapshots.",
@@ -43,7 +44,7 @@ export const usage = [
 export function options(args: string[], fallback: string) {
     let model = fallback, provider = "compatible", window = 8192, output = 1024;
     let engineering = false;
-    let requests: number | undefined;
+    let requests: number | undefined, tokenBudget: number | undefined;
     let profile = "development", calls = 64, rounds = 48, seconds = 900;
     const overrides = new Set<string>();
     let planner = false, locate = "";
@@ -67,7 +68,7 @@ export function options(args: string[], fallback: string) {
             continue;
         }
         const flag = args[i];
-        if (["--profile", "--tool-calls", "--rounds", "--requests", "--timeout", "--context", "--output"].includes(flag)) {
+        if (["--profile", "--tool-calls", "--rounds", "--requests", "--token-budget", "--timeout", "--context", "--output"].includes(flag)) {
             check(!overrides.has(flag), "duplicate_limit");
             overrides.add(flag);
         }
@@ -75,6 +76,7 @@ export function options(args: string[], fallback: string) {
         case "--profile": profile = take(); break;
         case "--tool-calls": calls = Number(take()); break;
         case "--engineering": engineering = true; break;
+        case "--token-budget": tokenBudget = Number(take()); break;
         case "--requests": requests = Number(take()); break;
         case "--rounds": rounds = Number(take()); break;
         case "--timeout": seconds = Number(take()); break;
@@ -149,6 +151,8 @@ export function options(args: string[], fallback: string) {
         writable.length === 1 && writable[0] === roots[0]), "invalid_repair");
     const paired = experiment === "B1" && planner && reuse;
     check(!reuse || ((!experiment || paired) && !probe && !review && !exportPatch && !list), "invalid_reuse");
+    check(tokenBudget === undefined || (requests && discovered && !reconcile && !inspection && !locate && !probe &&
+        Number.isSafeInteger(tokenBudget) && tokenBudget > 0), "invalid_token_budget");
     check(!requireFinalTool || (batches && requests && discovered && !reconcile && !inspection), "invalid_final_tool_mode");
     check(!batches || (writable.length && !experiment && !probe && !review && !exportPatch && !list && !repairFrom), "invalid_batch_mode");
     check(!planner || ((!experiment || paired) && !probe && !review && !exportPatch && !list && !repairFrom), "invalid_planner");
@@ -161,6 +165,6 @@ export function options(args: string[], fallback: string) {
     if (projectTokens !== undefined)
         check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
             projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
-    return { limits, requireFinalTool, engineering, requests, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    return { limits, tokenBudget, requireFinalTool, engineering, requests, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }

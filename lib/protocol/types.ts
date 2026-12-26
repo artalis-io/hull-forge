@@ -17,6 +17,8 @@ export type Model = {
     max_model_len?: number, context_length?: number, model_context?: number,
     max_prompt_tokens?: number, max_completion_tokens?: number,
     requiredSingleTool?: boolean
+    countedDeployment?: string
+    reasoningEfforts?: string[]
     reasoningFields?: string[]
     hs_route?: "auto" | "cloud", hs_serves?: string
 }
@@ -40,9 +42,10 @@ export type Frame =
     | { kind: "finish", reason: string }
     | { kind: "done" } | Failure
 // Reserve before opening any inference stream, including provider probes.
+export type TokenAllowance = { definition: string, remaining: number }
 export interface InferenceMeter {
     confirmLimits?(model: Model, limits: KeyLimits): void
-    reserve(request: Request): { maxTokens: number, observeModel?(served: string): void,
+    reserve(request: Request): { maxTokens: number, allowance?: TokenAllowance, observeModel?(served: string): void,
         observeDelta?(textUnits: number, reasoningUnits: number, argumentUnits: number, callFragments: number): void,
         observeFinish?(reason: string): void, settle(usage: Usage): void }
 }

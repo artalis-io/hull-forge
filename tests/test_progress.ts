@@ -150,3 +150,33 @@ test("job client refuses unknown runtime actions and outcomes", async () => {
     test.eq(calls, 1);
     test.eq(assess(plan, {kind:"terminal"} as never, plan), "uncertain");
 });
+
+test("engineering read reuse preserves mixed ranges and requires visible matching source", () => {
+    const row = "    return left + right; ".repeat(20);
+    const anchor: Message = {role:"user", content:JSON.stringify({guidance:false, path:"a", revision:2,
+        content:"first\n" + row + "\n\nlast\n"})};
+    const page = {path:"a", revision:2, offset:2, total:4, lexicalFunction:{name:"f",first:2,last:4},
+        source:row+"\n", next_offset:4};
+    const other = {...page, path:"b"};
+    const pair = (p = page, rev = 2): Message[] => [
+        {role:"assistant", finish:"tool_calls", content:"", calls:[{id:"r", name:"read",
+            arguments:JSON.stringify({reads:[{path:"a",revision:rev,offset:2},{path:"b"}]})}]},
+        {role:"tool", callId:"r", error:false, content:JSON.stringify([p,other])}
+    ];
+    const history = pair(), before = JSON.stringify(history);
+    const projected = reuseReads(history,[anchor]);
+    const [ref,raw] = JSON.parse(projected[1].content);
+    test.eq(JSON.stringify(ref.identical_lines_in_project), JSON.stringify({path:"a",first:2,count:2}));
+    test.eq(Object.hasOwn(ref,"source"),false);
+    test.eq(ref.next_offset,4);
+    test.eq(ref.revision,2);
+    test.eq(JSON.stringify(ref.lexicalFunction),JSON.stringify(page.lexicalFunction));
+    test.eq(JSON.stringify(raw),JSON.stringify(other));
+    test.eq(JSON.stringify(history),before);
+    test.eq(reuseReads([anchor,...history])[2].content,history[1].content);
+    for (const input of [pair({...page,revision:1},1), pair(page,1),pair({...page,total:3}),
+        pair({...page,source:row+"x"}),pair({...page,offset:1}),pair({...page,path:"b"})])
+        test.eq(reuseReads(input,[anchor])[1].content,input[1].content);
+    const denied: Message = {role:"tool",callId:"r",error:true,content:history[1].content};
+    test.eq(reuseReads([history[0],denied],[anchor])[1].content,denied.content);
+});

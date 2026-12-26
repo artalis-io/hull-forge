@@ -9,6 +9,7 @@ import { newTask } from "../lib/project/task.ts";
 import { Stop } from "../lib/protocol/cancel.ts";
 import type { Open } from "../lib/providers/herding.ts";
 import { experiment } from "../lib/standalone/experiment.ts";
+import { TokenBudget } from "../lib/protocol/token-budget.ts";
 import { RunUsage } from "../lib/standalone/usage.ts";
 import { recover } from "../lib/sessions/recovery.ts";
 
@@ -241,13 +242,15 @@ for (const mode of ["ordinary", "terminal", "stale", "save_failure"]) {
     });
 }
 
-for (const mode of ["forced", "declined", "text", "empty", "unsupported", "deliver", "round", "spent", "missing", "stale", "mixed", "prose", "read", "write", "denied", "prior", "save"]) {
+for (const mode of ["uncounted", "forced", "declined", "text", "empty", "unsupported", "deliver", "round", "spent", "missing", "stale", "mixed", "prose", "read", "write", "denied", "prior", "save"]) {
     test("last request restricts dispatch and preserves gross budgets " + mode, async () => {
         const required = ["forced", "declined", "text", "empty", "spent", "unsupported"].includes(mode);
-        const meter = new RunUsage(undefined, mode === "round" ? 5 : 4);
+        const budget = mode === "forced" || mode === "uncounted" ? new TokenBudget(16384) : undefined;
+        const meter = new RunUsage(undefined, mode === "round" ? 5 : 4, budget);
         const requests: string[] = [];
         const open: Open = async (_, url, opts) => {
             if (url.endsWith("/models")) return response(JSON.stringify({data:[{id:"local",context_length:16384,
+                hs_token_budget:mode === "forced" ? {version:1,definition:"a".repeat(64)} : undefined,
                 hs_tool_choice:mode === "unsupported" ? undefined : {version:1, required_single:true}}]}));
             if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
             requests.push(String(opts.body));
@@ -294,6 +297,12 @@ for (const mode of ["forced", "declined", "text", "empty", "unsupported", "deliv
             return;
         }
         const result = await run();
+        if (mode === "uncounted") {
+            test.eq(result.error,"counted_budget_unavailable");
+            test.eq(requests.length,0);
+            test.eq(meter.report().requests,0);
+            return;
+        }
         if (mode === "unsupported") {
             test.eq(result.error,"required_tool_unavailable");
             test.eq(requests.length,1);
@@ -309,7 +318,16 @@ for (const mode of ["forced", "declined", "text", "empty", "unsupported", "deliv
         test.eq(meter.report().requests,4);
         test.eq(meter.report().unreported,0);
         const last = JSON.parse(requests[3]);
-        test.eq(last.max_tokens,512);
+        if (budget) {
+            requests.forEach((body, i) => {
+                const wire = JSON.parse(body);
+                test.eq(wire.max_tokens, undefined);
+                test.eq(wire.hs_budget.remaining, 16384 - 135 * i);
+                test.eq(wire.hs_budget.definition, "a".repeat(64));
+            });
+            test.eq(last.hs_budget.output,512);
+            test.eq(meter.report().tokenBudget?.used, 540);
+        } else test.eq(last.max_tokens,512);
         const forced = required && mode !== "spent";
         test.eq(last.tool_choice,forced ? "required" : undefined);
         test.eq(last.parallel_tool_calls,forced ? false : undefined);

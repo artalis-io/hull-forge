@@ -39,7 +39,7 @@ export function diagnostics(now = Date.now, recordReadPaths = false) {
                     callFragments: 0, reads: 0, edits: 0, failedOperations: 0, failures: [] };
                 samples.push(row);
                 return {
-                    maxTokens: reservation.maxTokens,
+                    maxTokens: reservation.maxTokens, allowance: reservation.allowance,
                     observeModel: model => reservation.observeModel?.(model),
                     observeFinish(reason) {
                         row.finish = reason === "length" || reason === "stop" || reason === "tool_calls" ? reason : "other";

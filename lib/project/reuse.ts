@@ -18,10 +18,39 @@ function anchors(project: readonly Message[]) {
     return visible;
 }
 
+// An engineering read can mix visible source with new ranges. Keep the
+// original order and all navigation metadata, including lexical spans.
+function batchReference(files: ReturnType<typeof anchors>, reads: unknown[], pages: unknown[]) {
+    if (!reads.length || reads.length > 4 || reads.length !== pages.length) return;
+    let changed = false;
+    const projected = pages.map((page, i) => {
+        const read = reads[i];
+        if (!record(read) || !record(page) || typeof page.path !== "string" || page.path !== read.path ||
+            typeof page.source !== "string" || !page.source || typeof page.offset !== "number" ||
+            !Number.isSafeInteger(page.offset) || page.offset < 1 ||
+            (read.offset !== undefined && read.offset !== page.offset) ||
+            (read.revision !== undefined && read.revision !== page.revision) ||
+            Object.hasOwn(page, "identical_lines_in_project")) return page;
+        const file = files.get(page.path);
+        if (!file || file.revision !== page.revision || file.lines.length !== page.total) return page;
+        const rows = page.source.split("\n");
+        const first = page.offset;
+        if (!rows.every((row, j) => file.lines[first - 1 + j] === row)) return page;
+        const { source, ...metadata } = page;
+        const ref = { ...metadata, identical_lines_in_project: { path: page.path, first, count: rows.length } };
+        if (JSON.stringify(ref).length >= JSON.stringify(page).length) return page;
+        changed = true;
+        return ref;
+    });
+    return changed ? JSON.stringify(projected) : undefined;
+}
+
 function sourceReference(files: ReturnType<typeof anchors>, args: string, text: string) {
     if (!files.size) return;
     let input, result;
     try { input = JSON.parse(args); result = JSON.parse(text); } catch { return; }
+    if (record(input) && Array.isArray(input.reads) && Array.isArray(result))
+        return batchReference(files, input.reads, result);
     if (!record(input) || typeof input.path !== "string" || !record(result) ||
         Object.keys(result).some(k => !["revision", "lines", "next_offset", "evidence"].includes(k))) return;
     const source = files.get(input.path);
