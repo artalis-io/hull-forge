@@ -170,8 +170,9 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
     if (reviewer) check(reviewPaths.size && Array.from(reviewPaths).every(path => snapshot.get(path)), "invalid_review_path");
     const indexed = source !== snapshot;
     const selected = closedSelection ? new Set(snapshot.paths()) : undefined;
+    const hasCSources = source.paths().some(p => /\.[ch]$/.test(p));
     const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines, indexed, selected,
-        persist ? "json" : finalBatch ? "summary" : undefined, engineering);
+        persist ? "json" : finalBatch ? "summary" : undefined, engineering, hasCSources);
     return new ToolDispatcher<Plan>({
         id: "snapshot",
         async run(p, id, stop): Promise<Outcome> {
@@ -221,12 +222,9 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
     }, active);
 }
 
-// Repeated ranges cannot multiply a file's allowance. Reserve array framing too.
+// Repeated ranges cannot multiply a file's allowance. Short files return unused batch bytes to larger peers.
 function readPages(source: SourceView, reads: Plan[]) {
-    const count = new Set(reads.map(r => r.path)).size;
-    const allowance = Math.min(maxBytes, Math.floor((maxBatchBytes - reads.length - 1) / count));
-    const remaining = new Map<string, number>();
-    const pages = reads.map((read, i) => {
+    const resolved = reads.map(read => {
         const file = source.get(read.path);
         check(file, "outside_selection");
         check(read.revision === undefined || read.revision === file.revision, "stale_revision");
@@ -237,23 +235,47 @@ function readPages(source: SourceView, reads: Plan[]) {
         const offset = read.offset ?? span?.first ?? 1;
         const last = span?.last ?? data.length;
         check(span ? offset >= span.first && offset <= last : offset === 1 || offset <= last, "invalid_offset");
-        const page = { path: file.path, revision: file.revision, offset, total: data.length, lexicalFunction: span };
-        const available = remaining.get(file.path) ?? allowance;
-        const share = Math.floor(available / reads.slice(i).filter(r => r.path === file.path).length);
-        let space = share - bytes(JSON.stringify({ ...page, source: "", next_offset: data.length }));
-        let end = offset - 1;
-        while (end < last && end - offset + 1 < read.limit!) {
-            space -= bytes(JSON.stringify(data[end])) - 2 + (end === offset - 1 ? 0 : 2);
-            if (space < 0) break;
-            end++;
-        }
-        check(end >= offset || !data.length, "line_too_large");
-        const result = { ...page, source: data.slice(offset - 1, end).join("\n"),
-            next_offset: end < last ? end + 1 : undefined };
-        const used = bytes(JSON.stringify(result));
-        check(used <= share, "too_large");
-        remaining.set(file.path, available - used);
-        return result;
+        const est = data.slice(offset - 1, Math.min(last, offset - 1 + read.limit!))
+            .reduce((sum, line) => sum + bytes(line) + 2, 160);
+        return { read, file, data, span, offset, last, est };
     });
+    const groups = new Map<string, number[]>();
+    resolved.forEach((entry, idx) => {
+        const list = groups.get(entry.file.path) ?? [];
+        list.push(idx);
+        groups.set(entry.file.path, list);
+    });
+    const order = [...groups.entries()].sort((a, b) =>
+        a[1].reduce((s, i) => s + resolved[i].est, 0) - b[1].reduce((s, i) => s + resolved[i].est, 0));
+    let batchRemaining = maxBatchBytes - reads.length - 1;
+    const pages: unknown[] = new Array(reads.length);
+    for (let g = 0; g < order.length; g++) {
+        const indices = order[g][1];
+        const filesLeft = order.length - g;
+        let available = Math.min(maxBytes, Math.floor(batchRemaining / filesLeft));
+        let pathUsed = 0;
+        for (let k = 0; k < indices.length; k++) {
+            const idx = indices[k];
+            const { read, file, data, span, offset, last } = resolved[idx];
+            const page = { path: file.path, revision: file.revision, offset, total: data.length, lexicalFunction: span };
+            const share = Math.floor(available / (indices.length - k));
+            let space = share - bytes(JSON.stringify({ ...page, end: data.length, eof: false, source: "", next_offset: data.length }));
+            let end = offset - 1;
+            while (end < last && end - offset + 1 < read.limit!) {
+                space -= bytes(JSON.stringify(data[end])) - 2 + (end === offset - 1 ? 0 : 2);
+                if (space < 0) break;
+                end++;
+            }
+            check(end >= offset || !data.length, "line_too_large");
+            const result = { ...page, end, eof: end >= last, source: data.slice(offset - 1, end).join("\n"),
+                next_offset: end < last ? end + 1 : undefined };
+            const used = bytes(JSON.stringify(result));
+            check(used <= share, "too_large");
+            available -= used;
+            pathUsed += used;
+            pages[idx] = result;
+        }
+        batchRemaining -= pathUsed;
+    }
     return output(pages, maxBatchBytes);
 }
