@@ -25,6 +25,10 @@ export class EventFeed<T> {
     private history: string[] = [];
     private sequence = 0;
 
+    get latest(): number { return this.sequence; }
+
+    snapshotCount(): number { return this.history.length; }
+
     publish(value: T) {
         const encoded = JSON.stringify({ ...value, version: 1, sequence: ++this.sequence });
         this.history.push(encoded);
