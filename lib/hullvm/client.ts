@@ -50,6 +50,10 @@ export function validateJob(d: Doc, op:string, plan:Plan) {
     return d.job;
 }
 
+export function isValidTimestamp(value: unknown): boolean {
+    return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
 export class Jobs {
     private open: Open;
     constructor(open: Open) { this.open = open; }
@@ -93,7 +97,7 @@ export class Jobs {
         const r = await exchange(this.open,"DELETE",jobPath(id),200,mutation(op,{}));
         const c = doc(r.cleanup);
         check(r.job === id && r.op === op && c.vm === "reaped" && c.slot === "freed","cleanup_uncertain");
-        check(typeof c.at === "number" && Number.isFinite(c.at) && c.at>0 && c.reason === "deleted","cleanup_metadata");
+        check(isValidTimestamp(c.at) && c.reason === "deleted","cleanup_metadata");
         count(c.drives_removed); count(c.artifacts_removed); count(c.bytes_reclaimed);
         return c;
     }
