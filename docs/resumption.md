@@ -1,5 +1,7 @@
 # Forge maintenance checkpoint · 20 December 2026
 
+Historical checkpoint. The enterprise track remains paused. Standalone execution follows the [Hull-VM plan](hull-vm-integration.md).
+
 **Paused until explicit owner instruction.** All seven workstreams are on hold, including offline qualification. Preserve evidence. No publication, frontier benchmarking or automatic review delegation. Upstream readiness alone does not resume work.
 
 ## Accepted local baseline

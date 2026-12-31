@@ -144,7 +144,7 @@ See the [offline measurement and capability check](evidence/standalone-live-2026
 
 Reviewed Hull v0.30.3 and local revision `e102c1e85129881af5a10fc2ceaf8b8d189defb8`. [Pinned source references](standalone-harness-plan.md#hull-feasibility) describe the interfaces. Native checkout reads work. Atomic replacement lacks a version condition and cannot guarantee multi-file atomicity. S2 needs a conflict contract, a per-path journal, post-write reconciliation and guarded undo before checkout application.
 
-The command broker starts children in / and restricts descendant processes on Linux and macOS. The [opt-in native host checker](host-execution-contract.md) uses stdin for a narrow JSON configuration check. It runs **on the developer host without VM isolation**. General builds remain blocked pending the [Hull development execution contract](hull-development-execution.md).
+The command broker starts children in / and restricts descendant processes on Linux and macOS. The [opt-in native host checker](host-execution-contract.md) uses stdin for a narrow JSON configuration check. It runs **on the developer host without VM isolation**. General repository builds need the [Hull-VM workflow](hull-vm-integration.md). The host checker cannot substitute for isolated execution.
 
 ## Evaluation plan
 

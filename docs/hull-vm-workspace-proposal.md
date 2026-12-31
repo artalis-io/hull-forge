@@ -1,5 +1,7 @@
 # Hull-VM workspace and guest job API
 
+Historical proposal. Follow the [current integration](hull-vm-integration.md) for disposable jobs.
+
 **Proposed for independent maintainer review. No runner, guest, Hull or Keel changes.** This draft supports isolated builds, batch processing, interactive tools and long-running application services. Every route and manifest field below is a proposal unless identified as existing.
 
 ## Starting point and design choice

@@ -1,0 +1,241 @@
+{
+  "version": "forge-benchmark-v1",
+  "repository": "artalis-io/hull-forge",
+  "description": "Repeatable engineering benchmark corpus covering all 7 required task classes with immutable external oracles.",
+  "tasks": [
+    {
+      "id": "bf-01-wire-timestamp",
+      "category": "bug_fix",
+      "title": "Validate fractional cleanup timestamps without weakening integer request encoding in hullvm wire/client",
+      "readFiles": [
+        "lib/hullvm/wire.ts",
+        "lib/hullvm/client.ts",
+        "tests/test_hullvm.ts"
+      ],
+      "writableFiles": [
+        "lib/hullvm/client.ts",
+        "tests/test_hullvm.ts"
+      ],
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "architecture_pass",
+        "no_integer_encoding_regression"
+      ],
+      "maxToolCalls": 16,
+      "maxRequests": 8,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "bf-02-usage-settlement",
+      "category": "bug_fix",
+      "title": "Preserve unresolved request counts and refuse duplicate usage settlement on edge token payloads",
+      "readFiles": [
+        "lib/standalone/usage.ts",
+        "lib/protocol/token-budget.ts",
+        "tests/test_standalone.ts"
+      ],
+      "writableFiles": [
+        "lib/standalone/usage.ts",
+        "tests/test_standalone.ts"
+      ],
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "duplicate_settlement_refused",
+        "unresolved_reported_separately"
+      ],
+      "maxToolCalls": 16,
+      "maxRequests": 8,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "sf-01-diagnostic-excerpt",
+      "category": "small_feature",
+      "title": "Add bounded line-range truncation metadata to failureExcerpt while rejecting control and BiDi bytes",
+      "readFiles": [
+        "lib/verification/records.ts",
+        "lib/verification/external.ts",
+        "tests/test_s2.ts"
+      ],
+      "writableFiles": [
+        "lib/verification/records.ts",
+        "tests/test_s2.ts"
+      ],
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "architecture_pass",
+        "control_and_bidi_rejected"
+      ],
+      "maxToolCalls": 20,
+      "maxRequests": 10,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "sf-02-activity-compaction-indicator",
+      "category": "small_feature",
+      "title": "Expose narrow-screen incomplete-usage and compaction counters consistently in activity display",
+      "readFiles": [
+        "lib/standalone/activity.ts",
+        "lib/project/activity.ts",
+        "tests/test_activity.ts"
+      ],
+      "writableFiles": [
+        "lib/project/activity.ts",
+        "tests/test_activity.ts"
+      ],
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "narrow_width_fit",
+        "estimated_vs_reported_distinct"
+      ],
+      "maxToolCalls": 20,
+      "maxRequests": 10,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "rf-01-path-validation-unify",
+      "category": "refactoring",
+      "title": "Deduplicate relative-path validation helpers across project snapshot and standalone workspace without altering boundaries",
+      "readFiles": [
+        "lib/project/snapshot.ts",
+        "lib/standalone/workspace.ts",
+        "lib/project/changes.ts",
+        "tests/test_project.ts"
+      ],
+      "writableFiles": [
+        "lib/project/snapshot.ts",
+        "lib/standalone/workspace.ts"
+      ],
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "architecture_pass",
+        "symlink_and_escape_controls_intact"
+      ],
+      "maxToolCalls": 24,
+      "maxRequests": 12,
+      "maxWallMs": 240000
+    },
+    {
+      "id": "tc-01-reconcile-negatives",
+      "category": "test_creation",
+      "title": "Add negative-path regression tests for baseline drift, conflicting file revisions, and undo isolation",
+      "readFiles": [
+        "lib/project/reconcile.ts",
+        "lib/project/checkpoints.ts",
+        "lib/project/review.ts",
+        "tests/test_s2.ts"
+      ],
+      "writableFiles": [
+        "tests/test_s2.ts"
+      ],
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "new_negative_assertions_executed",
+        "no_production_files_modified"
+      ],
+      "maxToolCalls": 20,
+      "maxRequests": 10,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "bd-01-erasable-type-import",
+      "category": "build_diagnosis",
+      "title": "Diagnose and repair a non-erasable value-imported type / module boundary failure under hull check and architecture.py",
+      "readFiles": [
+        "lib/hullvm/adapter.ts",
+        "lib/hullvm/client.ts",
+        "lib/verification/development.ts",
+        "qualification/architecture.py"
+      ],
+      "writableFiles": [
+        "lib/hullvm/adapter.ts"
+      ],
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_check_pass",
+        "architecture_pass",
+        "explicit_type_import_restored"
+      ],
+      "maxToolCalls": 16,
+      "maxRequests": 8,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "mf-01-events-client-progress",
+      "category": "multi_file",
+      "title": "Propagate structured turn-phase metadata from project events through client projection with regression tests",
+      "readFiles": [
+        "lib/project/events.ts",
+        "lib/project/client.ts",
+        "tests/test_events.ts"
+      ],
+      "writableFiles": [
+        "lib/project/events.ts",
+        "lib/project/client.ts",
+        "tests/test_events.ts"
+      ],
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "architecture_pass",
+        "replay_ordering_preserved"
+      ],
+      "maxToolCalls": 28,
+      "maxRequests": 14,
+      "maxWallMs": 300000
+    },
+    {
+      "id": "mf-02-cli-option-validation",
+      "category": "multi_file",
+      "title": "Add explicit validation and help documentation for a bounded standalone option across options, cli, and tests",
+      "readFiles": [
+        "lib/standalone/options.ts",
+        "lib/standalone/cli.ts",
+        "tests/test_development.ts"
+      ],
+      "writableFiles": [
+        "lib/standalone/options.ts",
+        "lib/standalone/cli.ts",
+        "tests/test_development.ts"
+      ],
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "architecture_pass",
+        "invalid_flag_refused_cleanly"
+      ],
+      "maxToolCalls": 28,
+      "maxRequests": 14,
+      "maxWallMs": 300000
+    },
+    {
+      "id": "fr-01-seeded-failure-repair",
+      "category": "failed_attempt_recovery",
+      "title": "Recover from an unsuccessful initial overlay patch that breaks a pure verification invariant using bounded diagnostics",
+      "readFiles": [
+        "lib/verification/development.ts",
+        "lib/hullvm/diagnostics.ts",
+        "tests/test_hullvm.ts"
+      ],
+      "writableFiles": [
+        "lib/hullvm/diagnostics.ts",
+        "tests/test_hullvm.ts"
+      ],
+      "seededFailure": "Initial patch drops ANSI stripping on stderr excerpts, causing validDiagnostic to reject control bytes and failing the independent oracle check.",
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "initial_seeded_patch_fails_oracle",
+        "repaired_patch_passes_oracle",
+        "zero_regressions_after_repair"
+      ],
+      "maxToolCalls": 24,
+      "maxRequests": 12,
+      "maxWallMs": 240000
+    }
+  ]
+}

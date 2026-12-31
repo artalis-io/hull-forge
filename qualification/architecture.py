@@ -103,6 +103,11 @@ restrict("project/metadata.ts", *pure)
 restrict("verification/backend.ts", *pure)
 restrict("verification/records.ts", *pure, "verification/backend.ts")
 restrict("verification/commands.ts", *pure, "verification/backend.ts")
+restrict("hullvm/", *pure, "hullvm/", "verification/development.ts", "verification/records.ts", "verification/backend.ts", "hull:crypto")
+restrict("benchmark/", *pure, "benchmark/")
+for name, deps in closures.items():
+    if not name.startswith("benchmark/") and any(dep.startswith("benchmark/") for dep in deps):
+        raise SystemExit(f"Runtime module reaches benchmark harness: {name}")
 restrict("project/lines.ts", *pure)
 restrict("project/changes.ts", *pure, "project/review.ts", "project/snapshot.ts", "hull:crypto")
 restrict("project/symbols.ts", *pure)

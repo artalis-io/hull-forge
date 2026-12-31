@@ -1,0 +1,16 @@
+3b054ba4e9603c4bbff722b674cc57425b71108416f46a0ed3d42fb10e09eb25  lib/hullvm/adapter.ts
+6419a9200ad70193f4c0f64b60b04a351dd15adb4a7b659cad3d1153ac6971fb  lib/hullvm/client.ts
+1d2f3b14cd198318d63fe30be785ce96f1fbae736e0b6fc3067c33e161e1f834  lib/hullvm/observe.ts
+173981b35afb5b3a714ca7fdd1f90225283fbac59adcb40035ef0eb15ca77025  lib/hullvm/wire.ts
+dc2d628591547a31e8e5bfdd8b6f647c907a4c47fc9b2368c9c12cc54032d465  vm/pilot.ts
+440448bd04e09117af6f00bed6c84732c5bcfed88d62cc577b0d02a4ca236d3a  vm/transport.ts
+a304636e2e33ba979cb8b07a834ebecf5264ffe19e525fc9b43b213224029c0e  vm/fixture/app.ts.in
+600373d7a2c8284dc43a2f77f528f9331ba8df4c93ae48aaeec1444052f9fea1  vm/fixture/tests/test_sum.ts.in
+e656c993e128b69eaaa9d41cd60ba084097fced74d1fe08369e10df90c8b1661  tests/test_hullvm.ts
+cbcb80d6363af2a2b45e373244bff5af190dcf10427328151a933f2d24cf6a02  qualification/hull-vm.sh
+bf484cd0de10b0bb4d8266770df6f041f0a1f5af482b87e0fac686bbfa9b8ed9  docs/evidence/hull-vm-2026-12-31/vz-final.jsonl
+f7f093a8750782bbdc8e3e7510c22472ac16f5468331acb79b3d217d9b438d15  docs/evidence/hull-vm-2026-12-31/vz-readback.jsonl
+713236aeb7ee05d674eb01a4084b6e5e7e066d1a188c3a6b437a7422a7b4640a  docs/evidence/hull-vm-2026-12-31/vz-interrupt-repeat.jsonl
+4cbf5205acd1a3fba20857b5bc3755c76dd0616d933aebecad8f33020ab2fa72  docs/evidence/hull-vm-2026-12-31/kvm-arm64-final.jsonl
+07caff24dfd568a800e80d5742b4f724a005af887809b6a0d48b2a77e6335d8c  docs/evidence/hull-vm-2026-12-31/kvm-arm64-readback.jsonl
+4212cfd14571d86a5f1e75a3e7b908c16faeb8989e7e9ed4329176fccf29934b  docs/evidence/hull-vm-2026-12-31/kvm-arm64-interrupt-repeat.jsonl

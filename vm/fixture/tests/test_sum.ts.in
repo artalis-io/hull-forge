@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+test("isolated addition", () => {
+    test.eq(test.get<{sum:number}>("/").json.sum, 5);
+});

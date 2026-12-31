@@ -1,0 +1,49 @@
+{"mode":"deny","op":"76d4709300534fbfaecdc9cd911d4fcf-job","stageOp":"76d4709300534fbfaecdc9cd911d4fcf-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"vz","confinement":"sandbox","hypervisor":"hvf (aarch64)","guest_vm":true}}
+{"mode":"deny","refused":"bad_field"}
+{"mode":"deny","refused":"limit_not_enforceable"}
+{"mode":"deny","refused":"limit_over_ceiling"}
+{"mode":"deny","refused":"bad_program"}
+{"mode":"pass","op":"8145b7f972254978980a4fe7816e7db9-job","stageOp":"8145b7f972254978980a4fe7816e7db9-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"vz","confinement":"sandbox","hypervisor":"hvf (aarch64)","guest_vm":true}}
+{"mode":"pass","input":"i-397966dece79","intent":"a056b609c503f7306157c7cb94237ec8eb8077ab6d6aa6b3510e3b107ff34e03","stageMs":59}
+{"mode":"pass","id":"j-19fe4364e921","admission":"running","submissions":1,"interrupted":false}
+{"mode":"pass","state":"exited","exit":0,"reason":null,"elapsedMs":1583,"cursor":{"after":5,"stdout":65,"stderr":0},"truncated":{"stdout":0,"stderr":0},"passed":true,"failed":false}
+{"mode":"pass","refused":"cursor_expired"}
+{"mode":"pass","refused":"op_conflict"}
+{"mode":"pass","replayed":"j-19fe4364e921","cleaned_up":true}
+{"mode":"pass","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798677163.619},"outcome":"accepted","totalMs":2374}
+{"mode":"build","op":"068f5807078345fd8f6e950999d67018-job","stageOp":"8145b7f972254978980a4fe7816e7db9-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"vz","confinement":"sandbox","hypervisor":"hvf (aarch64)","guest_vm":true}}
+{"mode":"build","input":"i-397966dece79","intent":"ef634aaf9fb22bdeadf985175bc3e4d7f72b87074aabfeace1a06f4903693e99","stageMs":1}
+{"mode":"build","id":"j-5e7d1aada3e9","admission":"running","submissions":1,"interrupted":false}
+{"mode":"build","state":"exited","exit":0,"reason":null,"elapsedMs":962,"cursor":{"after":7,"stdout":0,"stderr":564},"truncated":{"stdout":0,"stderr":0},"passed":false,"failed":false}
+{"mode":"build","file":{"bytes":5704448,"sha256":"b2b22dd9e6e967583f558eae72d26e568213d9347eac3820496724adbacded66"},"retrievalMs":13,"missing":true}
+{"mode":"build","refused":"artifact_removed"}
+{"mode":"build","refused":"cursor_expired"}
+{"mode":"build","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":5718016,"artifacts_removed":1,"at":1798677165.581},"outcome":"accepted","totalMs":1681}
+{"mode":"repro","op":"16688eee5d8747eba0cfe0df31b4b508-job","stageOp":"8145b7f972254978980a4fe7816e7db9-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"vz","confinement":"sandbox","hypervisor":"hvf (aarch64)","guest_vm":true}}
+{"mode":"repro","input":"i-397966dece79","intent":"116f1ed8b2e96002cb68bf247dd169501df7cf4ed13ad5e3a9e644592a7cd1ee","stageMs":2}
+{"mode":"repro","id":"j-d4d00d9a445c","admission":"running","submissions":1,"interrupted":false}
+{"mode":"repro","state":"exited","exit":0,"reason":null,"elapsedMs":1021,"cursor":{"after":7,"stdout":0,"stderr":564},"truncated":{"stdout":0,"stderr":0},"passed":false,"failed":false}
+{"mode":"repro","file":{"bytes":5704448,"sha256":"b2b22dd9e6e967583f558eae72d26e568213d9347eac3820496724adbacded66"},"retrievalMs":12,"missing":true,"reproducible":true}
+{"mode":"repro","refused":"artifact_removed"}
+{"mode":"repro","refused":"cursor_expired"}
+{"mode":"repro","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":5718016,"artifacts_removed":1,"at":1798677167.703},"outcome":"accepted","totalMs":1837}
+{"mode":"cancel","op":"d8d2ecdbe594449aa28c274a235fb53d-job","stageOp":"8145b7f972254978980a4fe7816e7db9-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"vz","confinement":"sandbox","hypervisor":"hvf (aarch64)","guest_vm":true}}
+{"mode":"cancel","input":"i-397966dece79","intent":"d3fabc2f3be19da1a3587599a0fdf51a5388e08713ffe70894f6bff1483f5fff","stageMs":1}
+{"mode":"cancel","id":"j-3005e0da46a5","admission":"running","submissions":1,"interrupted":false}
+{"mode":"cancel","state":"cancelled","exit":null,"reason":"cancelled","elapsedMs":7,"cursor":{"after":4,"stdout":0,"stderr":0},"truncated":{"stdout":0,"stderr":0},"passed":false,"failed":false}
+{"mode":"cancel","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":4096,"artifacts_removed":0,"at":1798677168.853},"outcome":"cancelled","totalMs":879}
+{"mode":"fail","op":"c923c645dffe4eac876642899554b9af-job","stageOp":"c923c645dffe4eac876642899554b9af-fail","tree":"6b267d1c6e5df28648083cdb7058daa6d62fd57143732ca8ab9dea1bd8e71f13","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"vz","confinement":"sandbox","hypervisor":"hvf (aarch64)","guest_vm":true}}
+{"mode":"fail","input":"i-4ea27caa663c","intent":"c6d96b4431359372f28593353e593e7c4a964bd886c933467055d935f2e1c772","stageMs":77}
+{"mode":"fail","id":"j-b2f2432dcb53","admission":"running","submissions":1,"interrupted":false}
+{"mode":"fail","state":"exited","exit":1,"reason":null,"elapsedMs":741,"cursor":{"after":5,"stdout":124,"stderr":0},"truncated":{"stdout":0,"stderr":0},"passed":false,"failed":true}
+{"mode":"fail","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798677170.015},"outcome":"rejected","totalMs":879}
+{"mode":"truncate","op":"3489e8a7e93f47eaaf9c4875f6776efa-job","stageOp":"3489e8a7e93f47eaaf9c4875f6776efa-tiny","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"vz","confinement":"sandbox","hypervisor":"hvf (aarch64)","guest_vm":true}}
+{"mode":"truncate","input":"i-1ceb27219d0c","intent":"983af62098ca339cfe371743520b0fff3a0c1e1c628c587f50586def4fb1ed34","stageMs":48}
+{"mode":"truncate","id":"j-3752f12a5c4b","admission":"running","submissions":1,"interrupted":false}
+{"mode":"truncate","state":"output_limited","exit":null,"reason":"stdout_bytes","elapsedMs":610,"cursor":{"after":5,"stdout":8,"stderr":0},"truncated":{"stdout":57,"stderr":0},"passed":false,"failed":false}
+{"mode":"truncate","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798677171.784},"outcome":"inconclusive","totalMs":1487}
+{"mode":"interrupt","op":"3cc821395af34a2892a12a929b104aee-job","stageOp":"8145b7f972254978980a4fe7816e7db9-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"vz","confinement":"sandbox","hypervisor":"hvf (aarch64)","guest_vm":true}}
+{"mode":"interrupt","input":"i-397966dece79","intent":"d5bea906b415303ea5906b538347da772a38bd89ba5dddd3e339bf8a1c3aa14d","stageMs":1}
+{"mode":"interrupt","id":"j-8e0acdcfed4f","admission":"uncertain","submissions":1,"interrupted":true}
+{"mode":"interrupt","state":"exited","exit":0,"reason":null,"elapsedMs":875,"cursor":{"after":5,"stdout":65,"stderr":0},"truncated":{"stdout":0,"stderr":0},"passed":true,"failed":false}
+{"mode":"interrupt","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798677173.787},"outcome":"accepted","totalMs":1732}

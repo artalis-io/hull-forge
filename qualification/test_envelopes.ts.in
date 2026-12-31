@@ -12,6 +12,9 @@ import { experiment } from "../lib/standalone/experiment.ts";
 import { TokenBudget } from "../lib/protocol/token-budget.ts";
 import { RunUsage } from "../lib/standalone/usage.ts";
 import { recover } from "../lib/sessions/recovery.ts";
+import { sqliteVmLedger } from "../lib/hullvm/ledger.ts";
+import { jobBody } from "../lib/hullvm/client.ts";
+import { canonical, profile, sha } from "../lib/hullvm/wire.ts";
 
 function rejects(fn: () => unknown) {
     let rejected = false;
@@ -364,3 +367,44 @@ for (const mode of ["uncounted", "forced", "declined", "text", "empty", "unsuppo
         }
     });
 }
+
+test("sqliteVmLedger persists canonical intent, single-use claims, and crash recovery", () => {
+    const sql = db.default();
+    const first = sqliteVmLedger(sql);
+    const plan = {
+        input: "i-0123456789ab",
+        command: "test" as const,
+        limits: { wall_ms: 120000, stdout_bytes: 65536, stderr_bytes: 65536 },
+        exports: [] as string[]
+    };
+    const op = "vm5-sqlite-op-0001";
+    const fields = {
+        operation: op, workspace: plan.input, tree: "a".repeat(64), overlay: "b".repeat(64),
+        recipe: sha(canonical(plan)), policy: profile, toolchain: "c".repeat(64),
+        expires: Date.now() + 60000, expected: ["hull-test"]
+    };
+    const intent = sha(canonical({ ...fields, body: jobBody(op, plan) }));
+    const prepared = { ...fields, intent };
+
+    first.plan({ prepared, plan, stageOp: op + "-st", cancelOp: op + "-ca", deleteOp: op + "-dl" });
+    test.eq(first.claim(op, intent).phase, "claimed");
+    rejects(() => first.claim(op, intent));
+
+    // Reopen ledger over the same SQLite DB to simulate controller restart after claim.
+    const restarted = sqliteVmLedger(sql);
+    test.eq(restarted.unresolved().length, 1);
+    test.eq(restarted.unresolved()[0].operation, op);
+    rejects(() => restarted.claim(op, intent));
+    test.eq(restarted.admit(op, intent, "j-abcdef012345").jobId, "j-abcdef012345");
+    rejects(() => restarted.admit(op, intent, "j-000000000000"));
+
+    const receipt = {
+        operation: op, intent, tree: fields.tree, overlay: fields.overlay, recipe: fields.recipe,
+        reason: "exit" as const, exit: 0, signal: null, cleaned: true, truncated: false,
+        checks: [{ id: "hull-test", passed: true }]
+    };
+    const cleanup = { vm: "reaped", slot: "freed", reason: "deleted", at: 1798677163.619 };
+    const done = restarted.cleaned(op, intent, cleanup, receipt);
+    test.eq(done.phase, "cleaned");
+    test.eq(restarted.unresolved().length, 0);
+});
