@@ -408,3 +408,40 @@ test("sqliteVmLedger persists canonical intent, single-use claims, and crash rec
     test.eq(done.phase, "cleaned");
     test.eq(restarted.unresolved().length, 0);
 });
+
+test("incremental edit followed by forced empty edit_batch finalizes pending overlay for review without auto-approval", async () => {
+    const meter = new RunUsage(undefined, 4);
+    const requests: string[] = [];
+    const open: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response(JSON.stringify({ data: [{ id: "local", context_length: 16384,
+            hs_tool_choice: { version: 1, required_single: true } }] }));
+        if (url.endsWith("/hs/key")) return response('{"limits":{"max_tokens":512}}');
+        requests.push(String(opts.body));
+        const n = requests.length;
+        const call = (name: string, args: unknown) => [{ index: 0, id: "op" + n, function: { name, arguments: JSON.stringify(args) } }];
+        const calls = n === 1 ? call("echo", { value: "violet" }) :
+            n === 2 ? call("read", { path: "a" }) :
+            n === 3 ? call("edit", { path: "a", revision: 1, oldText: "old", newText: "new" }) :
+            call("edit_batch", { edits: [], completion: { complete: true, summary: "finalized prior edit", questions: [] } });
+        const sse = (o: unknown) => "data: " + JSON.stringify(o) + "\n\n";
+        return response(sse({ choices: [{ index: 0, delta: { tool_calls: calls }, finish_reason: "tool_calls" }] }) +
+            sse({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 15, total_tokens: 115 } }) + "data: [DONE]\n\n");
+    };
+    const start = projectLauncher("example.invalid", "local", open, {
+        meter, remainingRequests: () => meter.remainingRequests, batches: true, finalBatch: true, requireFinalTool: true,
+        limits: { calls: 4, rounds: 4, autoOutput: false }, taskWindow: 16384
+    });
+    const store = new ProjectStore(db.default(), "empty-fin-ok", "fixture", "local");
+    const input = { prompt: "update a", task: newTask("a".repeat(64), "update a"), files: [{ path: "a", content: "old" }] };
+    const result = await headlessSession({ start, model: "local", input, writable: ["a"], stop: new Stop(), store, options: { tasks: true } });
+    test.eq(result.rc, 0);
+    test.eq(result.taskOutcome, "awaiting_approval");
+    test.eq(result.answer, "finalized prior edit");
+    test.eq(result.result.patch.length, 0);
+    test.eq(result.proposal.patch.length, 1);
+    test.eq(result.proposal.patch[0].after, "new");
+    const saved = store.read();
+    test.eq(saved.approved.files[0].content, "old");
+    test.eq(saved.working.files[0].content, "new");
+    test.ok(recover(saved.events).completed);
+});

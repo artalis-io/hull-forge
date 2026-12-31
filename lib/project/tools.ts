@@ -161,20 +161,45 @@ type Reviewer = {
 
 export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewer?: Reviewer,
     observations?: { run(plan: Plan, execute: () => Outcome): Outcome }, batches = false, readLines?: number,
-    source: SourceView = snapshot, persist?: (next: Snapshot) => void, closedSelection = false, finalBatch = false, engineering = false) {
+    source: SourceView = snapshot, persist?: (next: Snapshot) => void, closedSelection = false, finalBatch = false,
+    engineering = false, baseline?: Snapshot) {
     check(writable.every(validPath), "invalid_write_path");
+    const base = baseline ?? snapshot.copy();
     const allowed = new Set(writable);
     const used = new Set<string>();
     const reviewPaths = new Set(reviewer?.paths);
     const delegated = new Set<string>();
+    const opTurns = new Map<string, string>();
+    let lastMutationDigest: string | undefined;
+    let lastMutationTurn: string | undefined;
+    let failedMutationTurn: string | undefined;
+    let finalizedDigest: string | undefined;
     if (reviewer) check(reviewPaths.size && Array.from(reviewPaths).every(path => snapshot.get(path)), "invalid_review_path");
     const indexed = source !== snapshot;
     const selected = closedSelection ? new Set(snapshot.paths()) : undefined;
+    const hasCSources = source.paths().some(p => /\.[ch]$/.test(p));
     const active = projectTools(allowed.size > 0, reviewPaths, batches, readLines, indexed, selected,
-        persist ? "json" : finalBatch ? "summary" : undefined, engineering);
+        persist ? "json" : finalBatch ? "summary" : undefined, engineering, hasCSources);
+    function pendingOverlay() {
+        const changed = snapshot.changes().filter(f => (base.get(f.path)?.content ?? null) !== f.content);
+        const identity = JSON.stringify(changed.map(f => [f.path, f.revision, f.content]));
+        return { changed, paths: changed.map(f => f.path), identity };
+    }
+    function validateEmptyFinalization(turn: string | undefined): string | undefined {
+        const { paths, identity } = pendingOverlay();
+        if (!paths.length) return "invalid_arguments";
+        if (!paths.every(path => validPath(path) && allowed.has(path))) return "deny";
+        if (failedMutationTurn !== undefined && failedMutationTurn === turn) return "mutation_failed";
+        if (finalizedDigest === identity) return "already_finalized";
+        if (lastMutationDigest !== identity || lastMutationTurn !== turn) return "stale_overlay";
+        return undefined;
+    }
     return new ToolDispatcher<Plan>({
         id: "snapshot",
         async run(p, id, stop): Promise<Outcome> {
+            const turn = opTurns.get(id);
+            opTurns.delete(id);
+            const mutating = p.kind === "edit" || p.kind === "write" || (p.kind === "edit_batch" && (p.edits?.length ?? 0) > 0);
             try {
                 if (p.kind === "read" && selected) check(selected.has(p.path), "outside_selection");
                 if (p.kind === "delegate_review") {
@@ -188,34 +213,61 @@ export function codingTools(snapshot: Snapshot, writable: string[] = [], reviewe
                 const execute = () => {
                     if (p.reads) return readPages(source, p.reads);
                     if (!p.edits && p.kind !== "edit" && p.kind !== "write") return query(source, p, indexed);
+                    if (p.edits && !p.edits.length) {
+                        check(p.completion !== undefined, "invalid_arguments");
+                        const refusal = validateEmptyFinalization(turn);
+                        check(!refusal, refusal!);
+                        const { changed, identity } = pendingOverlay();
+                        const next = persist ? snapshot.copy() : snapshot;
+                        const result = output({ finalized: changed.map(f => ({ path: f.path, revision: f.revision })) });
+                        if (persist && result.ok) {
+                            persist(next);
+                            snapshot.restore(next);
+                        }
+                        finalizedDigest = identity;
+                        return result;
+                    }
                     const next = persist ? snapshot.copy() : snapshot;
                     const result = p.edits ? batch(next, p.edits) : mutate(next, p);
                     if (persist && result.ok) {
                         persist(next);
                         snapshot.restore(next);
                     }
+                    if (result.ok) {
+                        const { paths, identity } = pendingOverlay();
+                        lastMutationDigest = paths.length ? identity : undefined;
+                        lastMutationTurn = paths.length ? turn : undefined;
+                        if (p.edits && p.completion !== undefined) finalizedDigest = identity;
+                    }
                     return result;
                 };
                 return observations ? observations.run(p, execute) : execute();
             } catch (e) {
+                if (mutating) failedMutationTurn = turn;
                 if (e instanceof Fault) return { ok: false, code: e.message };
                 throw e;
             }
         }
     }, {
         async authorize(p) {
+            const turn = JSON.stringify([p.sessionId, p.turn]);
             if (p.reads && selected && p.reads.some(read => !selected.has(read.path))) return "deny";
-            if (p.edits?.some(edit => !allowed.has(edit.path))) return "deny";
-            if ((p.kind === "edit" || p.kind === "write") && !allowed.has(p.path)) return "deny";
+            if (p.edits && !p.edits.length) {
+                if (p.completion === undefined) return "invalid_arguments";
+                const refusal = validateEmptyFinalization(turn);
+                if (refusal) return refusal;
+            }
+            if (p.edits?.some(edit => !allowed.has(edit.path))) { failedMutationTurn = turn; return "deny"; }
+            if ((p.kind === "edit" || p.kind === "write") && !allowed.has(p.path)) { failedMutationTurn = turn; return "deny"; }
             const delegation = p.kind === "delegate_review";
             if (delegation && !reviewPaths.has(p.path)) return "deny";
-            const turn = JSON.stringify([p.sessionId, p.turn]);
             const key = JSON.stringify([p.sessionId, p.operationId]);
             return { expiresAt: Number.MAX_SAFE_INTEGER, consume() {
                 if (used.has(key)) return "already_used";
                 if (delegation && delegated.has(turn)) return "review_limit";
                 if (delegation) delegated.add(turn);
                 used.add(key);
+                opTurns.set(p.operationId, turn);
             } };
         }
     }, active);
@@ -240,7 +292,7 @@ function readPages(source: SourceView, reads: Plan[]) {
         const page = { path: file.path, revision: file.revision, offset, total: data.length, lexicalFunction: span };
         const available = remaining.get(file.path) ?? allowance;
         const share = Math.floor(available / reads.slice(i).filter(r => r.path === file.path).length);
-        let space = share - bytes(JSON.stringify({ ...page, source: "", next_offset: data.length }));
+        let space = share - bytes(JSON.stringify({ ...page, end: data.length, eof: false, source: "", next_offset: data.length }));
         let end = offset - 1;
         while (end < last && end - offset + 1 < read.limit!) {
             space -= bytes(JSON.stringify(data[end])) - 2 + (end === offset - 1 ? 0 : 2);
@@ -248,7 +300,7 @@ function readPages(source: SourceView, reads: Plan[]) {
             end++;
         }
         check(end >= offset || !data.length, "line_too_large");
-        const result = { ...page, source: data.slice(offset - 1, end).join("\n"),
+        const result = { ...page, end, eof: end >= last, source: data.slice(offset - 1, end).join("\n"),
             next_offset: end < last ? end + 1 : undefined };
         const used = bytes(JSON.stringify(result));
         check(used <= share, "too_large");

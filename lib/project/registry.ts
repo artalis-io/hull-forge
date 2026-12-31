@@ -72,21 +72,21 @@ function batch(finalizable?: BatchAnswer, terminalOnly = false, required = false
                 raw.match(/"(?:[^"\\]|\\.)*"(?:\s*:)?/g)?.filter(t => t.endsWith(":")).length === 5;
         } : undefined,
         schema: { name: "edit_batch", description: "Atomically replace unique, non-overlapping exact matches. Use the same original revision for each edit of a file." +
-                (required ? " Submit one call without prose. Use complete=true with edits, or complete=false with edits=[] and a reason if incomplete. Always set questions=[]." :
+                (required ? " Submit one call without prose. Use complete=true with edits (or edits=[] only when valid pending edits are already applied), or complete=false with edits=[] and a reason if incomplete. Always set questions=[]." :
                     terminalOnly ? " Completion is required. Submit one call without prose." :
-                    finalizable ? " When ready for review, include completion in a single call without prose. A successful final batch ends the turn." : ""),
+                    finalizable ? " When ready for review, include completion in a single call without prose (edits=[] is allowed only when valid pending edits are already applied). A successful final batch ends the turn." : ""),
             parameters: { type: "object", required: terminalOnly ? ["edits", "completion"] : ["edits"], additionalProperties: false,
-                properties: { ...(finalizable ? { completion } : {}), edits: { type: "array", minItems: required ? 0 : 1, maxItems: 16, items: exact.schema.parameters } } } },
+                properties: { ...(finalizable ? { completion } : {}), edits: { type: "array", minItems: finalizable ? 0 : 1, maxItems: 16, items: exact.schema.parameters } } } },
         itemCount: plan => plan.edits!.length,
         terminalAnswer: plan => plan.completion,
         plan(raw) {
             if (raw.length > 65536) return;
             let args;
             try { args = JSON.parse(raw); } catch { return; }
-            if (!record(args) || !Array.isArray(args.edits) ||
-                !args.edits.length || args.edits.length > 16) return;
+            if (!record(args) || !Array.isArray(args.edits) || args.edits.length > 16) return;
             const final = Object.hasOwn(args, "completion");
             if (terminalOnly && !final) return;
+            if (!args.edits.length && !(final && finalizable)) return;
             if (Object.keys(args).length !== (final ? 2 : 1)) return;
             let completion: string | undefined;
             if (final) {
@@ -107,7 +107,7 @@ function batch(finalizable?: BatchAnswer, terminalOnly = false, required = false
                 edits.push(edit);
             }
             return { kind: "edit_batch", completion,
-                path: edits[0].path, paths: [...new Set(edits.map(e => e.path))], edits };
+                path: edits[0]?.path ?? ".", paths: [...new Set(edits.map(e => e.path))], edits };
         }
     };
 }
@@ -124,7 +124,7 @@ function pagedRead(cap: number): Tool<Plan> {
 }
 
 export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>, batches = false, readLines?: number, indexed = false,
-    selected?: ReadonlySet<string>, finalizable?: BatchAnswer, engineering = false) {
+    selected?: ReadonlySet<string>, finalizable?: BatchAnswer, engineering = false, hasCSources = true) {
     const active = registry.filter(t => canWrite || !["edit", "write"].includes(t.schema.name));
     if (indexed) active.forEach(({ schema }, i) => {
         if (["ls", "find", "grep"].includes(schema.name)) {
@@ -143,7 +143,7 @@ export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>
     }
     if (engineering) {
         const index = active.findIndex(t => t.schema.name === "read");
-        active[index] = engineeringRead(active[index], readLines ?? 256);
+        active[index] = engineeringRead(active[index], readLines ?? 256, hasCSources);
     }
     if (canWrite && batches) active.push(batch(finalizable));
     if (reviewPaths.size) {
@@ -155,17 +155,20 @@ export function projectTools(canWrite: boolean, reviewPaths: ReadonlySet<string>
     return active;
 }
 
-function engineeringRead(single: Tool<Plan>, cap: number): Tool<Plan> {
-    const range = tool("read", "", ["path"], ["offset", "limit", "revision", "functionName"]);
+function engineeringRead(single: Tool<Plan>, cap: number, hasCSources = true): Tool<Plan> {
+    const optional = hasCSources ? ["offset", "limit", "revision", "functionName"] : ["offset", "limit", "revision"];
+    const range = tool("read", "", ["path"], optional);
     const properties = single.schema.parameters.properties;
     check(record(properties), "invalid_read_schema");
-    range.schema.parameters.properties = { ...properties, functionName: { type: "string" } };
+    range.schema.parameters.properties = hasCSources ? { ...properties, functionName: { type: "string" } } : { ...properties };
     return {
         resultLimit: maxBatchBytes,
         itemCount: plan => plan.reads?.length ?? 1,
         schema: { name: "read", description: "Supply path for lines with evidence, OR reads for 1-4 compact ranges in one call. " +
-            "Each range takes path, optional one-based offset, limit (max " + cap + "), revision and C functionName. " +
-            "Revision must match. Continue with next_offset as offset and the same revision and functionName. 4096 bytes/file, 12288 total.",
+            "Each range takes path, optional one-based offset, limit (max " + cap + ")" +
+            (hasCSources ? ", revision and C functionName. Revision must match. Continue with next_offset as offset and the same revision and functionName."
+                : " and revision. Revision must match. Continue with next_offset as offset and the same revision.") +
+            " 4096 bytes/file, 12288 total.",
             parameters: { type: "object", additionalProperties: false,
                 properties: { ...properties, reads: { type: "array", minItems: 1, maxItems: 4, items: range.schema.parameters } } } },
         plan(raw) {
@@ -182,7 +185,9 @@ function engineeringRead(single: Tool<Plan>, cap: number): Tool<Plan> {
                 if (!record(item)) return;
                 keys += Object.keys(item).length;
                 const read = range.plan(JSON.stringify(item));
-                if (!read || (read.functionName !== undefined && !/^[A-Za-z_]\w{0,127}$/.test(read.functionName))) return;
+                if (!read) return;
+                if (read.functionName === "") delete read.functionName;
+                if (read.functionName !== undefined && !/^[A-Za-z_]\w{0,127}$/.test(read.functionName)) return;
                 reads.push({ ...read, limit: Math.min(cap, read.limit ?? cap) });
             }
             if (raw.match(/"(?:[^"\\]|\\.)*"(?:\s*:)?/g)?.filter(t => t.endsWith(":")).length !== keys) return;
