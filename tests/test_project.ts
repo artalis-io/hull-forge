@@ -3,7 +3,7 @@ import { Agent } from "../lib/agent/engine.ts";
 import { MemoryJournal } from "../lib/sessions/journal.ts";
 import { Scripted, reply } from "../lib/providers/mock.ts";
 import { Stop } from "../lib/protocol/cancel.ts";
-import { Snapshot, bytes } from "../lib/project/snapshot.ts";
+import { Snapshot, bytes, validPath, isSafeRelativePath } from "../lib/project/snapshot.ts";
 import { expandPrompt } from "../lib/resources/prompts.ts";
 import { projectContext } from "../lib/project/context.ts";
 import { codingTools } from "../lib/project/tools.ts";
@@ -26,6 +26,32 @@ test("snapshot limits, path conflicts and immutable input", () => {
         rejects(() => new Snapshot([original, file(path, "")]));
     test.eq(bytes("é"), 2);
     rejects(() => new Snapshot([file("big", "é".repeat(16385))]));
+});
+
+test("isSafeRelativePath preserves workspace security policy without changing validPath", () => {
+    const excluded = new Set(["node_modules", "vendor", "target", "dist", "build", "__pycache__"]);
+    for (const ok of ["a.ts", "lib/project/snapshot.ts", "lib/v1.2/foo.test.ts", "dist2/a.ts", "my_node_modules/x.ts"]) {
+        test.ok(isSafeRelativePath(ok, excluded));
+        test.ok(isSafeRelativePath(ok));
+    }
+    test.ok(validPath(".psi/prompts/review.md"));
+    test.ok(!isSafeRelativePath(".psi/prompts/review.md", excluded));
+    test.ok(!isSafeRelativePath(".psi/prompts/review.md"));
+    for (const bad of [
+        "", ".", "..", "./a.ts", "../a.ts", "a/../b.ts", "a/./b.ts", "a/..",
+        "/a.ts", "/etc/passwd", "//server/share/a.ts", "a//b.ts", "a/",
+        "a\\b.ts", "..\\a.ts", "\\\\server\\share\\a.ts",
+        "C:\\a.ts", "C:/a.ts", "c:a.ts", "a:stream.ts",
+        "a\0b.ts", "a\nb.ts", "a\x1fb.ts", "a\x7fb.ts",
+        ".env", ".git/config", "a/.hidden/b.ts", "a/.dotfile",
+        "node_modules/pkg/index.ts", "a/node_modules/x.ts", "vendor/a.ts",
+        "target/debug/a.ts", "dist/out.ts", "build/gen.ts", "pkg/__pycache__/a.py",
+        "a".repeat(257)
+    ]) {
+        test.ok(!isSafeRelativePath(bad, excluded));
+    }
+    test.ok(isSafeRelativePath("dist/out.ts"));
+    test.ok(isSafeRelativePath("node_modules/pkg/index.ts"));
 });
 
 test("psi scoped context precedence, selection budget and required guidance", () => {
