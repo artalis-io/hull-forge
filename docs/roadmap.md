@@ -2,7 +2,15 @@
 
 **Standalone track active.** The owner approved [S1](standalone.md) including persistent task state, compatible inference and feasibility review. The [enterprise checkpoint](resumption.md) at `f32743d` remains paused. No native broker integration, frontier benchmark, publication or automatic review delegation.
 
-## Codex first
+## S3 priority · isolated verification
+
+Hull-VM is Forge's primary development execution backend. See the [native pilot and VM5–VM9 gates](hull-vm-integration.md). Use the existing [guest jobs protocol](jobs-v1.md) and Hull runtime primitives first. A new native execution broker in Hull is unnecessary for this path. Keep standalone inspection and editing usable without a runner.
+
+1. Qualify the Forge client against the acknowledged protocol, including refusals and interrupted operations.
+2. Stage an explicitly authorized fixture and run separate test and build jobs in disposable guests. Verify output, artifact integrity and cleanup on each target platform ([31 Dec VM4 closure](evidence/hull-vm-2026-12-31/README.md)).
+3. Demonstrate a failing proposal, bounded diagnosis, approved repair and independent recheck on a real Forge assignment ([VM5 self-dogfooding](vm5-dogfooding.md)) and measure harness effectiveness against the frozen baseline ([benchmark suite](benchmark-suite.md)). Keep repository code and generated binaries off the developer host's execution path.
+
+## Codex integration
 
 The [live delegated editing trial](delegated-editing.md) produced one externally accepted repair and one output-budget failure. Shared [source checks](citations.md) cover standalone answers and delegated summaries. Requalify explanation accuracy and diagnosis separately before expanding the editing campaign.
 
@@ -10,9 +18,20 @@ The [live delegated editing trial](delegated-editing.md) produced one externally
 
 [Native MCP integration](codex-mcp.md) uses shared query and delegation interfaces (MCP0), read-only native inspection (MCP1) and project registration tested with Codex (MCP2). Bounded delegation (MCP3), durable jobs with cooperative cancellation (MCP4) and explicit patch retrieval (MCP5) have local simulated-provider coverage. Claude client qualification remains separate. MCP6 needs a matched live trial measuring verified outcomes, interventions, latency and both models’ actual usage. Keep automatic review delegation disabled.
 
+## Interactive reasoning progress · proposed
+
+The [gateway decoder](../lib/providers/gateway.ts) accepts both `delta.reasoning` and `delta.reasoning_content`. The [collector](../lib/providers/response.ts) already treats reasoning as partial output for retry safety. Preserve that rule. The current first-delta metric can also indicate a tool fragment, so it cannot measure time to a visible answer.
+
+1. **Measure each inference attempt.** Use a monotonic clock from request start. Record independent offsets for first nonempty reasoning, first visible answer text and validated stream completion. Leave absent milestones unknown, including answer time for tool-only rounds. Mark cancellation and failure separately. Show provider-reported token counts as available. Today the collector accepts one usage frame. Keep counts pending on final-only streams and validate any future incremental usage separately before enabling it. Never sum cumulative snapshots or label character counts as tokens.
+2. **Add an interactive view.** Show a collapsed Thinking indicator with elapsed time, refreshed at a bounded rate during quiet periods. Allow expansion for timing and usage. Offer a separate session-only opt-in for provider-supplied reasoning text on an interactive terminal. Warn that terminal recording can capture displayed text. Check input responsiveness during streaming before promising a mid-stream toggle. Provide a pre-turn setting while asynchronous stdin remains unavailable.
+3. **Keep text ephemeral.** Supply an optional terminal-only observer at the validated delta boundary. Render untrusted text as bounded, sanitized plain text in a transient pane. Clear it on collapse, request change, cancellation, error and completion. Keep it outside answer buffers, messages, prompts, event journals, SQLite, replay, logs, receipts, editor output and MCP. Leave the observer absent for headless clients and workers.
+4. **Verify before enabling.** Use injected streams and a fake clock for both aliases, mixed deltas, late or absent usage, fragmented parallel calls, tool continuation, malformed termination and cancellation after reasoning alone. Assert no partial dispatch or retry. Exercise the pseudo-terminal collapsed and opted in, including resize and cancellation. Check a unique reasoning marker appears only in the opted-in pane. Run the native MCP inspection and jobs fixtures with simulated delegation and check results, stored state and logs for marker absence.
+
+Planning only. Live Mistral qualification requires separate authorization. No deployment, policy, budget or infrastructure changes are proposed.
+
 ## Standalone hardening
 
-H1–H4 are active in Forge. [H5–H8](standalone-hardening.md#h5--terminal-review) add terminal navigation, explicit session continuation, a scripted external repair control and native Linux CI. Live autonomous repair remains open. [Initial hardening results](standalone-hardening.md) include native navigation checks and measured read-page costs. Keep execution budgets unchanged, planning and reuse opt-in and live optimization campaigns deferred. [S2 review](evidence/standalone-live-2026-12-20/s2-review.md) and [matched results](evidence/standalone-live-2026-12-20/s2-matched.md) are the baseline. Hull development execution remains the upstream dependency for the autonomous repair trial.
+H1–H4 are active in Forge. [H5–H8](standalone-hardening.md#h5--terminal-review) add terminal navigation, explicit session continuation, a scripted external repair control and native Linux CI. Live autonomous repair remains open. [Initial hardening results](standalone-hardening.md) include native navigation checks and measured read-page costs. Keep execution budgets unchanged, planning and reuse opt-in and live optimization campaigns deferred. [S2 review](evidence/standalone-live-2026-12-20/s2-review.md) and [matched results](evidence/standalone-live-2026-12-20/s2-matched.md) are the baseline. The autonomous repair trial depends on qualified Hull-VM input materialization, execution and acceptance.
 
 | Priority | Workstream | Acceptance gate |
 |---|---|---|
@@ -38,7 +57,7 @@ H1–H4 are active in Forge. [H5–H8](standalone-hardening.md#h5--terminal-revi
 | S2.5 · Active | External verification. Bind independent diagnostics to an approved revision and demonstrate a repair followed by a fresh external check. |
 | S2.6 · Active | Repository intelligence and instructions. Measure navigation and instruction fidelity on Forge, Hull and Keel. |
 | Checkout application · deferred | Conflict detection, partial application and recovery require a separate filesystem contract. |
-| S3 · Daily engineering | Authorized host build, test, diagnosis and repair |
+| S3 · Daily engineering | Independently verified build, test, diagnosis and repair through Hull-VM |
 | S4 · Context engineering | Demonstrate better acceptance or lower cost on paired assignments |
 | S5 | Additional providers, extensions, parallel work and routing |
 
@@ -95,7 +114,7 @@ This implementation order fits within the existing P0–P7 release gates. The fi
 | psi differences | Accept no Lua eval, command credentials, ambient shell or project-loaded code. Defer OAuth, image and terminal parity by feature | Compatibility is measured per matrix row |
 | Persistence | SQLite event journal plus ancestry and derived projections, redacted export and inert replay. Set retention and recovery ownership before deployment | JSONL interchange is a separate migration decision |
 | Model disclosure | Prefer Herding Sparks, require explicit local provenance or approval for remote processing and positive tool evidence | Ambiguous models run without tools or are refused |
-| VM ownership | Hull-VM owns disposable job execution. Forge owns its adapter and workflow policy | P3 awaits runner and guest acceptance. No host fallback |
+| VM ownership | Hull-VM owns disposable job execution. Forge owns its adapter and workflow policy | Require Forge consumer conformance and native end-to-end evidence. No host fallback |
 | Runtime priorities | Request pre-header cancellation and bounded server disconnect handling first. Qualify terminal and worker gaps separately | Defer unsupported profiles rather than broadening manifest grants |
 | Distribution | [AGPL-3.0-or-later or commercial agreement](../LICENSING.md). Preserve psi MIT notices and review runtime, runner and guest terms before packaging | Component licensing remains separate |
 | Product scope | Approve versioned local HTTP and web profile plus evaluation as Forge additions. Keep contracts provisional | No multi-tenant deployment or public API freeze |
