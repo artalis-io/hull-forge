@@ -3,7 +3,7 @@ import { encoding } from "hull:encoding";
 import { crypto } from "hull:crypto";
 import { canonical, mutation, protocol, profile, sha } from "../lib/hullvm/wire.ts";
 import type { Open, Stream } from "../lib/hullvm/wire.ts";
-import { Jobs, preflight, jobBody, mandatory } from "../lib/hullvm/client.ts";
+import { Jobs, preflight, jobBody, mandatory, isValidTimestamp } from "../lib/hullvm/client.ts";
 import { events, output, artifact } from "../lib/hullvm/observe.ts";
 import { guestJobs } from "../lib/hullvm/adapter.ts";
 
@@ -25,6 +25,11 @@ async function refuses(run:()=>unknown, reason:string) {
     throw Error("expected "+reason);
 }
 
+test("cleanup timestamps require finite positive numbers",()=>{
+    test.ok(isValidTimestamp(1));
+    test.ok(isValidTimestamp(0.5));
+    for(const value of [0,-1,NaN,Infinity,"1",null]) test.ok(!isValidTimestamp(value));
+});
 test("VM framing refuses partial replies, wrong protocol, invalid shape and excessive requests", async()=>{
     for(const [key,value,reason] of [["content-length","500","short_response"],["content-length","1","bad_length"],
         ["hull-vm-protocol","other/1","wrong_protocol"],["content-length","1048577","bad_count"]]){
