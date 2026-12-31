@@ -18,18 +18,21 @@ introducing optimizations or routing policies.
 | `multi_file` | `mf-01-events-client-progress`, `mf-02-cli-option-validation` | Coordinated 3-file event/client and CLI option changes |
 | `failed_attempt_recovery` | `fr-01-seeded-failure-repair` | Recovery from a seeded defective patch using bounded diagnostics |
 
-## Measured Metrics ([lib/benchmark/contracts.ts](../lib/benchmark/contracts.ts), [score.ts](../lib/benchmark/score.ts))
+## Measured & Derived Metrics ([lib/benchmark/contracts.ts](../lib/benchmark/contracts.ts), [score.ts](../lib/benchmark/score.ts))
 
 1. Task completion and correctness (`completed`, `correct`)
-2. Independent acceptance rate (`independentlyAccepted`, requiring `completed && correct && !regression`)
-3. Total tokens (`totalTokens`, preserving `null` when unreported)
+2. Independent acceptance rate (`independentlyAccepted`, requiring `completed && correct && verified && !regression`)
+3. Total tokens (`totalTokens`, preserving `null` when unreported) and `tokensPerAcceptedTask`
 4. Supervisor tokens (`supervisorTokens`)
-5. Tool calls (`toolCalls`, `failedToolCalls`)
-6. Wall-clock execution time (`wallMs`, `meanWallMs`, `p95WallMs`)
+5. Tool calls (`toolCalls`, `failedToolCalls`, `toolErrorRateBps`) and `requestBudgetExhaustionRateBps`
+6. End-to-end wall-clock time (`wallMs = agentWallMs + verificationWallMs`, `verificationOverheadBps`, `wallMsPerAcceptedTask`)
 7. Inference cost (`inferenceCostMicros`, preserving `null` when unreported)
-8. Human interventions (`humanInterventions`)
+8. Human interventions (`humanInterventions`, `humanInterventionsPerAcceptedTask`)
 9. Recovery success (`recoveryAttempts`, `recoverySuccesses`, `recoveryRateBps`)
-10. Regression rate (`regressions`, `regressionRateBps`)
+10. Regression rate among actually verified tasks (`regressionRateAmongVerifiedBps`) reported separately from overall `regressionRateBps`
+
+The frozen `ab55b7d` baseline cohort runner lives in [scripts/benchmark-cohort.py](../scripts/benchmark-cohort.py)
+and its recorded baseline evidence lives in [docs/evidence/benchmark-baseline-2026-12-31/](evidence/benchmark-baseline-2026-12-31/README.md).
 
 ## Role & Inference Mode Discipline
 

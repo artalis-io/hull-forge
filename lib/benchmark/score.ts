@@ -69,7 +69,11 @@ function validateRun(run: TaskRun, task: BenchmarkTask, expectedArm: string, exp
     check(typeof run.baseCommit === "string" && /^[a-f0-9]{7,40}$/.test(run.baseCommit), "invalid_commit");
     check(typeof run.completed === "boolean" && typeof run.correct === "boolean" &&
         typeof run.independentlyAccepted === "boolean" && typeof run.regression === "boolean", "invalid_booleans");
-    check(!run.independentlyAccepted || (run.completed && run.correct && !run.regression), "invalid_acceptance");
+    if (run.verified !== undefined) check(typeof run.verified === "boolean", "invalid_verified");
+    if (run.requestBudgetExhausted !== undefined) check(typeof run.requestBudgetExhausted === "boolean", "invalid_budget_flag");
+    const isVerified = run.verified ?? (run.independentlyAccepted || run.regression);
+    check(!run.independentlyAccepted || (run.completed && run.correct && isVerified && !run.regression), "invalid_acceptance");
+    check(!run.regression || isVerified, "regression_requires_verification");
     check(!run.recoverySucceeded || run.recoveryAttempted, "invalid_recovery");
 
     optionalNonNegInt(run.totalTokens, "invalid_total_tokens");
@@ -77,7 +81,12 @@ function validateRun(run: TaskRun, task: BenchmarkTask, expectedArm: string, exp
     const calls = nonNegInt(run.toolCalls, "invalid_tool_calls");
     const failedCalls = nonNegInt(run.failedToolCalls, "invalid_failed_tool_calls");
     check(failedCalls <= calls, "failed_calls_exceed_total");
-    nonNegInt(run.wallMs, "invalid_wall_ms");
+    const wall = nonNegInt(run.wallMs, "invalid_wall_ms");
+    if (run.agentWallMs !== undefined) nonNegInt(run.agentWallMs, "invalid_agent_wall_ms");
+    if (run.verificationWallMs !== undefined) nonNegInt(run.verificationWallMs, "invalid_verification_wall_ms");
+    if (run.agentWallMs !== undefined && run.verificationWallMs !== undefined) {
+        check(run.agentWallMs + run.verificationWallMs <= wall + 1000, "invalid_wall_breakdown");
+    }
     optionalNonNegInt(run.inferenceCostMicros, "invalid_cost");
     nonNegInt(run.humanInterventions, "invalid_interventions");
 
@@ -106,10 +115,11 @@ export function summarizeArm(tasks: readonly BenchmarkTask[], runs: readonly Tas
     const arm = runs[0].arm;
     const mode = runs[0].inferenceMode;
 
-    let completed = 0, correct = 0, independentlyAccepted = 0;
+    let completed = 0, correct = 0, verifiedTasks = 0, independentlyAccepted = 0;
     let totalTokens = 0, missingTokenReports = 0;
     let supervisorTokens = 0, missingSupervisorTokenReports = 0;
-    let toolCalls = 0, failedToolCalls = 0, wallMs = 0;
+    let toolCalls = 0, failedToolCalls = 0, requestBudgetExhaustedCount = 0;
+    let wallMs = 0, agentWallMs = 0, verificationWallMs = 0;
     let inferenceCostMicros = 0, missingCostReports = 0;
     let humanInterventions = 0;
     let recoveryAttempts = 0, recoverySuccesses = 0, regressions = 0;
@@ -139,14 +149,21 @@ export function summarizeArm(tasks: readonly BenchmarkTask[], runs: readonly Tas
         seen.add(run.taskId);
         validateRun(run, task, arm, mode);
 
+        const isVerified = run.verified ?? (run.independentlyAccepted || run.regression);
         completed += Number(run.completed);
         correct += Number(run.correct);
+        verifiedTasks += Number(isVerified);
         independentlyAccepted += Number(run.independentlyAccepted);
+        if (run.requestBudgetExhausted) requestBudgetExhaustedCount++;
         if (run.totalTokens === null) missingTokenReports++; else totalTokens += run.totalTokens;
         if (run.supervisorTokens === null) missingSupervisorTokenReports++; else supervisorTokens += run.supervisorTokens;
         toolCalls += run.toolCalls;
         failedToolCalls += run.failedToolCalls;
         wallMs += run.wallMs;
+        const vWall = run.verificationWallMs ?? 0;
+        const aWall = run.agentWallMs ?? Math.max(0, run.wallMs - vWall);
+        agentWallMs += aWall;
+        verificationWallMs += vWall;
         walls.push(run.wallMs);
         if (run.inferenceCostMicros === null) missingCostReports++; else inferenceCostMicros += run.inferenceCostMicros;
         humanInterventions += run.humanInterventions;
@@ -203,27 +220,40 @@ export function summarizeArm(tasks: readonly BenchmarkTask[], runs: readonly Tas
         tasks: n,
         completed,
         correct,
+        verifiedTasks,
         independentlyAccepted,
         completionRateBps: rateBps(completed, n),
         correctnessRateBps: rateBps(correct, n),
         independentAcceptanceRateBps: rateBps(independentlyAccepted, n),
         totalTokens,
         missingTokenReports,
+        tokensPerAcceptedTask: independentlyAccepted > 0 && missingTokenReports === 0
+            ? Math.round(totalTokens / independentlyAccepted) : null,
         supervisorTokens,
         missingSupervisorTokenReports,
         toolCalls,
         failedToolCalls,
+        toolErrorRateBps: rateBps(failedToolCalls, toolCalls),
+        requestBudgetExhaustedCount,
+        requestBudgetExhaustionRateBps: rateBps(requestBudgetExhaustedCount, n),
         wallMs,
+        agentWallMs,
+        verificationWallMs,
+        verificationOverheadBps: rateBps(verificationWallMs, wallMs),
         meanWallMs: Math.round(wallMs / n),
         p95WallMs,
+        wallMsPerAcceptedTask: independentlyAccepted > 0 ? Math.round(wallMs / independentlyAccepted) : null,
         inferenceCostMicros,
         missingCostReports,
         humanInterventions,
+        humanInterventionsPerAcceptedTask: independentlyAccepted > 0
+            ? Math.round((humanInterventions * 100) / independentlyAccepted) / 100 : null,
         recoveryAttempts,
         recoverySuccesses,
         recoveryRateBps: recoveryAttempts ? rateBps(recoverySuccesses, recoveryAttempts) : null,
         regressions,
         regressionRateBps: rateBps(regressions, n),
+        regressionRateAmongVerifiedBps: verifiedTasks > 0 ? rateBps(regressions, verifiedTasks) : null,
         byCategory: catBuckets as Readonly<Record<TaskCategory, CategoryAggregate>>,
         byRole
     };

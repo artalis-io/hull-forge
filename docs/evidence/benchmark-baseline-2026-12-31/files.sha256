@@ -1,0 +1,6 @@
+31b0dbb9fa57bb1ad15e8e4e989c43785e7edcfc96d98ab873c5519440a0b6c7  vm/verify.ts
+3a78ed3e24e09112fb212295a18f3f510b3d290bd34dfd4a96340eb732bd3101  scripts/vm5-verify-guest.sh
+9c672fd8b1ff698365a10a8030c26dbb5ee979d25d2e0ccf4e99beee470e3e92  scripts/benchmark-cohort.py
+654847cfb400a11c4fd85e3c45c234eb9aa0f848864c31bf5df895a4f2fa5aa1  docs/evidence/benchmark-baseline-2026-12-31/verified-runs.json
+c04887c2ee59b0efeac870dd0e09784a1383c29fd3c3b302080aa3f07dd00570  docs/evidence/benchmark-baseline-2026-12-31/summary.json
+85188366f7dd414a321ce4ed983d02fd50117f41a94f0986eea25320768c6761  docs/evidence/benchmark-baseline-2026-12-31/vm5-bf01-build.json

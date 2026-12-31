@@ -132,3 +132,41 @@ test("benchmark comparison requires matched tasks and separates ordinary vs spec
     test.eq(cross.candidateMode, "speculative");
     test.eq(cross.wallMsDeltaPct, -50);
 });
+
+test("benchmark derived metrics separate verified regression rate, timing overhead, and budget exhaustion", () => {
+    const tasks = fullCorpus();
+    const runs = tasks.map((t, i) => makeRun(t, "derived", "ordinary",
+        i === 0 ? {
+            completed: false, correct: false, verified: false, independentlyAccepted: false,
+            requestBudgetExhausted: true, toolCalls: 4, failedToolCalls: 3,
+            wallMs: 20000, agentWallMs: 20000, verificationWallMs: 0, humanInterventions: 1
+        } : i === 1 ? {
+            completed: true, correct: false, verified: true, independentlyAccepted: false,
+            regression: true, toolCalls: 4, failedToolCalls: 1,
+            wallMs: 12000, agentWallMs: 10000, verificationWallMs: 2000
+        } : {
+            verified: true, requestBudgetExhausted: false, toolCalls: 4, failedToolCalls: 0,
+            wallMs: 10000, agentWallMs: 8000, verificationWallMs: 2000
+        }
+    ));
+    const s = summarizeArm(tasks, runs);
+    test.eq(s.verifiedTasks, 6);
+    test.eq(s.independentlyAccepted, 5);
+    test.eq(s.regressions, 1);
+    // 1/6 verified tasks regressed (1667 bps), distinct from 1/7 overall (1429 bps).
+    test.eq(s.regressionRateAmongVerifiedBps, 1667);
+    test.eq(s.regressionRateBps, 1429);
+    test.eq(s.tokensPerAcceptedTask, 14000);
+    test.eq(s.wallMsPerAcceptedTask, 16400);
+    test.eq(s.agentWallMs, 70000);
+    test.eq(s.verificationWallMs, 12000);
+    test.eq(s.verificationOverheadBps, 1463);
+    test.eq(s.toolErrorRateBps, 1429);
+    test.eq(s.requestBudgetExhaustedCount, 1);
+    test.eq(s.requestBudgetExhaustionRateBps, 1429);
+    test.eq(s.humanInterventionsPerAcceptedTask, 0.2);
+
+    // Unverified task cannot claim regression or acceptance.
+    fails(() => summarizeArm(tasks, [makeRun(tasks[0], "bad", "ordinary", { verified: false, regression: true, independentlyAccepted: false })]),
+        "regression_requires_verification");
+});
