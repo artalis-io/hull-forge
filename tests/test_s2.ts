@@ -8,6 +8,7 @@ import { Snapshot } from "../lib/project/snapshot.ts";
 import { Stop } from "../lib/protocol/cancel.ts";
 import { newTask, updateTask, taskMessage } from "../lib/project/task.ts";
 import { exchange, externalStatus, repairHandoff } from "../lib/verification/external.ts";
+import { boundedFailureExcerpt } from "../lib/verification/records.ts";
 import { options } from "../lib/standalone/options.ts";
 
 function rejects(fn: () => unknown) {
@@ -82,6 +83,18 @@ test("external verification correlates one untrusted report and never establishe
     }
     test.eq(exchange(open, scope, false, "import " + JSON.stringify({ ...report,
         result: "interrupted", exit: null })).report?.outcome, "inconclusive");
+});
+
+test("bounded failure excerpts enforce limits and reject invalid input", () => {
+    const within = boundedFailureExcerpt("short", 5);
+    test.ok(within && within.text === "short" && within.clipped === false);
+    const clipped = boundedFailureExcerpt("123456789", 6);
+    test.ok(clipped && clipped.text === "123..." && clipped.clipped === true);
+    const minimum = boundedFailureExcerpt("123456789", 4);
+    test.ok(minimum && minimum.text === "1..." && minimum.clipped === true);
+    test.eq(boundedFailureExcerpt("a\0b", 10), undefined);
+    for (const maxChars of [3, 4.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])
+        test.eq(boundedFailureExcerpt("abcdef", maxChars), undefined);
 });
 
 test("repair requires an explicit matching failure and consumes only one handoff", () => {

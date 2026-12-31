@@ -17,6 +17,15 @@ export function failureExcerpt(output: string) {
     return text;
 }
 
+export function boundedFailureExcerpt(output: string, maxChars: number): { text: string, clipped: boolean } | undefined {
+    if (!Number.isSafeInteger(maxChars) || maxChars < 4) return;
+    const text = failureExcerpt(output);
+    if (text === undefined) return;
+    return text.length <= maxChars
+        ? { text, clipped: false }
+        : { text: text.slice(0, maxChars - 3) + "...", clipped: true };
+}
+
 export function validReport(value: unknown): value is NonNullable<Exchange["report"]> {
     if (!record(value) || !validDiagnostic(value.diagnostic)) return false;
     const { outcome, exit } = value;
