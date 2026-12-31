@@ -250,3 +250,64 @@ test("timer reads accept current revisions across profiles and refuse stale or m
             test.eq((await run(bad))[0].content,"invalid_arguments");
     }
 });
+
+test("engineering context adapts schema to selection, tolerates empty functionName and exposes eof/line metadata", async () => {
+    const tsSnap = new Snapshot([
+        { path: "lib/demo.ts", content: "export function alpha() { return 1; }\nexport function beta() { return 2; }\n" },
+        { path: "lib/empty.ts", content: "" }
+    ]);
+    const tsTools = codingTools(tsSnap, [], undefined, undefined, false, 1, tsSnap, undefined, true, false, true);
+    const tsReadSchema = tsTools.schemas().find(s => s.name === "read")!.parameters as any;
+    test.ok(!Object.hasOwn(tsReadSchema.properties.reads.items.properties, "functionName"));
+    const inv = JSON.parse(selectionMessage(tsSnap, tsSnap, []).content);
+    test.eq(inv.files[0].lines, 2);
+    test.eq(JSON.stringify(inv.files[0].symbolHints), JSON.stringify([["alpha", 1], ["beta", 2]]));
+    test.eq(inv.files[1].lines, 0);
+
+    let id = 0;
+    async function dispatch(tools: ReturnType<typeof codingTools>, reads: object[]) {
+        const call = { id: String(++id), name: "read", arguments: JSON.stringify({ reads }) };
+        return (await tools.dispatch({ sessionId: "ctx", stop: new Stop(), emit() {} }, [call], String(id)))[0].result;
+    }
+    const tsPages = JSON.parse((await dispatch(tsTools, [{ path: "lib/demo.ts", offset: 1 }, { path: "lib/empty.ts" }])).content);
+    test.eq(tsPages[0].end, 1);
+    test.eq(tsPages[0].eof, false);
+    test.eq(tsPages[0].next_offset, 2);
+    test.eq(tsPages[1].end, 0);
+    test.eq(tsPages[1].eof, true);
+    test.eq(tsPages[1].next_offset, undefined);
+
+    const tsTail = JSON.parse((await dispatch(tsTools, [{ path: "lib/demo.ts", offset: 2 }])).content)[0];
+    test.eq(tsTail.end, 2);
+    test.eq(tsTail.eof, true);
+    test.eq(tsTail.next_offset, undefined);
+
+    const cSnap = new Snapshot([{ path: "src/a.c", content: "int f(void) {\n  return 1;\n}\n" }]);
+    const cTools = codingTools(cSnap, [], undefined, undefined, false, undefined, cSnap, undefined, true, false, true);
+    const cReadSchema = cTools.schemas().find(s => s.name === "read")!.parameters as any;
+    test.ok(Object.hasOwn(cReadSchema.properties.reads.items.properties, "functionName"));
+    const emptyFn = await dispatch(cTools, [{ path: "src/a.c", offset: 1, functionName: "" }]);
+    test.ok(!emptyFn.error);
+    const cPage = JSON.parse(emptyFn.content)[0];
+    test.eq(cPage.end, 3);
+    test.eq(cPage.eof, true);
+    test.eq((await dispatch(cTools, [{ path: "src/a.c", functionName: "bad.*" }])).content, "invalid_arguments");
+
+    const mixedSnap = new Snapshot([
+        { path: "tests/test_sample.ts", content: 'test("first case", () => {});\n' + "x".repeat(40) + "\n".repeat(1) + ("y".repeat(60) + "\n").repeat(120) },
+        { path: "lib/s1.ts", content: "export const a = 1;\n" },
+        { path: "lib/s2.ts", content: "export const b = 2;\n" },
+        { path: "lib/s3.ts", content: "export const c = 3;\n" }
+    ]);
+    const mixedInv = JSON.parse(selectionMessage(mixedSnap, mixedSnap, []).content);
+    const sampleEntry = mixedInv.files.find((f: any) => f.path === "tests/test_sample.ts");
+    test.eq(JSON.stringify(sampleEntry.symbolHints), JSON.stringify([["test:first case", 1]]));
+    const mixedTools = codingTools(mixedSnap, [], undefined, undefined, false, undefined, mixedSnap, undefined, true, false, true);
+    const mixedPages = JSON.parse((await dispatch(mixedTools, [
+        { path: "tests/test_sample.ts" }, { path: "lib/s1.ts" }, { path: "lib/s2.ts" }, { path: "lib/s3.ts" }
+    ])).content);
+    test.ok(bytes(JSON.stringify(mixedPages[0])) > 3500 && bytes(JSON.stringify(mixedPages[0])) <= 4096);
+    test.eq(mixedPages[1].eof, true);
+    test.eq(mixedPages[2].eof, true);
+    test.eq(mixedPages[3].eof, true);
+});
