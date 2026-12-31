@@ -2,14 +2,14 @@
 import { fs } from "hull:fs";
 import { encoding } from "hull:encoding";
 import { check } from "../protocol/types.ts";
-import { validPath, fileLimit, snapshotLimits } from "../project/snapshot.ts";
+import { isSafeRelativePath, fileLimit, snapshotLimits } from "../project/snapshot.ts";
 import { catalog, indexLimits } from "./catalog.ts";
 
 const source = /\.(?:[cm]?[jt]sx?|lua|[ch]|cpp|hpp|cc|go|rs|lean|md|txt|py|sh|toml|css|html|java|swift)$/i;
 const excluded = new Set(["node_modules", "vendor", "target", "dist", "build", "__pycache__"]);
 
 function allowed(path: string) {
-    return validPath(path) && path.split("/").every(p => !p.startsWith(".") && !excluded.has(p));
+    return isSafeRelativePath(path, excluded);
 }
 
 function checkPath(path: string) {

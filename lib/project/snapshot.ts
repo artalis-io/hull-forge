@@ -15,6 +15,10 @@ export function validPath(path: string) {
         && path.split("/").every(p => p !== "" && p !== "." && p !== "..");
 }
 
+export function isSafeRelativePath(path: string, excludedDirs?: ReadonlySet<string>): boolean {
+    return validPath(path) && path.split("/").every(p => !p.startsWith(".") && excludedDirs?.has(p) !== true);
+}
+
 type Entry = Readonly<{ path: string, content: string, revision: number }>
 export type SourceView = Pick<Snapshot, "get" | "paths">;
 
