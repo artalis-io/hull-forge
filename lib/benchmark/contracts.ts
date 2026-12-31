@@ -51,6 +51,15 @@ export type RoleUsage = Readonly<{
     costMicros: number | null
 }>;
 
+export type ModelParameters = Readonly<{
+    requestLimit?: number,
+    contextLimit?: number,
+    outputLimit?: number,
+    reasoningEffort?: string | null,
+    seed?: number | null,
+    cachedInputTokens?: number | null
+}>;
+
 export type TaskRun = Readonly<{
     taskId: string,
     category: TaskCategory,
@@ -59,17 +68,22 @@ export type TaskRun = Readonly<{
     baseCommit: string,
     completed: boolean,
     correct: boolean,
+    verified?: boolean,
     independentlyAccepted: boolean,
+    requestBudgetExhausted?: boolean,
     totalTokens: number | null,
     supervisorTokens: number | null,
     toolCalls: number,
     failedToolCalls: number,
     wallMs: number,
+    agentWallMs?: number,
+    verificationWallMs?: number,
     inferenceCostMicros: number | null,
     humanInterventions: number,
     recoveryAttempted: boolean,
     recoverySucceeded: boolean,
     regression: boolean,
+    modelParams?: ModelParameters,
     roles: readonly RoleUsage[]
 }>;
 
@@ -104,27 +118,38 @@ export type ArmSummary = Readonly<{
     tasks: number,
     completed: number,
     correct: number,
+    verifiedTasks: number,
     independentlyAccepted: number,
     completionRateBps: number,
     correctnessRateBps: number,
     independentAcceptanceRateBps: number,
     totalTokens: number,
     missingTokenReports: number,
+    tokensPerAcceptedTask: number | null,
     supervisorTokens: number,
     missingSupervisorTokenReports: number,
     toolCalls: number,
     failedToolCalls: number,
+    toolErrorRateBps: number,
+    requestBudgetExhaustedCount: number,
+    requestBudgetExhaustionRateBps: number,
     wallMs: number,
+    agentWallMs: number,
+    verificationWallMs: number,
+    verificationOverheadBps: number,
     meanWallMs: number,
     p95WallMs: number,
+    wallMsPerAcceptedTask: number | null,
     inferenceCostMicros: number,
     missingCostReports: number,
     humanInterventions: number,
+    humanInterventionsPerAcceptedTask: number | null,
     recoveryAttempts: number,
     recoverySuccesses: number,
     recoveryRateBps: number | null,
     regressions: number,
     regressionRateBps: number,
+    regressionRateAmongVerifiedBps: number | null,
     byCategory: Readonly<Record<TaskCategory, CategoryAggregate>>,
     byRole: Readonly<Record<AgentRole, RoleAggregate>>
 }>;
