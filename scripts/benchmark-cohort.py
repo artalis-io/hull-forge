@@ -477,9 +477,11 @@ def main():
                     verify_wall_ms += ems
                     existing_passed = bool(existing_vm.get("passed")) and existing_vm.get("outcome") == "accepted"
 
-                    verified = True
-                    regression = not existing_passed
-                    correct = oracle_passed and (added_tests >= 1) and (not regression)
+                    oracle_ran = bool(oracle_vm.get("ok"))
+                    existing_ran = bool(existing_vm.get("ok"))
+                    verified = oracle_ran and existing_ran
+                    regression = existing_ran and (not existing_passed)
+                    correct = verified and oracle_passed and (added_tests >= 1) and (not regression)
                     independently_accepted = completed and correct and (not regression)
                     if recovery_attempted:
                         recovery_succeeded = independently_accepted
