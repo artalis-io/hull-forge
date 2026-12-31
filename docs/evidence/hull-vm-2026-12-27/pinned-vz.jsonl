@@ -1,0 +1,4 @@
+{"backend":"vz","confinement":"sandbox","hypervisor":"hvf (aarch64)","guest_vm":true}
+{"id":"j-661d349134b0","state":"aborted","reason":"guest_setup_failed","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":8192,"artifacts_removed":0,"at":1798370840.181}}
+{"id":"j-a2f2f413617d","state":"exited","reason":null,"cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":5718016,"artifacts_removed":1,"at":1798370732.238}}
+{"id":"j-efea71bce10e","state":"exited","reason":null,"cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798370659.907}}

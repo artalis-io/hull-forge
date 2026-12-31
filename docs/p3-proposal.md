@@ -1,5 +1,7 @@
 # P3 proposal · isolated execution
 
+Historical proposal. Follow the [current integration](hull-vm-integration.md) for disposable jobs.
+
 The [agreed v1 scope](jobs-v1.md) starts with disposable jobs. The following original proposal includes longer-term workspace features.
 
 Review the independent [Hull-VM workspace and job contract](hull-vm-workspace-proposal.md) first. No VM API is assumed available. Require maintainer decisions on the sidecar capability, supported platforms, runner and image provenance, quotas, lease recovery and artifact policy.

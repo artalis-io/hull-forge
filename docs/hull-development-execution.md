@@ -1,6 +1,6 @@
 # Proposed Hull development execution contract
 
-Draft for upstream review · 20 December 2026 · no Hull or Hull-VM source changes
+Historical host-backend proposal · 20 December 2026. The [Hull-VM integration decision](jobs-v1.md) takes precedence. This optional host design is outside the critical path and cannot serve as an automatic fallback.
 
 ## Decision requested
 

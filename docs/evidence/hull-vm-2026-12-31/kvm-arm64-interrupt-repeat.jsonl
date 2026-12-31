@@ -1,0 +1,25 @@
+{"mode":"interrupt","op":"9f4183c135604ab88551df1441bc38f7-job","stageOp":"2acfcad9c43f466fac7121fc26dee038-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"firecracker","confinement":"jailer","hypervisor":"kvm (aarch64)","guest_vm":true}}
+{"mode":"interrupt","input":"i-2d1d654c239f","intent":"1e39b1ff4a35299a6487d2d13a388bd117eac6bd330413ff2d64a09573a1dd15","stageMs":2}
+{"mode":"interrupt","id":"j-8014308ab1ca","admission":"uncertain","submissions":1,"interrupted":true}
+{"mode":"interrupt","state":"exited","exit":0,"reason":null,"elapsedMs":831,"cursor":{"after":5,"stdout":65,"stderr":0},"truncated":{"stdout":0,"stderr":0},"passed":true,"failed":false}
+{"mode":"interrupt","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798677400.798},"outcome":"accepted","totalMs":1242}
+{"mode":"interrupt","op":"eff30dab6d914452baeea2180d8d82df-job","stageOp":"2acfcad9c43f466fac7121fc26dee038-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"firecracker","confinement":"jailer","hypervisor":"kvm (aarch64)","guest_vm":true}}
+{"mode":"interrupt","input":"i-2d1d654c239f","intent":"ba020caf6341c00cd5dfd58cdbb0eebc87018544bfa3c7be98b246ccd379ce90","stageMs":1}
+{"mode":"interrupt","id":"j-8a15fb1f8ec2","admission":"uncertain","submissions":1,"interrupted":true}
+{"mode":"interrupt","state":"exited","exit":0,"reason":null,"elapsedMs":785,"cursor":{"after":5,"stdout":65,"stderr":0},"truncated":{"stdout":0,"stderr":0},"passed":true,"failed":false}
+{"mode":"interrupt","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798677402.065},"outcome":"accepted","totalMs":1161}
+{"mode":"interrupt","op":"92b78eefbb9b4234925ccc881349b528-job","stageOp":"2acfcad9c43f466fac7121fc26dee038-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"firecracker","confinement":"jailer","hypervisor":"kvm (aarch64)","guest_vm":true}}
+{"mode":"interrupt","input":"i-2d1d654c239f","intent":"43e21fcd3f212084045a7d7f17ecb1e1b1db4440561f77372d8709851b51fee0","stageMs":1}
+{"mode":"interrupt","id":"j-bdbf382ee04a","admission":"uncertain","submissions":1,"interrupted":true}
+{"mode":"interrupt","state":"exited","exit":0,"reason":null,"elapsedMs":778,"cursor":{"after":5,"stdout":65,"stderr":0},"truncated":{"stdout":0,"stderr":0},"passed":true,"failed":false}
+{"mode":"interrupt","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798677403.329},"outcome":"accepted","totalMs":1143}
+{"mode":"interrupt","op":"58615994e8ca42cca48006f9a0a7e9a4-job","stageOp":"2acfcad9c43f466fac7121fc26dee038-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"firecracker","confinement":"jailer","hypervisor":"kvm (aarch64)","guest_vm":true}}
+{"mode":"interrupt","input":"i-2d1d654c239f","intent":"a9c5592cf9085cba5e4878620f8a4ec2203f0fa9ff4b5ca960c4b9cf5bf8d919","stageMs":2}
+{"mode":"interrupt","id":"j-53e5321a5541","admission":"uncertain","submissions":1,"interrupted":true}
+{"mode":"interrupt","state":"exited","exit":0,"reason":null,"elapsedMs":762,"cursor":{"after":5,"stdout":65,"stderr":0},"truncated":{"stdout":0,"stderr":0},"passed":true,"failed":false}
+{"mode":"interrupt","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798677404.585},"outcome":"accepted","totalMs":1139}
+{"mode":"interrupt","op":"1aff06c0e8e24ed5ad325d345952464d-job","stageOp":"2acfcad9c43f466fac7121fc26dee038-pass","tree":"24f962e832ffc5bf2fb9d30bc47c6ab20d5200c1068e22493862cff4e324d7ee","image":"b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19","host":{"backend":"firecracker","confinement":"jailer","hypervisor":"kvm (aarch64)","guest_vm":true}}
+{"mode":"interrupt","input":"i-2d1d654c239f","intent":"4b715441154e20b2bb9fd396612a0719afce192fda9393e3be6eefe07dae03d9","stageMs":1}
+{"mode":"interrupt","id":"j-8507166cb09c","admission":"uncertain","submissions":1,"interrupted":true}
+{"mode":"interrupt","state":"exited","exit":0,"reason":null,"elapsedMs":742,"cursor":{"after":5,"stdout":65,"stderr":0},"truncated":{"stdout":0,"stderr":0},"passed":true,"failed":false}
+{"mode":"interrupt","cleanup":{"reason":"deleted","vm":"reaped","slot":"freed","drives_removed":0,"bytes_reclaimed":12288,"artifacts_removed":0,"at":1798677405.814},"outcome":"accepted","totalMs":1124}
