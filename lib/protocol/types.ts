@@ -26,8 +26,9 @@ export type KeyLimits = {
     max_prompt_tokens?: number, max_tokens?: number, max_concurrent_streams?: number,
     require_stream?: boolean, queue?: number, tokens_per_day?: number, node_tokens_per_day?: number
 }
+export type ReasoningEffort = "low"
 export type Catalog = { models: Model[], limits: KeyLimits }
-export type Request = { model: string, messages: Message[], tools: Schema[], maxTokens: number, requireTool?: true }
+export type Request = { model: string, messages: Message[], tools: Schema[], maxTokens: number, requireTool?: true, reasoningEffort?: ReasoningEffort }
 export type Usage = { cached_tokens?: number, reasoning_tokens?: number, prompt_tokens?: number, completion_tokens?: number, total_tokens?: number }
 export type Failure = {
     kind: "failure", code: string, status?: number, retryAfterMs?: number,

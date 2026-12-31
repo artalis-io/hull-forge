@@ -3,6 +3,7 @@ import { sessionTurns, promptCharacters, validModelLimits } from "../protocol/li
 import { inspections } from "../project/input.ts";
 import type { Inspection } from "../project/input.ts";
 import { check } from "../protocol/types.ts";
+import type { ReasoningEffort } from "../protocol/types.ts";
 
 export const release = "0.1.2";
 export const version = "Hull Forge " + release;
@@ -14,6 +15,7 @@ export const usage = [
     "--engineering adds a selection inventory and multi-range reads in headless development.",
     "--required-final-tool needs --provider herding --batch-edits --requests N and advertised required single-call support.",
     "--token-budget N requires counted admission on a pinned Herding Sparks deployment and --requests N.",
+    "--reasoning-effort low opts into low reasoning effort only for Herding Sparks models that explicitly advertise it.",
     "--requests N caps headless development inference including probes, retries and compaction (2-96).",
     "Development defaults: --tool-calls 64 --rounds 48 --timeout 900 (seconds, includes final answer).",
     "--profile qualification restores 8 calls, 12 rounds, 180 seconds and bounded snapshots.",
@@ -44,6 +46,7 @@ export const usage = [
 export function options(args: string[], fallback: string) {
     let model = fallback, provider = "compatible", window = 8192, output = 1024;
     let engineering = false;
+    let reasoningEffort: ReasoningEffort | undefined;
     let requests: number | undefined, tokenBudget: number | undefined;
     let profile = "development", calls = 64, rounds = 48, seconds = 900;
     const overrides = new Set<string>();
@@ -68,7 +71,7 @@ export function options(args: string[], fallback: string) {
             continue;
         }
         const flag = args[i];
-        if (["--profile", "--tool-calls", "--rounds", "--requests", "--token-budget", "--timeout", "--context", "--output"].includes(flag)) {
+        if (["--profile", "--tool-calls", "--rounds", "--requests", "--token-budget", "--reasoning-effort", "--timeout", "--context", "--output"].includes(flag)) {
             check(!overrides.has(flag), "duplicate_limit");
             overrides.add(flag);
         }
@@ -77,6 +80,12 @@ export function options(args: string[], fallback: string) {
         case "--tool-calls": calls = Number(take()); break;
         case "--engineering": engineering = true; break;
         case "--token-budget": tokenBudget = Number(take()); break;
+        case "--reasoning-effort": {
+            const effort = take();
+            check(effort === "low", "invalid_reasoning_effort");
+            reasoningEffort = effort;
+            break;
+        }
         case "--requests": requests = Number(take()); break;
         case "--rounds": rounds = Number(take()); break;
         case "--timeout": seconds = Number(take()); break;
@@ -153,6 +162,8 @@ export function options(args: string[], fallback: string) {
     check(!reuse || ((!experiment || paired) && !probe && !review && !exportPatch && !list), "invalid_reuse");
     check(tokenBudget === undefined || (requests && discovered && !reconcile && !inspection && !locate && !probe &&
         Number.isSafeInteger(tokenBudget) && tokenBudget > 0), "invalid_token_budget");
+    check(!reasoningEffort || (provider === "herding" && !probe && !review && !exportPatch && !list && !inspection && !locate),
+        "invalid_reasoning_effort");
     check(!requireFinalTool || (batches && requests && discovered && !reconcile && !inspection), "invalid_final_tool_mode");
     check(!batches || (writable.length && !experiment && !probe && !review && !exportPatch && !list && !repairFrom), "invalid_batch_mode");
     check(!planner || ((!experiment || paired) && !probe && !review && !exportPatch && !list && !repairFrom), "invalid_planner");
@@ -165,6 +176,6 @@ export function options(args: string[], fallback: string) {
     if (projectTokens !== undefined)
         check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
             projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
-    return { limits, tokenBudget, requireFinalTool, engineering, requests, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    return { limits, tokenBudget, reasoningEffort, requireFinalTool, engineering, requests, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }
