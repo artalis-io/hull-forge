@@ -7,6 +7,18 @@ function rejects(fn: () => void, expected: string) {
     test.eq(code, expected);
 }
 
+test("event feed exposes latest sequence and retained snapshot count", () => {
+    const feed = new EventFeed<{ value: string }>();
+    test.eq(feed.latest, 0);
+    test.eq(feed.snapshotCount(), 0);
+    feed.publish({ value: "1" });
+    test.eq(feed.latest, 1);
+    test.eq(feed.snapshotCount(), 1);
+    for (let i = 2; i <= 257; i++) feed.publish({ value: String(i) });
+    test.eq(feed.latest, 257);
+    test.eq(feed.snapshotCount(), 256);
+});
+
 test("event cursors bound replay and isolate observers", () => {
     const feed = new EventFeed<{ value: string }>();
     const detach = feed.subscribe(0, e => { e.value = "changed"; });
