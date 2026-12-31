@@ -2,7 +2,7 @@
 import type { HttpStream, HttpStreamOptions } from "hull:http-client";
 import { sseClient } from "hull:sse-client";
 import { Fault, check, record } from "../protocol/types.ts";
-import type { Catalog, Frame, Model, Provider, Request, Stream, Failure, InferenceMeter } from "../protocol/types.ts";
+import type { Catalog, Frame, Model, Provider, ReasoningEffort, Request, Stream, Failure, InferenceMeter } from "../protocol/types.ts";
 import { waiting } from "../protocol/cancel.ts";
 import type { Cancellation } from "../protocol/cancel.ts";
 import { collect } from "./response.ts";
@@ -10,7 +10,7 @@ import { budget } from "../context/budget.ts";
 import { admission, chatBody, decode } from "./gateway.ts";
 
 export type Open = (method: string, url: string, options: HttpStreamOptions, deployment?: string) => Promise<HttpStream>;
-export type GatewayOptions = { meter?: InferenceMeter, maxOutput?: number, maxContext?: number, confirmTarget?: (served: string) => void }
+export type GatewayOptions = { meter?: InferenceMeter, maxOutput?: number, maxContext?: number, reasoningEffort?: ReasoningEffort, confirmTarget?: (served: string) => void }
 export type Inspect = (event: string, fields: Record<string, unknown>) => void;
 export class GatewayError extends Fault {
     readonly failure: Failure;
@@ -48,6 +48,7 @@ export abstract class ChatCompletions implements Provider {
     private probeTools: boolean;
     private gatewayOptions: GatewayOptions;
     private expected = new Map<string, string>();
+    private reasoning = new Map<string, ReasoningEffort>();
     constructor(origin: string, probeTools = false, inspect: Inspect = () => {},
         open: Open,
         gatewayOptions: GatewayOptions = {}) {
@@ -122,6 +123,11 @@ export abstract class ChatCompletions implements Provider {
             if (model) {
                 this.gatewayOptions.meter?.confirmLimits?.(model, catalog.limits);
                 check(!model.hs_route, "route_not_authorized");
+                const effort = this.gatewayOptions.reasoningEffort;
+                if (effort) {
+                    check(model.reasoningEfforts?.includes(effort), "unsupported_reasoning_effort");
+                    this.reasoning.set(model.id, effort);
+                }
                 const served = model.hs_serves ?? model.id;
                 this.gatewayOptions.confirmTarget?.(served);
                 this.expected.set(model.id, served);
@@ -140,6 +146,10 @@ export abstract class ChatCompletions implements Provider {
 
     protected completion(request: Request, stop: Cancellation, format?: Record<string, unknown>): Stream {
         stop.check();
+        const confirmedEffort = this.reasoning.get(request.model);
+        check(!this.gatewayOptions.reasoningEffort || confirmedEffort === this.gatewayOptions.reasoningEffort,
+            "unsupported_reasoning_effort");
+        if (confirmedEffort && !request.reasoningEffort) request = { ...request, reasoningEffort: confirmedEffort };
         const reservation = this.gatewayOptions.meter?.reserve(request);
         if (reservation) request = { ...request, maxTokens: reservation.maxTokens };
         let finished = false;

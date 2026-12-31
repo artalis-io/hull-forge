@@ -82,7 +82,9 @@ export function chatBody(request: Request, allowance?: TokenAllowance) {
         return { role: m.role, content: m.content };
     });
     check(!request.requireTool || request.tools.length === 1, "invalid_tool_choice");
+    check(request.reasoningEffort === undefined || request.reasoningEffort === "low", "invalid_reasoning_effort");
     return { ...(request.requireTool ? { tool_choice: "required", parallel_tool_calls: false } : {}),
+        ...(request.reasoningEffort ? { reasoning_effort: request.reasoningEffort } : {}),
         model: request.model, messages,
         // Older gateways expect max_tokens. Omitting it makes unsupported admission fail closed.
         ...(allowance ? { hs_budget: { version: 1, definition: allowance.definition,

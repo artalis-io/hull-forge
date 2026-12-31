@@ -396,3 +396,42 @@ test("only terminal usage settles an over-limit stream before refusal", async ()
         test.eq(meter.report().tokenBudget?.reserved, complete ? 0 : 1000);
     }
 });
+
+test("reasoning_effort=low sends only when explicitly advertised and fails closed otherwise", async () => {
+    const supported = { data: [{ id: "local", context_length: 8192, hs_reasoning: { version: 1, efforts: ["low"] } }] };
+    const bodies: string[] = [];
+    const openSupported: Open = async (_, url, opts) => {
+        if (url.endsWith("/models")) return response(JSON.stringify(supported));
+        if (url.endsWith("/hs/key")) return response(JSON.stringify(key));
+        bodies.push(String(opts.body));
+        return response(answer);
+    };
+    await projectTurn("example.invalid", "local", { prompt: "test", files: [{ path: "a", content: "x" }] },
+        [], new Stop(), openSupported, { tools: [] });
+    test.eq(JSON.parse(bodies[0]).reasoning_effort, undefined);
+
+    await projectTurn("example.invalid", "local", { prompt: "test", files: [{ path: "a", content: "x" }] },
+        [], new Stop(), openSupported, { tools: [], reasoningEffort: "low" });
+    test.eq(JSON.parse(bodies[1]).reasoning_effort, "low");
+
+    for (const catalog of [
+        models,
+        { data: [{ id: "local", hs_serves: "pinned", hs_reasoning: { version: 1, efforts: ["low"] } }] },
+        { data: [{ id: "local", hs_reasoning: { version: 2, efforts: ["low"] } }] }
+    ]) {
+        let posts = 0;
+        const openUnsupported: Open = async (method, url) => {
+            if (method === "POST") posts++;
+            if (url.endsWith("/models")) return response(JSON.stringify(catalog));
+            if (url.endsWith("/hs/key")) return response(JSON.stringify(key));
+            return response(answer);
+        };
+        let code = "";
+        try {
+            await projectTurn("example.invalid", "local", { prompt: "test", files: [{ path: "a", content: "x" }] },
+                [], new Stop(), openUnsupported, { tools: [], reasoningEffort: "low" });
+        } catch (e) { code = e instanceof Error ? e.message : String(e); }
+        test.eq(code, "unsupported_reasoning_effort");
+        test.eq(posts, 0);
+    }
+});

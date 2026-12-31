@@ -198,7 +198,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
                 provider: (confirmTarget, tools) => provider === "compatible"
                     ? new Compatible(endpoint, model, opt.window, opt.output, open, { confirmTarget, meter })
                     : new HerdingSparks(host, tools, undefined, open, { confirmTarget, meter,
-                        maxContext: opt.window, maxOutput: opt.output })
+                        maxContext: opt.window, maxOutput: opt.output, reasoningEffort: opt.reasoningEffort })
             });
             const trace = panel?.trace && toolTrace(panel.trace);
             const counters = panel?.activity && activity(meter, opt.window, opt.limits?.calls ?? 8, prior?.events);

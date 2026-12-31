@@ -250,3 +250,19 @@ test("timer reads accept current revisions across profiles and refuse stale or m
             test.eq((await run(bad))[0].content,"invalid_arguments");
     }
 });
+
+test("reasoning effort is opt-in and restricted to Herding Sparks", () => {
+    const job = ["--provider", "herding", "--headless", "--include", "a", "task"];
+    test.eq(options(job, "a").reasoningEffort, undefined);
+    test.eq(options(["--reasoning-effort", "low", ...job], "a").reasoningEffort, "low");
+    for (const invalid of [
+        ["--reasoning-effort", "low", "--headless", "--include", "a", "task"],
+        ["--reasoning-effort", "high", ...job],
+        ["--reasoning-effort", "low", "--reasoning-effort", "low", ...job],
+        ["--provider", "herding", "--reasoning-effort", "low", "--list", "--include", "a"]
+    ]) {
+        let denied = false;
+        try { options(invalid, "a"); } catch { denied = true; }
+        test.ok(denied);
+    }
+});
