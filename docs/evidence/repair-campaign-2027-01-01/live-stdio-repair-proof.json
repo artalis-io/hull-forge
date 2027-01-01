@@ -1,0 +1,226 @@
+{
+  "taskId": "bf-01-wire-timestamp",
+  "sessionMode": "shared-session (forge --stdio)",
+  "turn1": {
+    "overlaySha": "119e59eb182598c751f68ce44de67aaee18f71177fbec6748b4378eda9121f53",
+    "patchFiles": [
+      "lib/hullvm/client.ts"
+    ],
+    "usage": {
+      "requestLimit": 6,
+      "cache": {
+        "requests": 4,
+        "cachedInput": 2816,
+        "uncachedInput": 11647
+      },
+      "requests": 4,
+      "unreported": 0,
+      "input": 14463,
+      "output": 950,
+      "qualification": {
+        "probesExecuted": 1,
+        "probesReused": 0,
+        "invalidations": 0,
+        "activeEntries": 1,
+        "lastInvalidationReason": null
+      }
+    },
+    "wallMs": 21787,
+    "oracleVm": {
+      "ok": true,
+      "command": "test",
+      "job": "j-9fdc1b7cb319",
+      "op": "7f2334b25b4b4b3790b12c1969227c63-job",
+      "stageOp": "7f2334b25b4b4b3790b12c1969227c63-stage",
+      "input": "i-00a50e910b1d",
+      "tree": "00f0bbf2e7ecbe9b0cdc9428917afee4765a34f46577bfdeccee5618b2300ac2",
+      "overlay": "119e59eb182598c751f68ce44de67aaee18f71177fbec6748b4378eda9121f53",
+      "recipe": "01e320a95dc8b57092659768c4d3c40a6c6196fe0b85c54484dc96de1f84f891",
+      "state": "exited",
+      "exitCode": 1,
+      "outcome": "rejected",
+      "passed": false,
+      "elapsedMs": 1157,
+      "stageMs": 30,
+      "totalMs": 1886,
+      "exported": null,
+      "cleanup": {
+        "reason": "deleted",
+        "vm": "reaped",
+        "slot": "freed",
+        "drives_removed": 0,
+        "bytes_reclaimed": 12288,
+        "artifacts_removed": 0,
+        "at": 1798793069.468
+      },
+      "diagnostic": {
+        "operation": "7f2334b25b4b4b3790b12c1969227c63-job",
+        "tree": "00f0bbf2e7ecbe9b0cdc9428917afee4765a34f46577bfdeccee5618b2300ac2",
+        "overlay": "119e59eb182598c751f68ce44de67aaee18f71177fbec6748b4378eda9121f53",
+        "recipe": "01e320a95dc8b57092659768c4d3c40a6c6196fe0b85c54484dc96de1f84f891",
+        "state": "exited",
+        "exitCode": 1,
+        "reason": null,
+        "truncated": false,
+        "excerpt": "stdout: | --- test_hullvm.ts --- | PASS VM framing refuses partial replies, wrong protocol, invalid shape and excessive requests | PASS A1 refuses weaker controls, wrong images and non-VM execution | PASS A2 stage, restart, replay old success as unavailable and explicitly stage fresh | PASS A3 independent offsets preserve binary output and refuse cursor gaps | PASS A4 empty long poll never completes and bad cursors, gaps and oversized pages fail | PASS A5 binary exports use one encoded segment, verify bytes and reject missing or refused artifacts | PASS VM grant expires before admission and lost replies never cause another launch | PASS VM reconciliation keeps unknown, cleaned and conflicting operations out of acceptance | PASS VM dropped event stream closes without committing offsets | | --- test_oracle.ts --- | FAIL oracle bf-01: validates positive finite timestamps | test.ok failed | | 9/10 tests passed, 1 failed |"
+      }
+    },
+    "existingVm": {
+      "ok": true,
+      "command": "test",
+      "job": "j-fe3e94dddff7",
+      "op": "e75f46a4e95b496a8d30aab4f599f2ef-job",
+      "stageOp": "e75f46a4e95b496a8d30aab4f599f2ef-stage",
+      "input": "i-a3fb0158e882",
+      "tree": "2b5ccab18dcd5dd71fa53f5b4e05f05a1fb2b37df8fb345f23ce285581d2da52",
+      "overlay": "119e59eb182598c751f68ce44de67aaee18f71177fbec6748b4378eda9121f53",
+      "recipe": "aa4ed7a7feaee5aa5b30f0a0d8ee498b415111280dbc2173eb2d8bd8905aa362",
+      "state": "exited",
+      "exitCode": 0,
+      "outcome": "accepted",
+      "passed": true,
+      "elapsedMs": 851,
+      "stageMs": 29,
+      "totalMs": 1707,
+      "exported": null,
+      "cleanup": {
+        "reason": "deleted",
+        "vm": "reaped",
+        "slot": "freed",
+        "drives_removed": 0,
+        "bytes_reclaimed": 12288,
+        "artifacts_removed": 0,
+        "at": 1798793071.483
+      },
+      "diagnostic": {
+        "operation": "e75f46a4e95b496a8d30aab4f599f2ef-job",
+        "tree": "2b5ccab18dcd5dd71fa53f5b4e05f05a1fb2b37df8fb345f23ce285581d2da52",
+        "overlay": "119e59eb182598c751f68ce44de67aaee18f71177fbec6748b4378eda9121f53",
+        "recipe": "aa4ed7a7feaee5aa5b30f0a0d8ee498b415111280dbc2173eb2d8bd8905aa362",
+        "state": "exited",
+        "exitCode": 0,
+        "reason": null,
+        "truncated": false,
+        "excerpt": "stdout: | --- test_hullvm.ts --- | PASS VM framing refuses partial replies, wrong protocol, invalid shape and excessive requests | PASS A1 refuses weaker controls, wrong images and non-VM execution | PASS A2 stage, restart, replay old success as unavailable and explicitly stage fresh | PASS A3 independent offsets preserve binary output and refuse cursor gaps | PASS A4 empty long poll never completes and bad cursors, gaps and oversized pages fail | PASS A5 binary exports use one encoded segment, verify bytes and reject missing or refused artifacts | PASS VM grant expires before admission and lost replies never cause another launch | PASS VM reconciliation keeps unknown, cleaned and conflicting operations out of acceptance | PASS VM dropped event stream closes without committing offsets | | 9/9 tests passed |"
+      }
+    },
+    "accepted": false
+  },
+  "sanitizedDiagnostic": "stdout: | --- test_hullvm.ts --- | PASS VM framing refuses partial replies, wrong protocol, invalid shape and excessive requests | PASS A1 refuses weaker controls, wrong images and non-VM execution | PASS A2 stage, restart, replay old success as unavailable and explicitly stage fresh | PASS A3 independent offsets preserve binary output and refuse cursor gaps | PASS A4 empty long poll never completes and bad cursors, gaps and oversized pages fail | PASS A5 binary exports use one encoded segment, verify bytes and reject missing or refused artifacts | PASS VM grant expires before admission and lost replies never cause another launch | PASS VM reconciliation keeps unknown, cleaned and conflicting operations out of acceptance | PASS VM dropped event stream closes without committing offsets | | --- test_oracle.ts --- | FAIL oracle bf-01: validates positive finite timestamps | test.ok failed | | 9/10 tests passed, 1 failed |",
+  "turn2Repair": {
+    "boundOverlaySha": "119e59eb182598c751f68ce44de67aaee18f71177fbec6748b4378eda9121f53",
+    "repairedOverlaySha": "ecce8e9dc40be1a76f13a75b0031fadf1a49c62c66cc1fbc7ce963c8a45f5024",
+    "patchFiles": [
+      "lib/hullvm/client.ts",
+      "tests/test_hullvm.ts"
+    ],
+    "usageCumulative": {
+      "requestLimit": 6,
+      "cache": {
+        "requests": 6,
+        "cachedInput": 5632,
+        "uncachedInput": 24016
+      },
+      "requests": 6,
+      "unreported": 0,
+      "input": 29648,
+      "output": 3217,
+      "qualification": {
+        "probesExecuted": 1,
+        "probesReused": 1,
+        "invalidations": 0,
+        "activeEntries": 1,
+        "lastInvalidationReason": null
+      }
+    },
+    "repairRequestsDelta": 2,
+    "wallMs": 41388,
+    "baselineTestCounts": {
+      "tests/test_hullvm.ts": 9
+    },
+    "repairedTestCounts": {
+      "tests/test_hullvm.ts": 10
+    },
+    "weakened": false,
+    "outOfScope": [],
+    "oracleVm": {
+      "ok": true,
+      "command": "test",
+      "job": "j-c3bd47511317",
+      "op": "ff3c16c512324277aa7bd2fa840c505f-job",
+      "stageOp": "ff3c16c512324277aa7bd2fa840c505f-stage",
+      "input": "i-652716f1a9bf",
+      "tree": "3e0b6240cff75b8bd609c91c607a700fe6cfcab42d45ebc7f370e6b21e84851d",
+      "overlay": "ecce8e9dc40be1a76f13a75b0031fadf1a49c62c66cc1fbc7ce963c8a45f5024",
+      "recipe": "7c3ff2dd3642925d7af0904eb8a3749fd3a1108f1c1ad591115eaf8c83446961",
+      "state": "exited",
+      "exitCode": 0,
+      "outcome": "accepted",
+      "passed": true,
+      "elapsedMs": 987,
+      "stageMs": 31,
+      "totalMs": 1706,
+      "exported": null,
+      "cleanup": {
+        "reason": "deleted",
+        "vm": "reaped",
+        "slot": "freed",
+        "drives_removed": 0,
+        "bytes_reclaimed": 12288,
+        "artifacts_removed": 0,
+        "at": 1798793114.906
+      },
+      "diagnostic": {
+        "operation": "ff3c16c512324277aa7bd2fa840c505f-job",
+        "tree": "3e0b6240cff75b8bd609c91c607a700fe6cfcab42d45ebc7f370e6b21e84851d",
+        "overlay": "ecce8e9dc40be1a76f13a75b0031fadf1a49c62c66cc1fbc7ce963c8a45f5024",
+        "recipe": "7c3ff2dd3642925d7af0904eb8a3749fd3a1108f1c1ad591115eaf8c83446961",
+        "state": "exited",
+        "exitCode": 0,
+        "reason": null,
+        "truncated": false,
+        "excerpt": "stdout: | --- test_hullvm.ts --- | PASS timestamp validation accepts positive finite numbers only | PASS VM framing refuses partial replies, wrong protocol, invalid shape and excessive requests | PASS A1 refuses weaker controls, wrong images and non-VM execution | PASS A2 stage, restart, replay old success as unavailable and explicitly stage fresh | PASS A3 independent offsets preserve binary output and refuse cursor gaps | PASS A4 empty long poll never completes and bad cursors, gaps and oversized pages fail | PASS A5 binary exports use one encoded segment, verify bytes and reject missing or refused artifacts | PASS VM grant expires before admission and lost replies never cause another launch | PASS VM reconciliation keeps unknown, cleaned and conflicting operations out of acceptance | PASS VM dropped event stream closes without committing offsets | | --- test_oracle.ts --- | PASS oracle bf-01: validates positive finite timestamps | | 11/11 tests passed |"
+      }
+    },
+    "existingVm": {
+      "ok": true,
+      "command": "test",
+      "job": "j-4f29d550d055",
+      "op": "b07e5ca653d54c0388c550398ae78326-job",
+      "stageOp": "b07e5ca653d54c0388c550398ae78326-stage",
+      "input": "i-b1510f3e64cd",
+      "tree": "22d84f326c069df8568dc65e87cb5757aa31600233b8103a2d49448443267ad6",
+      "overlay": "ecce8e9dc40be1a76f13a75b0031fadf1a49c62c66cc1fbc7ce963c8a45f5024",
+      "recipe": "4433ff2d5de9ace30ae8fe659c57e454830aefc18313e2c85be5ff4ffa9d3424",
+      "state": "exited",
+      "exitCode": 0,
+      "outcome": "accepted",
+      "passed": true,
+      "elapsedMs": 889,
+      "stageMs": 39,
+      "totalMs": 1623,
+      "exported": null,
+      "cleanup": {
+        "reason": "deleted",
+        "vm": "reaped",
+        "slot": "freed",
+        "drives_removed": 0,
+        "bytes_reclaimed": 12288,
+        "artifacts_removed": 0,
+        "at": 1798793116.84
+      },
+      "diagnostic": {
+        "operation": "b07e5ca653d54c0388c550398ae78326-job",
+        "tree": "22d84f326c069df8568dc65e87cb5757aa31600233b8103a2d49448443267ad6",
+        "overlay": "ecce8e9dc40be1a76f13a75b0031fadf1a49c62c66cc1fbc7ce963c8a45f5024",
+        "recipe": "4433ff2d5de9ace30ae8fe659c57e454830aefc18313e2c85be5ff4ffa9d3424",
+        "state": "exited",
+        "exitCode": 0,
+        "reason": null,
+        "truncated": false,
+        "excerpt": "stdout: | --- test_hullvm.ts --- | PASS timestamp validation accepts positive finite numbers only | PASS VM framing refuses partial replies, wrong protocol, invalid shape and excessive requests | PASS A1 refuses weaker controls, wrong images and non-VM execution | PASS A2 stage, restart, replay old success as unavailable and explicitly stage fresh | PASS A3 independent offsets preserve binary output and refuse cursor gaps | PASS A4 empty long poll never completes and bad cursors, gaps and oversized pages fail | PASS A5 binary exports use one encoded segment, verify bytes and reject missing or refused artifacts | PASS VM grant expires before admission and lost replies never cause another launch | PASS VM reconciliation keeps unknown, cleaned and conflicting operations out of acceptance | PASS VM dropped event stream closes without committing offsets | | 10/10 tests passed |"
+      }
+    },
+    "accepted": true
+  }
+}

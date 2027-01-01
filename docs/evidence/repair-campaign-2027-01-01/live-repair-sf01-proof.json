@@ -1,0 +1,41 @@
+{
+  "sourceTask": "sf-01-diagnostic-excerpt",
+  "sourceArm": "mistral-profileA-4x8-stream240-v1",
+  "boundOverlaySha": "e8771cc007b32e885516f4ca3de9a8da05252526c106b6dd0a38a85aaf03a20c",
+  "repairedOverlaySha": "6af5c74a7cb8f428c2b4f9daebdf3c1df08a87da32965298a2e92324818f353b",
+  "sanitizedDiagnostic": "stdout: | --- test_s2.ts --- | PASS edit_batch checks every grant and revision before publishing either file | PASS task steps remain separate from obligations and revision-scoped evidence | PASS external verification correlates one untrusted report and never establishes acceptance | PASS repair requires an explicit matching failure and consumes only one handoff | FAIL bounded failure excerpts clip with an ellipsis and validate their inputs | test.ok failed | PASS review navigation wraps and follows paths across changes to the pending set | PASS host selection stays independent of session grants and agent switches | PASS saved review, export and verification agree on the approved revision and pending state | PASS selective decisions invalidate review and undo preserves accepted files | PASS compact failure output requires operator selection before losing evidence, rejects controls and still requires a fresh handoff | | 9/10 tests passed, 1 failed |",
+  "repairForgeRc": 1,
+  "repairForgeError": "terminal_call_failed",
+  "repairUsage": {
+    "requestLimit": 3,
+    "cache": {
+      "requests": 3,
+      "cachedInput": 0,
+      "uncachedInput": 7493
+    },
+    "requests": 3,
+    "unreported": 0,
+    "input": 7493,
+    "output": 4511
+  },
+  "repairWallMs": 84321,
+  "repairTiming": {
+    "monotonicMs": 84321,
+    "wallClockMs": 84321,
+    "sleepDriftMs": 0,
+    "sleepDetected": false
+  },
+  "baselineTestCounts": {
+    "tests/test_s2.ts": 9
+  },
+  "repairedTestCounts": {
+    "tests/test_s2.ts": 10
+  },
+  "weakened": false,
+  "outOfScope": [],
+  "verifyOracleMs": 0,
+  "verifyExistingMs": 0,
+  "oracleVm": null,
+  "existingVm": null,
+  "independentlyAccepted": false
+}

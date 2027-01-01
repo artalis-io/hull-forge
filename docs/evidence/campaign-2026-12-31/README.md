@@ -1,5 +1,7 @@
 # Protocol Correctness & Budget-Sensitivity Campaign — 2026-12-31
 
+> **Inference-Mode Provenance Correction (2027-01-01)**: Original run JSONs are preserved unmodified. Direct inspection of `spark-3eb0` (`hs-infer inspect mistral5-nano-e32-sm121-tp1 --json`, recipe `sha256: 128ebf89823164f9752c5aaea563a957ac229776d3c8bbdb3d415e84a39b565b`) confirmed that the served Mistral deployment launches with `--speculative-config {"method":"mtp","num_speculative_tokens":3}` while `/v1/chat/completions` reports `metrics.speculative_decoding: null` (tracked in `herdingsparks/herding-sparks#620`). **Do not treat these runs as confirmed non-speculative ordinary inference.**
+
 Interleaved repeat of the frozen `ab55b7d` baseline alongside the decomposed
 protocol-correctness fixes (`feat/protocol-correctness`, `3635a5d`) and a
 three-point budget-sensitivity sweep (`4x8`, `8x16`, `16x32`).

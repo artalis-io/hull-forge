@@ -1,5 +1,7 @@
 # Reasoning Effort (`reasoning_effort=low`) Paired Ablation — 2026-12-31
 
+> **Inference-Mode Provenance Correction (2027-01-01)**: Original run JSONs are preserved unmodified. Direct inspection of `spark-3eb0` (`hs-infer inspect mistral5-nano-e32-sm121-tp1 --json`, recipe `sha256: 128ebf89823164f9752c5aaea563a957ac229776d3c8bbdb3d415e84a39b565b`) confirmed that the served Mistral deployment launches with `--speculative-config {"method":"mtp","num_speculative_tokens":3}` while `/v1/chat/completions` reports `metrics.speculative_decoding: null` (tracked in `herdingsparks/herding-sparks#620`). **Do not treat these runs as confirmed non-speculative ordinary inference.**
+
 Paired ablation comparing opt-in `--reasoning-effort low` against the frozen
 `forge-baseline-v0.1.2-mistral5-nano` baseline (`ab55b7d`) with **all
 context-acquisition changes disabled** so effects are attributed independently.

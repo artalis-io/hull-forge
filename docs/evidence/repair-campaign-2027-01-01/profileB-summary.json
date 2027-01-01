@@ -1,0 +1,167 @@
+{
+  "arm": "mistral-profileB-3p1-stream240-v1",
+  "inferenceMode": "ordinary",
+  "tasks": 7,
+  "completed": 6,
+  "correct": 6,
+  "verifiedTasks": 6,
+  "independentlyAccepted": 6,
+  "completionRateBps": 8571,
+  "correctnessRateBps": 8571,
+  "independentAcceptanceRateBps": 8571,
+  "totalTokens": 64280,
+  "missingTokenReports": 0,
+  "tokensPerAcceptedTask": 10713,
+  "supervisorTokens": 0,
+  "missingSupervisorTokenReports": 0,
+  "toolCalls": 15,
+  "failedToolCalls": 1,
+  "toolErrorRateBps": 667,
+  "requestBudgetExhaustedCount": 1,
+  "requestBudgetExhaustionRateBps": 1429,
+  "wallMs": 246306,
+  "agentWallMs": 213470,
+  "verificationWallMs": 32836,
+  "verificationOverheadBps": 1333,
+  "meanWallMs": 35187,
+  "p95WallMs": 46385,
+  "wallMsPerAcceptedTask": 41051,
+  "inferenceCostMicros": 0,
+  "missingCostReports": 7,
+  "humanInterventions": 0,
+  "humanInterventionsPerAcceptedTask": 0,
+  "recoveryAttempts": 1,
+  "recoverySuccesses": 1,
+  "recoveryRateBps": 10000,
+  "regressions": 0,
+  "regressionRateBps": 0,
+  "regressionRateAmongVerifiedBps": 0,
+  "byCategory": {
+    "bug_fix": {
+      "category": "bug_fix",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "small_feature": {
+      "category": "small_feature",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "refactoring": {
+      "category": "refactoring",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "test_creation": {
+      "category": "test_creation",
+      "tasks": 1,
+      "completed": 0,
+      "correct": 0,
+      "independentlyAccepted": 0,
+      "regressions": 0
+    },
+    "build_diagnosis": {
+      "category": "build_diagnosis",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "multi_file": {
+      "category": "multi_file",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "failed_attempt_recovery": {
+      "category": "failed_attempt_recovery",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    }
+  },
+  "byRole": {
+    "supervisor": {
+      "role": "supervisor",
+      "runs": 0,
+      "requests": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "missingTokenReports": 0,
+      "wallMs": 0,
+      "costMicros": 0,
+      "missingCostReports": 0,
+      "models": [],
+      "inferenceModes": []
+    },
+    "implementation": {
+      "role": "implementation",
+      "runs": 6,
+      "requests": 17,
+      "inputTokens": 43227,
+      "outputTokens": 10628,
+      "cachedTokens": 19712,
+      "reasoningTokens": 0,
+      "missingTokenReports": 0,
+      "wallMs": 188574,
+      "costMicros": 0,
+      "missingCostReports": 6,
+      "models": [
+        "mistral5-nano-e32-sm121-tp1@api.sparks.herdingsparks.ai"
+      ],
+      "inferenceModes": [
+        "ordinary"
+      ]
+    },
+    "review": {
+      "role": "review",
+      "runs": 0,
+      "requests": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "missingTokenReports": 0,
+      "wallMs": 0,
+      "costMicros": 0,
+      "missingCostReports": 0,
+      "models": [],
+      "inferenceModes": []
+    },
+    "repair": {
+      "role": "repair",
+      "runs": 1,
+      "requests": 3,
+      "inputTokens": 9178,
+      "outputTokens": 1247,
+      "cachedTokens": 2816,
+      "reasoningTokens": 0,
+      "missingTokenReports": 0,
+      "wallMs": 24896,
+      "costMicros": 0,
+      "missingCostReports": 1,
+      "models": [
+        "mistral5-nano-e32-sm121-tp1@api.sparks.herdingsparks.ai"
+      ],
+      "inferenceModes": [
+        "ordinary"
+      ]
+    }
+  }
+}
