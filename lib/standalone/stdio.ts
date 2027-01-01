@@ -13,6 +13,7 @@ type Client = {
     read(): string | null
     send(frame: unknown): void
     usage?(): { requests: number, input: number, output: number, unreported: number }
+    authorizeRepair?(overlayDigest: string): { granted: boolean, reason: string, addedRequests?: number }
     patch(approved: SessionResult["result"]): string
 };
 
@@ -165,6 +166,14 @@ export async function serveEditor(request: SessionRequest, client: Client) {
                     fatal = true;
                     await attempt;
                     result = { ...status(), answer: api.result().answer };
+                    break;
+                }
+                case "authorizeRepair": {
+                    const [digest] = fields("digest");
+                    check(/^[a-f0-9]{64}$/.test(digest), "invalid_overlay_digest");
+                    const current = api.changes.review().digest;
+                    check(current === digest, "stale_overlay_digest");
+                    result = client.authorizeRepair ? client.authorizeRepair(digest) : { granted: false, reason: "adaptive_budget_disabled" };
                     break;
                 }
                 default: throw new Fault("unknown_method");

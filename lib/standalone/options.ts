@@ -16,6 +16,7 @@ export const usage = [
     "--required-final-tool needs --provider herding --batch-edits --requests N and advertised required single-call support.",
     "--token-budget N requires counted admission on a pinned Herding Sparks deployment and --requests N.",
     "--reasoning-effort low opts into low reasoning effort only for Herding Sparks models that explicitly advertise it.",
+    "--adaptive-budget opts into evidence-driven bounded budget extensions under hard cumulative ceilings (disabled by default).",
     "--requests N caps headless development inference including probes, retries and compaction (2-96).",
     "Development defaults: --tool-calls 64 --rounds 48 --timeout 900 (seconds, includes final answer).",
     "--stream-life N bounds one HTTP inference stream in seconds (1-240, clamped to remaining task timeout).",
@@ -47,6 +48,7 @@ export const usage = [
 export function options(args: string[], fallback: string) {
     let model = fallback, provider = "compatible", window = 8192, output = 1024;
     let engineering = false;
+    let adaptiveBudget = false;
     let reasoningEffort: ReasoningEffort | undefined;
     let requests: number | undefined, tokenBudget: number | undefined;
     let profile = "development", calls = 64, rounds = 48, seconds = 900;
@@ -81,6 +83,7 @@ export function options(args: string[], fallback: string) {
         case "--profile": profile = take(); break;
         case "--tool-calls": calls = Number(take()); break;
         case "--engineering": engineering = true; break;
+        case "--adaptive-budget": adaptiveBudget = true; break;
         case "--token-budget": tokenBudget = Number(take()); break;
         case "--reasoning-effort": {
             const effort = take();
@@ -142,6 +145,7 @@ export function options(args: string[], fallback: string) {
     check(profile === "development" || profile === "qualification", "invalid_profile");
     const development = profile === "development" && !experiment && !repairFrom;
     check(!engineering || (development && (headless || stdio) && !inspection && !locate && !reconcile), "invalid_engineering_mode");
+    check(!adaptiveBudget || (development && (headless || stdio) && requests !== undefined && !inspection && !locate && !reconcile), "invalid_adaptive_budget");
     check(requests === undefined || (development && (headless || stdio) && Number.isSafeInteger(requests) &&
         requests >= 2 && requests <= 96), "invalid_request_limit");
     if (!development) {
@@ -182,6 +186,6 @@ export function options(args: string[], fallback: string) {
     if (projectTokens !== undefined)
         check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
             projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
-    return { limits, tokenBudget, reasoningEffort, requireFinalTool, engineering, requests, seconds, streamLife: effectiveStreamLife, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    return { limits, tokenBudget, reasoningEffort, requireFinalTool, engineering, adaptiveBudget, requests, seconds, streamLife: effectiveStreamLife, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }

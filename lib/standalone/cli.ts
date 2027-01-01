@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { TokenBudget } from "../protocol/token-budget.ts";
+import { AdaptiveBudgetController, extractAdaptiveSignals } from "../protocol/adaptive-budget.ts";
 import { crypto } from "hull:crypto";
 import { encoding } from "hull:encoding";
 import { Fault, check } from "../protocol/types.ts";
@@ -186,6 +187,27 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         const runId = crypto.randomToken(16);
         const qualificationSession = new QualificationSession();
         const credentialFingerprint = key ? encoding.hex.encode(crypto.sha256(key)) : undefined;
+        const baseImpl = opt.limits?.rounds ?? Math.max(1, (opt.requests ?? 4) - 1);
+        const baseGross = opt.requests ?? 4;
+        const baseRepair = Math.max(0, baseGross - 1 - baseImpl);
+        const baseCalls = opt.limits?.calls ?? 8;
+        const adaptive = opt.adaptiveBudget ? new AdaptiveBudgetController({
+            enabled: true,
+            baseRequests: baseGross,
+            baseImplRequests: baseImpl,
+            baseRepairRequests: baseRepair,
+            baseToolCalls: baseCalls,
+            hardMaxRequests: Math.min(96, baseGross + 3),
+            hardMaxImplRequests: Math.min(96, baseImpl + 2),
+            hardMaxRepairRequests: Math.max(baseRepair, 2),
+            hardMaxToolCalls: Math.min(128, baseCalls + 6),
+            hardMaxTokens: 64000,
+            hardMaxWallMs: opt.seconds * 1000,
+            hardMaxVerifications: 2
+        }) : undefined;
+        let adaptiveVerifications = 0;
+        let activeTurnKind: "impl" | "repair" = "impl";
+        let turnStartRequests = 0;
         const segments: Segment[] = [];
         const tokens = opt.tokenBudget === undefined ? undefined : new TokenBudget(opt.tokenBudget);
         let exportBase = files;
@@ -199,9 +221,46 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
             });
             const segment = { id, meter, tools: [], errors: 0, dispatchRounds: 0 };
             segments.push(segment);
+            const snapshotUsage = () => ({
+                usedRequests: meter.identities.length,
+                usedToolCalls: segment.tools.length,
+                usedTokens: meter.totalTokens,
+                usedWallMs: Math.max(0, Date.now() - started),
+                usedVerifications: adaptiveVerifications
+            });
             const start = projectRuntime(model, {
                 limits: opt.limits, index, engineering: opt.engineering,
                 remainingRequests: opt.requests ? () => meter.remainingRequests : undefined,
+                onRoundEnd: adaptive ? ({ observations }) => {
+                    if (activeTurnKind !== "impl") return undefined;
+                    const signals = extractAdaptiveSignals(observations);
+                    let addRounds = 0, addCalls = 0;
+                    // Grant at most one implementation extension per round so multi-file
+                    // read batches on easy tasks never burst +2 requests simultaneously.
+                    for (const sig of signals) {
+                        const decision = adaptive.evaluate(sig, snapshotUsage());
+                        if (decision.granted && decision.addedImplRequests > 0) {
+                            meter.extendRequestLimit(decision.addedImplRequests, adaptive.config.hardMaxRequests);
+                            addRounds += decision.addedImplRequests;
+                            addCalls += decision.addedToolCalls;
+                            break;
+                        }
+                    }
+                    return addRounds > 0 || addCalls > 0 ? { addRounds, addCalls } : undefined;
+                } : undefined,
+                onTurnEnd: adaptive ? state => {
+                    const snap = snapshotUsage();
+                    // Subtract probe(s) executed during the first turn so turnRequestsUsed measures net task requests.
+                    const probesThisTurn = activeTurnKind === "impl" && turnStartRequests === 0
+                        ? qualificationSession.stats().probesExecuted : 0;
+                    const turnTaskReqs = Math.max(0, meter.identities.length - turnStartRequests - probesThisTurn);
+                    const outcome = state === "completed" ? "accepted"
+                        : state === "cancelled" ? "cancelled"
+                        : meter.remainingRequests <= 0 ? "exhausted" : "failed";
+                    const settled = adaptive.settlePending(outcome, snap, { kind: activeTurnKind, turnRequestsUsed: turnTaskReqs });
+                    if (settled.reclaimedRequests > 0) meter.reclaimUnusedRequestLimit(settled.reclaimedRequests);
+                    turnStartRequests = meter.identities.length;
+                } : undefined,
                 requireFinalTool: opt.requireFinalTool,
                 finalBatch: (headless || opt.stdio) && !!opt.limits && opt.batches,
                 readLines: opt.readLines, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
@@ -236,7 +295,34 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         const request = { start: launcher, model, input, writable, stop, options: session, store, resume };
         const outcome = opt.stdio ? await serveEditor(request, {
             baseline, read: () => ctx.stdin.read(),
-            usage: () => ({ ...segments[segments.length - 1].meter.report(), qualification: qualificationSession.stats() }),
+            usage: () => ({
+                ...segments[segments.length - 1].meter.report(),
+                qualification: qualificationSession.stats(),
+                ...(adaptive ? { adaptiveBudget: adaptive.summary() } : {})
+            }),
+            authorizeRepair: adaptive ? overlayDigest => {
+                const seg = segments[segments.length - 1];
+                activeTurnKind = "repair";
+                turnStartRequests = seg.meter.identities.length;
+                adaptiveVerifications++;
+                const decision = adaptive.evaluate({
+                    kind: "genuine_verification_rejection",
+                    overlayDigest,
+                    verified: true,
+                    accepted: false,
+                    verificationAttempt: adaptiveVerifications
+                }, {
+                    usedRequests: seg.meter.identities.length,
+                    usedToolCalls: seg.tools.length,
+                    usedTokens: seg.meter.totalTokens,
+                    usedWallMs: Math.max(0, Date.now() - started),
+                    usedVerifications: adaptiveVerifications
+                });
+                if (decision.granted && decision.addedRepairRequests > 0) {
+                    seg.meter.extendRequestLimit(decision.addedRepairRequests, adaptive.config.hardMaxRequests);
+                }
+                return { granted: decision.granted, reason: decision.reason, addedRequests: decision.addedRequests };
+            } : undefined,
             send(frame) { output(frame); ctx.stdout.flush(); },
             patch: approved => gitPatch(exportBase, approved.patch, approved.digest, paths)
         }) : headless
@@ -261,7 +347,7 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
             baseline, provider, host, model, elapsedMs: Date.now() - started
         });
         recordRun(sql, receipt);
-        if (!opt.stdio) output(headless ? { ...receipt, answer, citations: outcome.citations, proposal } : receipt);
+        if (!opt.stdio) output(headless ? { ...receipt, ...(adaptive ? { adaptiveBudget: adaptive.summary() } : {}), answer, citations: outcome.citations, proposal } : receipt);
         return code;
     } catch (e) {
         leave();
