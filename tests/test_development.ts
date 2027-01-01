@@ -266,3 +266,45 @@ test("reasoning effort is opt-in and restricted to Herding Sparks", () => {
         test.ok(denied);
     }
 });
+
+test("engineering read protocol adapts schema to selection, tolerates empty functionName and reports end/eof/lines", async () => {
+    const tsSnap = new Snapshot([
+        { path: "lib/demo.ts", content: "export function alpha() { return 1; }\nexport function beta() { return 2; }\n" },
+        { path: "lib/empty.ts", content: "" }
+    ]);
+    const tsTools = codingTools(tsSnap, [], undefined, undefined, false, 1, tsSnap, undefined, true, false, true);
+    const tsReadSchema = tsTools.schemas().find(s => s.name === "read")!.parameters as any;
+    test.ok(!Object.hasOwn(tsReadSchema.properties.reads.items.properties, "functionName"));
+    const inv = JSON.parse(selectionMessage(tsSnap, tsSnap, []).content);
+    test.eq(inv.files[0].lines, 2);
+    test.eq(inv.files[1].lines, 0);
+
+    let id = 0;
+    async function dispatch(tools: ReturnType<typeof codingTools>, reads: object[]) {
+        const call = { id: String(++id), name: "read", arguments: JSON.stringify({ reads }) };
+        return (await tools.dispatch({ sessionId: "proto", stop: new Stop(), emit() {} }, [call], String(id)))[0].result;
+    }
+    const tsPages = JSON.parse((await dispatch(tsTools, [{ path: "lib/demo.ts", offset: 1 }, { path: "lib/empty.ts" }])).content);
+    test.eq(tsPages[0].end, 1);
+    test.eq(tsPages[0].eof, false);
+    test.eq(tsPages[0].next_offset, 2);
+    test.eq(tsPages[1].end, 0);
+    test.eq(tsPages[1].eof, true);
+    test.eq(tsPages[1].next_offset, undefined);
+
+    const tsTail = JSON.parse((await dispatch(tsTools, [{ path: "lib/demo.ts", offset: 2 }])).content)[0];
+    test.eq(tsTail.end, 2);
+    test.eq(tsTail.eof, true);
+    test.eq(tsTail.next_offset, undefined);
+
+    const cSnap = new Snapshot([{ path: "src/a.c", content: "int f(void) {\n  return 1;\n}\n" }]);
+    const cTools = codingTools(cSnap, [], undefined, undefined, false, undefined, cSnap, undefined, true, false, true);
+    const cReadSchema = cTools.schemas().find(s => s.name === "read")!.parameters as any;
+    test.ok(Object.hasOwn(cReadSchema.properties.reads.items.properties, "functionName"));
+    const emptyFn = await dispatch(cTools, [{ path: "src/a.c", offset: 1, functionName: "" }]);
+    test.ok(!emptyFn.error);
+    const cPage = JSON.parse(emptyFn.content)[0];
+    test.eq(cPage.end, 3);
+    test.eq(cPage.eof, true);
+    test.eq((await dispatch(cTools, [{ path: "src/a.c", functionName: "bad.*" }])).content, "invalid_arguments");
+});

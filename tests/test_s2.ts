@@ -50,6 +50,70 @@ test("edit_batch checks every grant and revision before publishing either file",
     test.ok(options(["--batch-edits","--allow-write","a"], "fixture").batches);
 });
 
+test("conditional empty edit_batch finalization requires valid unfinalized turn overlay without prior failures", async () => {
+    const completion = { complete: true, summary: "done", questions: [] };
+    const mkTools = (s: Snapshot, writable: string[], base?: Snapshot) =>
+        codingTools(s, writable, undefined, undefined, true, undefined, s, undefined, false, true, false, base);
+    const run = async (tools: ReturnType<typeof codingTools>, name: string, args: unknown, id: string, turn = 1) =>
+        (await tools.dispatch({ sessionId: "fin", turn, stop: new Stop(), emit() {} },
+            [{ id, name, arguments: JSON.stringify(args) }], id))[0];
+
+    // 1. Unchanged overlay refused.
+    const unchanged = new Snapshot([{ path: "a", content: "old" }]);
+    const tUnchanged = mkTools(unchanged, ["a"]);
+    const rUnchanged = await run(tUnchanged, "edit_batch", { edits: [], completion }, "u1");
+    test.eq(rUnchanged.result.content, "invalid_arguments");
+    test.ok(!rUnchanged.terminate);
+
+    // 2. Incremental edit followed by empty finalization succeeds once; repeated finalization refused.
+    const inc = new Snapshot([{ path: "a", content: "old" }]);
+    const tInc = mkTools(inc, ["a"]);
+    test.ok(!(await run(tInc, "edit", { path: "a", revision: 1, oldText: "old", newText: "new" }, "e1")).result.error);
+    const rFin = await run(tInc, "edit_batch", { edits: [], completion }, "f1");
+    test.ok(!rFin.result.error && rFin.terminate && rFin.answer === "done");
+    test.eq(JSON.parse(rFin.result.content).finalized[0].path, "a");
+    test.eq(JSON.parse(rFin.result.content).finalized[0].revision, 2);
+    const rRepeat = await run(tInc, "edit_batch", { edits: [], completion }, "f2");
+    test.eq(rRepeat.result.content, "already_finalized");
+    test.ok(!rRepeat.terminate);
+
+    // 3. Edit reverted back to baseline is unchanged and refused.
+    const rev = new Snapshot([{ path: "a", content: "old" }]);
+    const tRev = mkTools(rev, ["a"]);
+    test.ok(!(await run(tRev, "edit", { path: "a", revision: 1, oldText: "old", newText: "tmp" }, "r1")).result.error);
+    test.ok(!(await run(tRev, "edit", { path: "a", revision: 2, oldText: "tmp", newText: "old" }, "r2")).result.error);
+    const rRev = await run(tRev, "edit_batch", { edits: [], completion }, "r3");
+    test.eq(rRev.result.content, "invalid_arguments");
+    test.ok(!rRev.terminate);
+
+    // 4. Failed edit in the same turn blocks empty finalization (never hides prior mutation failure).
+    const failSnap = new Snapshot([{ path: "a", content: "old" }, { path: "b", content: "old" }]);
+    const tFail = mkTools(failSnap, ["a", "b"]);
+    test.ok(!(await run(tFail, "edit", { path: "a", revision: 1, oldText: "old", newText: "new" }, "m1")).result.error);
+    test.eq((await run(tFail, "edit", { path: "b", revision: 1, oldText: "missing", newText: "new" }, "m2")).result.content, "no_match");
+    const rAfterFail = await run(tFail, "edit_batch", { edits: [], completion }, "m3");
+    test.eq(rAfterFail.result.content, "mutation_failed");
+    test.ok(!rAfterFail.terminate);
+
+    // 5. Stale / externally mutated / prior-turn overlay refused.
+    const staleSnap = new Snapshot([{ path: "a", content: "old" }]);
+    const tStale = mkTools(staleSnap, ["a"]);
+    test.ok(!(await run(tStale, "edit", { path: "a", revision: 1, oldText: "old", newText: "new" }, "s1", 1)).result.error);
+    // Different turn without new mutation -> stale_overlay.
+    test.eq((await run(tStale, "edit_batch", { edits: [], completion }, "s2", 2)).result.content, "stale_overlay");
+    // External mutation outside tool pipeline -> stale_overlay.
+    staleSnap.put("a", "external", 2);
+    test.eq((await run(tStale, "edit_batch", { edits: [], completion }, "s3", 1)).result.content, "stale_overlay");
+
+    // 6. Pending change outside writable grants refused with deny.
+    const preBase = new Snapshot([{ path: "a", content: "old" }, { path: "b", content: "old" }]);
+    const preWork = preBase.copy();
+    preWork.put("b", "other", 1);
+    const tScope = mkTools(preWork, ["a"], preBase);
+    test.ok(!(await run(tScope, "edit", { path: "a", revision: 1, oldText: "old", newText: "new" }, "p1")).result.error);
+    test.eq((await run(tScope, "edit_batch", { edits: [], completion }, "p2")).result.content, "deny");
+});
+
 test("task steps remain separate from obligations and revision-scoped evidence", () => {
     let task = newTask("a".repeat(64), "fix it");
     for (const [field, value] of [["plan","inspect"],["done","1"],["blocked","need tests"],
