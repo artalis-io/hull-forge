@@ -10,20 +10,51 @@ import type { Open } from "../providers/herding.ts";
 
 type Reserve = ReturnType<typeof receipts>["reserve"];
 
+export const DEFAULT_CONNECT_TIMEOUT_MS = 20000;
+export const DEFAULT_IDLE_TIMEOUT_MS = 30000;
+export const DEFAULT_STREAM_LIFE_MS = 120000;
+export const MAX_STREAM_LIFE_MS = 240000;
+
+export type StreamLimits = {
+    maxLifeMs?: number
+    deadlineAt?: () => number | undefined
+    now?: () => number
+};
+
+export function streamTimeouts(limits?: StreamLimits) {
+    const cap = limits?.maxLifeMs ?? DEFAULT_STREAM_LIFE_MS;
+    check(Number.isSafeInteger(cap) && cap >= 1000 && cap <= MAX_STREAM_LIFE_MS, "invalid_stream_life");
+    const deadline = limits?.deadlineAt?.();
+    let lifeMs = cap;
+    if (deadline !== undefined) {
+        const remaining = Math.floor(deadline - (limits?.now ?? Date.now)());
+        check(remaining > 0, "task_timeout");
+        lifeMs = Math.max(1, Math.min(cap, remaining));
+    }
+    return {
+        timeoutMs: Math.min(DEFAULT_CONNECT_TIMEOUT_MS, lifeMs),
+        idleTimeoutMs: Math.min(DEFAULT_IDLE_TIMEOUT_MS, lifeMs),
+        lifeMs
+    };
+}
+
 // The only native sink is private to the boundary. All headers and limits are fixed here.
-export function mediated(host: string, key: string, grants: readonly Grant[], reserve: Reserve, fixture?: Open): Open {
+export function mediated(host: string, key: string, grants: readonly Grant[], reserve: Reserve, fixture?: Open, limits?: StreamLimits): Open {
     const local = loopback(host) && grants.every(g => g.scope === "operator");
     check((local || /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host)) && grants.every(g => g.host === host), "invalid_host");
     check(local ? key === "" : validBearer(key), "missing_key");
     const gate = authority(grants);
     function transmit(method: string, url: string, body?: string) {
+        const { timeoutMs, idleTimeoutMs, lifeMs } = streamTimeouts(limits);
         const options = { body, headers: { ...(local ? {} : { Authorization: "Bearer " + key }), "Content-Type": "application/json",
             Accept: body ? "text/event-stream" : "application/json" },
-            timeoutMs: 20000, idleTimeoutMs: 30000, lifeMs: 120000, bufferBytes: 65536,
+            timeoutMs, idleTimeoutMs, lifeMs, bufferBytes: 65536,
             maxBytes: body ? 4194304 : 262144 };
         return fixture ? fixture(method, url, options) : httpClient.async.stream(method, url, options);
     }
     async function send(ticket: Authorization, p: Proposal) {
+        // Check deadline before consuming single-use authorization or recording an attempt.
+        streamTimeouts(limits);
         const record = reserve(ticket);
         gate.consume(ticket, p);
         record.attempt();

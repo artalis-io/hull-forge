@@ -18,6 +18,7 @@ export const usage = [
     "--reasoning-effort low opts into low reasoning effort only for Herding Sparks models that explicitly advertise it.",
     "--requests N caps headless development inference including probes, retries and compaction (2-96).",
     "Development defaults: --tool-calls 64 --rounds 48 --timeout 900 (seconds, includes final answer).",
+    "--stream-life N bounds one HTTP inference stream in seconds (1-240, clamped to remaining task timeout).",
     "--profile qualification restores 8 calls, 12 rounds, 180 seconds and bounded snapshots.",
     "Development indexes larger selections for read access. Use --list --include PATH to preview scope.",
     "Context/output defaults: Herding Sparks up to 65536/4096, compatible or qualification 8192/1024.",
@@ -49,6 +50,7 @@ export function options(args: string[], fallback: string) {
     let reasoningEffort: ReasoningEffort | undefined;
     let requests: number | undefined, tokenBudget: number | undefined;
     let profile = "development", calls = 64, rounds = 48, seconds = 900;
+    let streamLife: number | undefined;
     const overrides = new Set<string>();
     let planner = false, locate = "";
     let inspection: Inspection | undefined, projectTokens: number | undefined, readLines: number | undefined;
@@ -71,7 +73,7 @@ export function options(args: string[], fallback: string) {
             continue;
         }
         const flag = args[i];
-        if (["--profile", "--tool-calls", "--rounds", "--requests", "--token-budget", "--reasoning-effort", "--timeout", "--context", "--output"].includes(flag)) {
+        if (["--profile", "--tool-calls", "--rounds", "--requests", "--token-budget", "--reasoning-effort", "--timeout", "--stream-life", "--context", "--output"].includes(flag)) {
             check(!overrides.has(flag), "duplicate_limit");
             overrides.add(flag);
         }
@@ -89,6 +91,7 @@ export function options(args: string[], fallback: string) {
         case "--requests": requests = Number(take()); break;
         case "--rounds": rounds = Number(take()); break;
         case "--timeout": seconds = Number(take()); break;
+        case "--stream-life": streamLife = Number(take()); break;
         case "--plan-context": planner = true; break;
         case "--project-tokens": projectTokens = Number(take()); break;
         case "--read-lines": readLines = Number(take()); break;
@@ -152,6 +155,9 @@ export function options(args: string[], fallback: string) {
     check(validModelLimits(window, output) && Number.isSafeInteger(calls) && calls >= 1 && calls <= 128 &&
         Number.isSafeInteger(rounds) && rounds >= 2 && rounds <= 96 &&
         Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 900, "invalid_limits");
+    const effectiveStreamLife = streamLife ?? Math.min(240, seconds);
+    check(Number.isSafeInteger(effectiveStreamLife) && effectiveStreamLife >= 1 &&
+        effectiveStreamLife <= 240 && effectiveStreamLife <= seconds, "invalid_stream_life");
     const limits = development ? { calls, rounds, autoOutput } : undefined;
     check(!experiment || (/^B[0-4]$/.test(experiment) && provider === "herding" && headless &&
         !resume && !latest && window === 16384 && output === 1536), "invalid_experiment");
@@ -176,6 +182,6 @@ export function options(args: string[], fallback: string) {
     if (projectTokens !== undefined)
         check(!resume && !latest && Number.isSafeInteger(projectTokens) && projectTokens > 0 &&
             projectTokens <= Math.min(32768, window - output), "invalid_project_budget");
-    return { limits, tokenBudget, reasoningEffort, requireFinalTool, engineering, requests, seconds, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
+    return { limits, tokenBudget, reasoningEffort, requireFinalTool, engineering, requests, seconds, streamLife: effectiveStreamLife, reconcile, acceptPlan, stdio, carry, inspection, projectTokens, readLines, planner, locate, batches, reuse, repairFrom, experiment, model, provider, probe, window, output, roots, writable, resume, latest, headless, line, review,
         exportPatch, list, prompt, constraints };
 }

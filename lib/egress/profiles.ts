@@ -7,12 +7,13 @@ import { workerPolicyRevision } from "../disclosure/lifecycle.ts";
 import { receipts } from "../disclosure/receipts.ts";
 import type { Open } from "../providers/herding.ts";
 import type { Task } from "../delegation/task.ts";
-import { mediated } from "./transport.ts";
+import { mediated, MAX_STREAM_LIFE_MS } from "./transport.ts";
+import type { StreamLimits } from "./transport.ts";
 
-export function standalone(sql: Hull.DbConnection, id: string, host: string, key: string, model: string) {
+export function standalone(sql: Hull.DbConnection, id: string, host: string, key: string, model: string, limits?: StreamLimits) {
     const fingerprint = digest(JSON.stringify(["standalone", id, host, model, crypto.randomToken(24)]));
     return mediated(host, key, [{ revision: 1, host, model, fingerprint, session: fingerprint, scope: "operator" }],
-        receipts(sql, "@standalone", id).reserve);
+        receipts(sql, "@standalone", id).reserve, undefined, limits);
 }
 
 export function operator(profile: "conversation" | "project", host: string, key: string, models: string[], fixture?: Open) {
@@ -26,6 +27,10 @@ export function operator(profile: "conversation" | "project", host: string, key:
 
 export function scoped(job: Task, key: string, log: ReturnType<typeof receipts>, fixture?: Open) {
     const { host, model, fingerprint } = job;
+    const deadline = Date.now() + job.budget.timeoutMs;
     return mediated(host, key, [{ revision: workerPolicyRevision, host, model, fingerprint, session: fingerprint,
-        scope: "scoped-worker" }], log.reserve, fixture);
+        scope: "scoped-worker" }], log.reserve, fixture, {
+            maxLifeMs: Math.min(MAX_STREAM_LIFE_MS, Math.max(1000, job.budget.timeoutMs)),
+            deadlineAt: () => deadline
+        });
 }

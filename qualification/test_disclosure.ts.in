@@ -7,7 +7,7 @@ import { summaryMessage } from "../lib/context/compact.ts";
 import { evidence } from "../lib/supervision/context.ts";
 import type { Message } from "../lib/protocol/types.ts";
 import { Stop } from "../lib/protocol/cancel.ts";
-import { mediated } from "../lib/egress/transport.ts";
+import { mediated, streamTimeouts, MAX_STREAM_LIFE_MS } from "../lib/egress/transport.ts";
 import { authority } from "../lib/disclosure/authority.ts";
 import { receipts } from "../lib/disclosure/receipts.ts";
 import { db } from "hull:db";
@@ -248,4 +248,59 @@ test("unknown deployment, changed discovery, policy denial and storage failures 
     test.ok(closed);
     test.eq(denied, 7);
     test.eq(log.list()[0].status, "unconfirmed");
+});
+
+test("streamTimeouts derives bounded stream deadline from remaining task budget without extending it", async () => {
+    const def = streamTimeouts();
+    test.eq(def.lifeMs, 120000);
+    test.eq(def.timeoutMs, 20000);
+    test.eq(def.idleTimeoutMs, 30000);
+
+    const capped = streamTimeouts({ maxLifeMs: MAX_STREAM_LIFE_MS, deadlineAt: () => 500000, now: () => 100000 });
+    test.eq(capped.lifeMs, 240000);
+    test.eq(capped.timeoutMs, 20000);
+    test.eq(capped.idleTimeoutMs, 30000);
+
+    const clamped = streamTimeouts({ maxLifeMs: MAX_STREAM_LIFE_MS, deadlineAt: () => 115000, now: () => 100000 });
+    test.eq(clamped.lifeMs, 15000);
+    test.eq(clamped.timeoutMs, 15000);
+    test.eq(clamped.idleTimeoutMs, 15000);
+
+    for (const invalid of [{ maxLifeMs: 240001 }, { maxLifeMs: 999 }, { maxLifeMs: 120000.5 }]) {
+        let refused = false;
+        try { streamTimeouts(invalid); } catch (e) { refused = (e as Error).message === "invalid_stream_life"; }
+        test.ok(refused);
+    }
+
+    let expiredErr = "";
+    try { streamTimeouts({ maxLifeMs: 240000, deadlineAt: () => 100000, now: () => 100000 }); }
+    catch (e) { expiredErr = (e as Error).message; }
+    test.eq(expiredErr, "task_timeout");
+
+    // Expired deadline stops mediated transmission before recording any attempt.
+    const fingerprint = digest("deadline");
+    const grant = { revision: 1 as const, host, model, scope: "operator" as const, session: fingerprint, fingerprint };
+    const log = receipts(db.default(), "trial", "deadline");
+    const seenOpts: Array<{ lifeMs?: number, timeoutMs?: number, idleTimeoutMs?: number }> = [];
+    const expiredOpen = mediated(host, token, [grant], log.reserve, async (_m, _u, opts) => {
+        seenOpts.push(opts);
+        return { status: 200, close() {} } as unknown as HttpStream;
+    }, { maxLifeMs: 240000, deadlineAt: () => 1000, now: () => 1000 });
+    let code = "";
+    try { await expiredOpen("POST", url, { body: JSON.stringify(chatBody(request("x"))) }, model); }
+    catch (e) { code = (e as Error).message; }
+    test.eq(code, "task_timeout");
+    test.eq(seenOpts.length, 0);
+    test.eq(log.list().length, 0);
+
+    // Remaining task deadline clamps lifeMs, timeoutMs, and idleTimeoutMs on the wire sink.
+    const liveOpen = mediated(host, token, [grant], log.reserve, async (_m, _u, opts) => {
+        seenOpts.push(opts);
+        return { status: 200, close() {} } as unknown as HttpStream;
+    }, { maxLifeMs: 240000, deadlineAt: () => 112000, now: () => 100000 });
+    await liveOpen("POST", url, { body: JSON.stringify(chatBody(request("x"))) }, model);
+    test.eq(seenOpts.length, 1);
+    test.eq(seenOpts[0].lifeMs, 12000);
+    test.eq(seenOpts[0].timeoutMs, 12000);
+    test.eq(seenOpts[0].idleTimeoutMs, 12000);
 });

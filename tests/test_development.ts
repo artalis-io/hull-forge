@@ -308,3 +308,22 @@ test("engineering read protocol adapts schema to selection, tolerates empty func
     test.eq(cPage.eof, true);
     test.eq((await dispatch(cTools, [{ path: "src/a.c", functionName: "bad.*" }])).content, "invalid_arguments");
 });
+
+test("stream-life option is bounded to 1-240s and clamped by task timeout", () => {
+    const base = ["--provider", "herding", "--headless", "--include", "a", "task"];
+    test.eq(options(base, "a").streamLife, 240);
+    test.eq(options(["--timeout", "90", ...base], "a").streamLife, 90);
+    test.eq(options(["--timeout", "240", "--stream-life", "120", ...base], "a").streamLife, 120);
+    test.eq(options(["--timeout", "240", "--stream-life", "240", ...base], "a").streamLife, 240);
+    for (const bad of [
+        ["--stream-life", "0", ...base],
+        ["--stream-life", "241", ...base],
+        ["--stream-life", "12.5", ...base],
+        ["--timeout", "60", "--stream-life", "90", ...base],
+        ["--stream-life", "60", "--stream-life", "60", ...base]
+    ]) {
+        let denied = false;
+        try { options(bad, "a"); } catch { denied = true; }
+        test.ok(denied);
+    }
+});
