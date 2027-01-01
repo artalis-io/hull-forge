@@ -29,6 +29,29 @@ for t in tasks:
 missing = required - seen_cats
 assert not missing, f"missing benchmark categories: {sorted(missing)}"
 print(f"PASS benchmark corpus check ({len(tasks)} tasks across {len(seen_cats)} categories)")
+
+corpus_files = {rel for t in tasks for rel in list(t["readFiles"]) + list(t["writableFiles"])}
+heldout = json.loads((root / "benchmarks/forge-v1/heldout.json").read_text())
+ho_tasks = heldout["tasks"]
+ho_ids = set()
+ho_cats = set()
+for t in ho_tasks:
+    tid = t["id"]
+    assert tid not in ho_ids and tid not in seen_ids, f"duplicate held-out task id {tid}"
+    ho_ids.add(tid)
+    ho_cats.add(t["category"])
+    assert t.get("oracle"), f"held-out task {tid} missing immutable oracle"
+    for rel in list(t["readFiles"]) + list(t["writableFiles"]):
+        p = root / rel
+        assert p.is_file(), f"held-out task {tid} references missing file {rel}"
+        assert rel not in corpus_files, f"held-out task {tid} overlaps corpus file {rel}"
+    if "seedMutation" in t:
+        mut = t["seedMutation"]
+        assert mut["old"] in (root / mut["path"]).read_text(), f"held-out seedMutation mismatch in {tid}"
+    if t["category"] == "failed_attempt_recovery":
+        assert t.get("seededFailure"), f"held-out task {tid} missing seededFailure"
+assert not (required - ho_cats), f"held-out missing categories: {sorted(required - ho_cats)}"
+print(f"PASS frozen held-out corpus check ({len(ho_tasks)} disjoint tasks across {len(ho_cats)} categories)")
 PY
 
 tmp=$(mktemp -d)

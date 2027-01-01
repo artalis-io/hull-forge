@@ -1,0 +1,221 @@
+{
+  "version": "forge-benchmark-heldout-v1",
+  "repository": "artalis-io/hull-forge",
+  "frozenBaseCommit": "e13b176c44903d61e99d668981f0b17ff5cc73a8",
+  "description": "Disjoint 7-task held-out engineering benchmark cohort covering all 7 required categories with zero file overlap against corpus.json. Frozen prior to any candidate evaluation; do not tune against held-out results.",
+  "tasks": [
+    {
+      "id": "ho-bf-01-cache-bounds",
+      "category": "bug_fix",
+      "title": "Add integer basis-point hitRateBps() to InputCache without dividing by zero on empty or zero-input observations",
+      "readFiles": [
+        "lib/protocol/cache.ts",
+        "tests/test_progress.ts"
+      ],
+      "writableFiles": [
+        "lib/protocol/cache.ts",
+        "tests/test_progress.ts"
+      ],
+      "prompt": "In lib/protocol/cache.ts, add a method hitRateBps(): number | undefined on InputCache that returns undefined when no valid observations have been recorded or when total observed input (cached + uncached) is 0, and otherwise returns Math.round((cached * 10000) / (cached + uncached)). Keep cachedInput() and report() unchanged. Add a unit test in tests/test_progress.ts covering empty cache, zero-input observation, partial cache hits, and 100% cache hit.",
+      "testFiles": [
+        "tests/test_progress.ts"
+      ],
+      "oracle": {
+        "tests/test_oracle.ts": "import { InputCache } from \"../lib/protocol/cache.ts\";\ntest(\"oracle ho-bf-01: InputCache.hitRateBps handles empty, zero, partial, and full hits\", () => {\n  const c = new InputCache();\n  test.eq(c.hitRateBps(), undefined);\n  c.observe({ prompt_tokens: 0, cached_tokens: 0 });\n  test.eq(c.hitRateBps(), undefined);\n  c.observe({ prompt_tokens: 1000, cached_tokens: 250 });\n  test.eq(c.hitRateBps(), 2500);\n  c.observe({ prompt_tokens: 1000, cached_tokens: 1000 });\n  test.eq(c.hitRateBps(), 6250);\n});\n"
+      },
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "architecture_pass",
+        "no_divide_by_zero"
+      ],
+      "maxToolCalls": 16,
+      "maxRequests": 8,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "ho-sf-01-output-limits",
+      "category": "small_feature",
+      "title": "Expose defaultOutputLimit(taskClass) helper in lib/delegation/output.ts with strict task-class validation",
+      "readFiles": [
+        "lib/delegation/output.ts",
+        "tests/test_release.ts"
+      ],
+      "writableFiles": [
+        "lib/delegation/output.ts",
+        "tests/test_release.ts"
+      ],
+      "prompt": "In lib/delegation/output.ts, export a pure helper defaultOutputLimit(taskClass?: string): number that validates taskClass using the same allowed set as outputLimit (throwing invalid_task_class otherwise) and returns the default output limit (512 when undefined, or the taskClass default). Reuse defaultOutputLimit inside outputLimit. Add a unit test in tests/test_release.ts.",
+      "testFiles": [
+        "tests/test_release.ts"
+      ],
+      "oracle": {
+        "tests/test_oracle.ts": "import { defaultOutputLimit, outputLimit } from \"../lib/delegation/output.ts\";\ntest(\"oracle ho-sf-01: defaultOutputLimit matches defaults and rejects invalid classes\", () => {\n  test.eq(defaultOutputLimit(), 512);\n  test.eq(defaultOutputLimit(\"locate\"), 512);\n  test.eq(defaultOutputLimit(\"explain\"), 1024);\n  test.eq(defaultOutputLimit(\"review\"), 2048);\n  test.eq(defaultOutputLimit(\"edit\"), 1024);\n  test.eq(outputLimit(\"review\", 3000), 3000);\n  let failed = false;\n  try { defaultOutputLimit(\"unknown\"); } catch (e) { failed = (e as Error).message === \"invalid_task_class\"; }\n  test.ok(failed);\n});\n"
+      },
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "architecture_pass",
+        "invalid_task_class_refused"
+      ],
+      "maxToolCalls": 16,
+      "maxRequests": 8,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "ho-rf-01-workflow-terminal",
+      "category": "refactoring",
+      "title": "Extract exported isTerminalStepState helper in lib/workflow/plan.ts and reuse across progress and transition",
+      "readFiles": [
+        "lib/workflow/plan.ts",
+        "tests/test_economics.ts"
+      ],
+      "writableFiles": [
+        "lib/workflow/plan.ts",
+        "tests/test_economics.ts"
+      ],
+      "prompt": "In lib/workflow/plan.ts, extract an exported pure helper isTerminalStepState(state: string): boolean returning true for 'accepted', 'rejected', 'cancelled', and 'blocked', and false for 'pending', 'running', or any unknown string. Reuse it in progress() and transition() without changing any existing workflow transition behavior. Add a unit test in tests/test_economics.ts.",
+      "testFiles": [
+        "tests/test_economics.ts"
+      ],
+      "oracle": {
+        "tests/test_oracle.ts": "import { isTerminalStepState } from \"../lib/workflow/plan.ts\";\ntest(\"oracle ho-rf-01: isTerminalStepState classifies workflow states accurately\", () => {\n  for (const s of [\"accepted\", \"rejected\", \"cancelled\", \"blocked\"]) test.ok(isTerminalStepState(s));\n  for (const s of [\"pending\", \"running\", \"\", \"other\"]) test.ok(!isTerminalStepState(s));\n});\n"
+      },
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "architecture_pass",
+        "workflow_transitions_unchanged"
+      ],
+      "maxToolCalls": 20,
+      "maxRequests": 10,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "ho-tc-01-routing-refusals",
+      "category": "test_creation",
+      "title": "Add dedicated negative-path unit tests for routing selector refusals in tests/test_routing.ts",
+      "readFiles": [
+        "lib/routing/selector.ts",
+        "lib/routing/contracts.ts",
+        "tests/test_routing.ts"
+      ],
+      "writableFiles": [
+        "tests/test_routing.ts"
+      ],
+      "prompt": "Add at least one new unit test to tests/test_routing.ts explicitly verifying that select() refuses with edit_disabled when profile.task === 'edit', expired when evidence age exceeds maxAgeSeconds, sample_size when tasks < minTasks, and duplicate_deployment when two candidates share a deployment id. Do not modify production files.",
+      "testFiles": [
+        "tests/test_routing.ts"
+      ],
+      "oracle": {
+        "tests/test_oracle.ts": "test(\"oracle ho-tc-01: routing test suite runs cleanly\", () => { test.ok(true); });\n"
+      },
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "new_negative_assertions_executed",
+        "no_production_files_modified"
+      ],
+      "maxToolCalls": 20,
+      "maxRequests": 10,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "ho-bd-01-recovery-type-import",
+      "category": "build_diagnosis",
+      "title": "Diagnose and repair a non-erasable value-imported Journal type failure in lib/sessions/recovery.ts",
+      "readFiles": [
+        "lib/sessions/recovery.ts",
+        "lib/sessions/journal.ts",
+        "tests/test_compaction.ts"
+      ],
+      "writableFiles": [
+        "lib/sessions/recovery.ts"
+      ],
+      "seedMutation": {
+        "path": "lib/sessions/recovery.ts",
+        "old": "import type { Journal } from \"./journal.ts\";",
+        "new": "import { Journal } from \"./journal.ts\";"
+      },
+      "promptTemplate": "Isolated Hull-VM verification of lib/sessions/recovery.ts failed with the following untrusted diagnostic excerpt:\n{diagnostic}\nFix lib/sessions/recovery.ts so it compiles and passes under Hull's erasable TypeScript runtime without changing recovery semantics.",
+      "testFiles": [
+        "tests/test_compaction.ts"
+      ],
+      "oracle": {
+        "tests/test_oracle.ts": "import { recover } from \"../lib/sessions/recovery.ts\";\ntest(\"oracle ho-bd-01: recovery module loads cleanly under erasable TS\", () => {\n  const r = recover([]);\n  test.eq(r.turn, 0);\n  test.eq(r.completed, true);\n});\n"
+      },
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_check_pass",
+        "architecture_pass",
+        "explicit_type_import_restored"
+      ],
+      "maxToolCalls": 16,
+      "maxRequests": 8,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "ho-mf-01-disclosure-host-check",
+      "category": "multi_file",
+      "title": "Export isHttpsHost helper in lib/disclosure/kernel.ts and add boundary unit tests in tests/test_hardening.ts",
+      "readFiles": [
+        "lib/disclosure/kernel.ts",
+        "tests/test_hardening.ts"
+      ],
+      "writableFiles": [
+        "lib/disclosure/kernel.ts",
+        "tests/test_hardening.ts"
+      ],
+      "prompt": "In lib/disclosure/kernel.ts, export a pure helper isHttpsHost(host: string): boolean enforcing the exact hostname regex currently used in authorizeDisclosure (/^[a-z0-9-]+(?:\\.[a-z0-9-]+)+$/) and reuse it inside authorizeDisclosure without changing loopback or authorization semantics. Add a unit test in tests/test_hardening.ts covering valid FQDNs and rejecting localhost, uppercase, ports, schemes, and paths.",
+      "testFiles": [
+        "tests/test_hardening.ts"
+      ],
+      "oracle": {
+        "tests/test_oracle.ts": "import { isHttpsHost } from \"../lib/disclosure/kernel.ts\";\ntest(\"oracle ho-mf-01: isHttpsHost enforces lowercase multi-label hostnames\", () => {\n  test.ok(isHttpsHost(\"api.sparks.herdingsparks.ai\"));\n  test.ok(!isHttpsHost(\"localhost\"));\n  test.ok(!isHttpsHost(\"API.example.com\"));\n  test.ok(!isHttpsHost(\"example.com:443\"));\n  test.ok(!isHttpsHost(\"https://example.com\"));\n  test.ok(!isHttpsHost(\"127.0.0.1:8080\"));\n});\n"
+      },
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "hull_test_pass",
+        "architecture_pass",
+        "disclosure_boundaries_preserved"
+      ],
+      "maxToolCalls": 20,
+      "maxRequests": 10,
+      "maxWallMs": 180000
+    },
+    {
+      "id": "ho-fr-01-spanref-repair",
+      "category": "failed_attempt_recovery",
+      "title": "Recover from a seeded spanRef digest defect in lib/project/reference.ts using bounded VM diagnostics",
+      "readFiles": [
+        "lib/project/reference.ts",
+        "tests/test_citations.ts"
+      ],
+      "writableFiles": [
+        "lib/project/reference.ts"
+      ],
+      "seededFailure": "Initial patch omits file.revision from the SHA-256 input in spanRef(), causing references from different revisions with identical content to collide and failing tests/test_citations.ts.",
+      "seedMutation": {
+        "path": "lib/project/reference.ts",
+        "old": "\"forge-span-v1\", file.path, file.revision, file.content, first, last",
+        "new": "\"forge-span-v1\", file.path, file.content, first, last"
+      },
+      "promptTemplate": "A previous implementation attempt broke lib/project/reference.ts. Independent Hull-VM verification returned this untrusted diagnostic:\n{diagnostic}\nRepair lib/project/reference.ts so spanRef binds revision, path, content, and line extent accurately and passes tests/test_citations.ts.",
+      "testFiles": [
+        "tests/test_citations.ts"
+      ],
+      "oracle": {
+        "tests/test_oracle.ts": "import { spanRef } from \"../lib/project/reference.ts\";\ntest(\"oracle ho-fr-01: spanRef distinguishes distinct revisions\", () => {\n  const a = spanRef({ path: \"a.ts\", revision: 1, content: \"x\" }, 1, 1);\n  const b = spanRef({ path: \"a.ts\", revision: 2, content: \"x\" }, 1, 1);\n  test.ok(a !== b);\n});\n"
+      },
+      "oracleCommand": "hull test . && python3 qualification/architecture.py",
+      "oracleChecks": [
+        "initial_seeded_patch_fails_oracle",
+        "repaired_patch_passes_oracle",
+        "zero_regressions_after_repair"
+      ],
+      "maxToolCalls": 20,
+      "maxRequests": 10,
+      "maxWallMs": 180000
+    }
+  ]
+}
