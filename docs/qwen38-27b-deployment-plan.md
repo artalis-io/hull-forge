@@ -19,14 +19,14 @@
 
 Because `hs-infer` intentionally refuses arbitrary passthrough vLLM flags, deploying ordinary-inference Qwen 3.8 27B with Forge-compatible tool calling requires two signed policy additions in `herdingsparks/herding-sparks` (deployed to `rtx-85b4` via standard Herding Sparks release):
 
-### 2.1 Ordinary-Inference Tool-Calling Recipe (`policy/infer/recipes/qwen38-27b-nvfp4-sm120-tp1-ordinary.json`)
+### 2.1 Ordinary-Inference Tool-Calling Recipe (`policy/infer/recipes/qwen38-27b-fp4ord-sm120-tp1.json`)
 
 Explicitly **omits** `--speculative-config` (ordinary inference only):
 
 ```json
 {
   "schema_version": 1,
-  "name": "qwen38-27b-nvfp4-sm120-tp1-ordinary",
+  "name": "qwen38-27b-fp4ord-sm120-tp1",
   "backend": "vllm",
   "runtime_id": "vllm-0.29.0+cp312+manylinux_2_28_x86_64+cu13+wheelset-00217df2eafa",
   "model": {
@@ -57,7 +57,7 @@ Explicitly **omits** `--speculative-config` (ordinary inference only):
 
 ### 2.2 Scoped `evaluation` Principal Policy (`policy/gateway/evaluation.json`)
 
-Add only `"qwen38-27b-nvfp4-sm120-tp1-ordinary"` to `"services"` without broadening concurrency, token, or queue limits:
+Add only `"qwen38-27b-fp4ord-sm120-tp1"` to `"services"` without broadening concurrency, token, or queue limits:
 
 ```json
 {
@@ -65,7 +65,7 @@ Add only `"qwen38-27b-nvfp4-sm120-tp1-ordinary"` to `"services"` without broaden
   "name": "evaluation",
   "services": [
     "mistral5-nano-e32-sm121-tp1",
-    "qwen38-27b-nvfp4-sm120-tp1-ordinary"
+    "qwen38-27b-fp4ord-sm120-tp1"
   ],
   "max_concurrent_streams": 4,
   "max_tokens": 32768,
@@ -73,7 +73,7 @@ Add only `"qwen38-27b-nvfp4-sm120-tp1-ordinary"` to `"services"` without broaden
 }
 ```
 
-*(Optional after service creation & live `required_single` verification: add `policy/gateway/tool-choice/qwen38-27b-nvfp4-sm120-tp1-ordinary.json` pinned to the exact `definition_sha256` from `hs-infer inspect` so `--required-final-tool` matches the Mistral harness profile.)*
+*(Optional after service creation & live `required_single` verification: add `policy/gateway/tool-choice/qwen38-27b-fp4ord-sm120-tp1.json` pinned to the exact `definition_sha256` from `hs-infer inspect` so `--required-final-tool` matches the Mistral harness profile.)*
 
 ## 3. Exact Privileged Operator Commands (After Signed Recipe Release)
 
@@ -107,15 +107,15 @@ hs-gateway status || true
 hs-gateway ingress show || true
 
 # Create & start Qwen 3.8 27B ordinary on GPU 0 only
-sudo hs-infer create qwen38-27b-nvfp4-sm120-tp1-ordinary \
-  --recipe qwen38-27b-nvfp4-sm120-tp1-ordinary \
+sudo hs-infer create qwen38-27b-fp4ord-sm120-tp1 \
+  --recipe qwen38-27b-fp4ord-sm120-tp1 \
   --gpus 0 --port 8088
-sudo hs-infer verify qwen38-27b-nvfp4-sm120-tp1-ordinary --json
-sudo hs-infer start qwen38-27b-nvfp4-sm120-tp1-ordinary
-sudo hs-infer health qwen38-27b-nvfp4-sm120-tp1-ordinary --json
+sudo hs-infer verify qwen38-27b-fp4ord-sm120-tp1 --json
+sudo hs-infer start qwen38-27b-fp4ord-sm120-tp1
+sudo hs-infer health qwen38-27b-fp4ord-sm120-tp1 --json
 
 # Record exact deployment provenance (confirm NO --speculative-config in args!)
-hs-infer inspect qwen38-27b-nvfp4-sm120-tp1-ordinary --json
+hs-infer inspect qwen38-27b-fp4ord-sm120-tp1 --json
 
 # Configure gateway only if currently unconfigured (confirmed loopback-only & inactive on 2027-01-01)
 sudo hs-gateway ingress set rtx-85b4-api.herdingsparks.ai
@@ -131,8 +131,8 @@ Stop/remove ONLY the Qwen 27B evaluation service; touch `hs-gateway` ONLY if no 
 
 ```sh
 # On rtx-85b4:
-sudo hs-infer stop qwen38-27b-nvfp4-sm120-tp1-ordinary
-sudo hs-infer remove qwen38-27b-nvfp4-sm120-tp1-ordinary
+sudo hs-infer stop qwen38-27b-fp4ord-sm120-tp1
+sudo hs-infer remove qwen38-27b-fp4ord-sm120-tp1
 # Check whether any other service relies on hs-gateway before stopping/clearing ingress:
 hs-infer list --json
 # If no other active service requires hs-gateway (matching the 2027-01-01 pre-deployment baseline):
@@ -142,13 +142,13 @@ sudo hs-gateway ingress clear
 
 ## 4. Standalone Qwen 3.8 27B Benchmark Commands (Section 8)
 
-Once `https://rtx-85b4-api.herdingsparks.ai/v1/models` advertises `qwen38-27b-nvfp4-sm120-tp1-ordinary` and `hs-infer inspect` confirms zero `--speculative-config`:
+Once `https://rtx-85b4-api.herdingsparks.ai/v1/models` advertises `qwen38-27b-fp4ord-sm120-tp1` and `hs-infer inspect` confirms zero `--speculative-config`:
 
 1. **Constrained baseline (`control-4x8`)**:
    ```sh
    python3 scripts/benchmark-cohort.py \
      --forge-bin "$FORGE_BIN" --api-key "$EVAL_KEY" \
-     --host rtx-85b4-api.herdingsparks.ai --model qwen38-27b-nvfp4-sm120-tp1-ordinary \
+     --host rtx-85b4-api.herdingsparks.ai --model qwen38-27b-fp4ord-sm120-tp1 \
      --inference-mode ordinary --stream-life 240 --timeout 240 \
      --session-mode live-stdio --repair-profile none \
      --arm qwen27b-ordinary-4x8-r1 --out-dir "$OUT/qwen27b-A"
@@ -157,13 +157,13 @@ Once `https://rtx-85b4-api.herdingsparks.ai/v1/models` advertises `qwen38-27b-nv
    ```sh
    python3 scripts/benchmark-cohort.py \
      --forge-bin "$FORGE_BIN" --api-key "$EVAL_KEY" \
-     --host rtx-85b4-api.herdingsparks.ai --model qwen38-27b-nvfp4-sm120-tp1-ordinary \
+     --host rtx-85b4-api.herdingsparks.ai --model qwen38-27b-fp4ord-sm120-tp1 \
      --inference-mode ordinary --stream-life 240 --timeout 240 \
      --session-mode live-stdio --repair-profile reserved-3+1 \
      --arm qwen27b-ordinary-3p1-r1 --out-dir "$OUT/qwen27b-B"
    python3 scripts/benchmark-cohort.py \
      --forge-bin "$FORGE_BIN" --api-key "$EVAL_KEY" \
-     --host rtx-85b4-api.herdingsparks.ai --model qwen38-27b-nvfp4-sm120-tp1-ordinary \
+     --host rtx-85b4-api.herdingsparks.ai --model qwen38-27b-fp4ord-sm120-tp1 \
      --inference-mode ordinary --stream-life 240 --timeout 240 \
      --session-mode live-stdio --repair-profile extended-4+2 \
      --arm qwen27b-ordinary-4p2-r1 --out-dir "$OUT/qwen27b-C"
