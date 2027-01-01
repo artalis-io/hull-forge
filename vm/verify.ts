@@ -22,10 +22,12 @@ app.manifest({
     http: { unixSockets: ["/private/var/lib/hull-vm/run/runner.sock", "/run/hull-vm/runner.sock"] }
 });
 
+// Qualified Hull-VM #72 (0002a4c / merged 2bda1b5, release run 52852374421) build-rootfs.ext4 pins.
+// Preserve fail-closed unqualified_image verification; never accept unpinned digests.
 const images: Record<string, string> = {
-    mac: "b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19",
-    "linux-x86_64": "22543439bc671b6ccd39a314335109a8efff3973d6135a568ed6ddde2a015fa7",
-    "linux-aarch64": "b852e7a4ae76378b3929a16cdcf29d1a3474968a2a4b9b7d527a09c734c36a19"
+    mac: "1d3f036f89f194a4ab13ba33dfb010d791d773bef206a5b800fdf2770fb82393",
+    "linux-x86_64": "f882d24bb35932616c67955c7fe3daac3b506c1df30bccc3e69aa6a028b95326",
+    "linux-aarch64": "1d3f036f89f194a4ab13ba33dfb010d791d773bef206a5b800fdf2770fb82393"
 };
 
 app.main(async ctx => {
