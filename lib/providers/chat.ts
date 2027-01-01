@@ -8,9 +8,20 @@ import type { Cancellation } from "../protocol/cancel.ts";
 import { collect } from "./response.ts";
 import { budget } from "../context/budget.ts";
 import { admission, chatBody, decode } from "./gateway.ts";
+import { QualificationSession } from "./qualification-session.ts";
 
 export type Open = (method: string, url: string, options: HttpStreamOptions, deployment?: string) => Promise<HttpStream>;
-export type GatewayOptions = { meter?: InferenceMeter, maxOutput?: number, maxContext?: number, reasoningEffort?: ReasoningEffort, confirmTarget?: (served: string) => void }
+export type GatewayOptions = {
+    meter?: InferenceMeter
+    maxOutput?: number
+    maxContext?: number
+    reasoningEffort?: ReasoningEffort
+    confirmTarget?: (served: string) => void
+    qualificationSession?: QualificationSession
+    credentialFingerprint?: string
+    credentialExpiresAt?: number
+    deploymentRecipe?: string
+};
 export type Inspect = (event: string, fields: Record<string, unknown>) => void;
 export class GatewayError extends Fault {
     readonly failure: Failure;
@@ -49,6 +60,7 @@ export abstract class ChatCompletions implements Provider {
     private gatewayOptions: GatewayOptions;
     private expected = new Map<string, string>();
     private reasoning = new Map<string, ReasoningEffort>();
+    private qualification: QualificationSession;
     constructor(origin: string, probeTools = false, inspect: Inspect = () => {},
         open: Open,
         gatewayOptions: GatewayOptions = {}) {
@@ -58,7 +70,10 @@ export abstract class ChatCompletions implements Provider {
         this.inspect = inspect;
         this.probeTools = probeTools;
         this.gatewayOptions = gatewayOptions;
+        this.qualification = gatewayOptions.qualificationSession ?? new QualificationSession();
     }
+
+    qualificationStats() { return this.qualification.stats(); }
 
     private async connect(path: string, stop: Cancellation, body?: string, deployment?: string) {
         stop.check();
@@ -83,16 +98,23 @@ export abstract class ChatCompletions implements Provider {
             return await json(response, stop, 262144);
         } catch (e) {
             stop.check();
+            this.qualification.invalidate("discovery_error", { origin: this.origin });
             if (e instanceof Fault) throw e;
             throw new GatewayError({ kind: "failure", category: "transport", code: "discovery_io", retryable: false });
         } finally { off(); response.close(); }
     }
 
-    // A positive trial is scoped to this process, endpoint, model, route and discovered limits.
-    private verified = new Set<string>();
+    // In-memory bounded qualification scoped to origin, model, deployment, credential, limits, reasoning, and TTL.
     private async qualify(model: Model, catalog: Catalog, stop: Cancellation) {
-        const signature = JSON.stringify([model, catalog.limits]);
-        if (!this.verified.has(signature)) {
+        const result = await this.qualification.ensure({
+            origin: this.origin,
+            model,
+            limits: catalog.limits,
+            reasoningEffort: this.gatewayOptions.reasoningEffort,
+            credentialFingerprint: this.gatewayOptions.credentialFingerprint,
+            credentialExpiresAt: this.gatewayOptions.credentialExpiresAt,
+            deploymentRecipe: this.gatewayOptions.deploymentRecipe
+        }, stop, async () => {
             const tools = [{ name: "echo", description: "Return the input.",
                 parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] } }];
             const messages: Request["messages"] = [{ role: "user", content:
@@ -107,9 +129,9 @@ export abstract class ChatCompletions implements Provider {
             const c = answer.message.calls[0];
             check(c?.name === "echo" && /^\s*\{\s*"value"\s*:\s*"violet"\s*\}\s*$/.test(c.arguments),
                 "tools_unverified");
-            this.verified.add(signature);
             this.inspect("probe_pass", { model: model.id, call: c });
-        }
+        });
+        if (result.reused) this.inspect("probe_reused", { model: model.id, ageMs: result.ageMs });
         model.tools = "yes";
     }
 
@@ -175,7 +197,11 @@ export abstract class ChatCompletions implements Provider {
                 if (!response) {
                     response = await this.connect("chat/completions", stop, body, this.expected.get(request.model));
                     if (closed) { response.close(); return null; }
-                    if (response.status !== 200) return await rejection(response, stop);
+                    if (response.status !== 200) {
+                        const fail = await rejection(response, stop);
+                        this.qualification.invalidate("http_rejection:" + fail.code, { modelId: request.model, origin: this.origin });
+                        return fail;
+                    }
                     const h = response.headers;
                     check(/^text\/event-stream[ \t]*(?:;|$)/i.test(h["content-type"] ?? ""), "invalid_content_type");
                     check(!h["x-hs-route"] || h["x-hs-route"] === "local", "route_mismatch");
@@ -186,8 +212,11 @@ export abstract class ChatCompletions implements Provider {
                 while (!pending.length) {
                     const event = await events!.next();
                     stop.check();
-                    if (event.done) return { kind: "failure", category: "transport",
-                        code: "premature_eof", retryable: false };
+                    if (event.done) {
+                        this.qualification.invalidate("premature_eof", { modelId: request.model, origin: this.origin });
+                        return { kind: "failure", category: "transport",
+                            code: "premature_eof", retryable: false };
+                    }
                     pending = decode(event.value.data);
                     if (event.value.event !== "message" && pending[0]?.kind !== "failure")
                         throw new Fault("invalid_error_event");
@@ -236,8 +265,15 @@ export abstract class ChatCompletions implements Provider {
                 return frame;
             } catch (e) {
                 stop.check();
-                if (e instanceof GatewayError) return e.failure;
-                if (e instanceof Fault) return { kind: "failure", category: "protocol", code: e.message, retryable: false };
+                if (e instanceof GatewayError) {
+                    this.qualification.invalidate("gateway_error:" + e.failure.code, { modelId: request.model, origin: this.origin });
+                    return e.failure;
+                }
+                if (e instanceof Fault) {
+                    this.qualification.invalidate("protocol_fault:" + e.message, { modelId: request.model, origin: this.origin });
+                    return { kind: "failure", category: "protocol", code: e.message, retryable: false };
+                }
+                this.qualification.invalidate("stream_io", { modelId: request.model, origin: this.origin });
                 return { kind: "failure", category: "transport", code: "stream_io", retryable: false };
             }
         };
