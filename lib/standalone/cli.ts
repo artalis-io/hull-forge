@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { TokenBudget } from "../protocol/token-budget.ts";
 import { crypto } from "hull:crypto";
+import { encoding } from "hull:encoding";
 import { Fault, check } from "../protocol/types.ts";
 import { Stop } from "../protocol/cancel.ts";
 import { printable } from "../interactive.ts";
 import { loopback } from "../disclosure/kernel.ts";
 import type { Open } from "../providers/chat.ts";
+import { QualificationSession } from "../providers/qualification-session.ts";
 import { Compatible } from "../providers/compatible.ts";
 import { projectRuntime } from "../project/runtime.ts";
 import { HerdingSparks } from "../providers/herding.ts";
@@ -182,6 +184,8 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
             void hull.sleep(remaining).then(() => stop.cancel());
         }
         const runId = crypto.randomToken(16);
+        const qualificationSession = new QualificationSession();
+        const credentialFingerprint = key ? encoding.hex.encode(crypto.sha256(key)) : undefined;
         const segments: Segment[] = [];
         const tokens = opt.tokenBudget === undefined ? undefined : new TokenBudget(opt.tokenBudget);
         let exportBase = files;
@@ -199,11 +203,11 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
                 limits: opt.limits, index, engineering: opt.engineering,
                 remainingRequests: opt.requests ? () => meter.remainingRequests : undefined,
                 requireFinalTool: opt.requireFinalTool,
-                finalBatch: headless && !!opt.limits && opt.batches,
+                finalBatch: (headless || opt.stdio) && !!opt.limits && opt.batches,
                 readLines: opt.readLines, planner: opt.planner, batches: opt.batches, reuse: opt.reuse, experimentalCalls: campaign?.limits.calls, maxOutput: campaign?.limits.output ?? opt.output, taskWindow: opt.window,
                 provider: (confirmTarget, tools) => provider === "compatible"
-                    ? new Compatible(endpoint, model, opt.window, opt.output, open, { confirmTarget, meter })
-                    : new HerdingSparks(host, tools, undefined, open, { confirmTarget, meter,
+                    ? new Compatible(endpoint, model, opt.window, opt.output, open, { confirmTarget, meter, qualificationSession, credentialFingerprint })
+                    : new HerdingSparks(host, tools, undefined, open, { confirmTarget, meter, qualificationSession, credentialFingerprint,
                         maxContext: opt.window, maxOutput: opt.output, reasoningEffort: opt.reasoningEffort })
             });
             const trace = panel?.trace && toolTrace(panel.trace);
@@ -231,7 +235,8 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         };
         const request = { start: launcher, model, input, writable, stop, options: session, store, resume };
         const outcome = opt.stdio ? await serveEditor(request, {
-            baseline, read: () => ctx.stdin.read(), usage: () => segments[segments.length - 1].meter.report(),
+            baseline, read: () => ctx.stdin.read(),
+            usage: () => ({ ...segments[segments.length - 1].meter.report(), qualification: qualificationSession.stats() }),
             send(frame) { output(frame); ctx.stdout.flush(); },
             patch: approved => gitPatch(exportBase, approved.patch, approved.digest, paths)
         }) : headless

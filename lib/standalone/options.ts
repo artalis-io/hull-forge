@@ -141,8 +141,8 @@ export function options(args: string[], fallback: string) {
         && (!headless || ((prompt || repairFrom) && roots.length)) && prompt.length <= promptCharacters, "invalid_arguments");
     check(profile === "development" || profile === "qualification", "invalid_profile");
     const development = profile === "development" && !experiment && !repairFrom;
-    check(!engineering || (development && headless && !inspection && !locate && !reconcile), "invalid_engineering_mode");
-    check(requests === undefined || (development && headless && Number.isSafeInteger(requests) &&
+    check(!engineering || (development && (headless || stdio) && !inspection && !locate && !reconcile), "invalid_engineering_mode");
+    check(requests === undefined || (development && (headless || stdio) && Number.isSafeInteger(requests) &&
         requests >= 2 && requests <= 96), "invalid_request_limit");
     if (!development) {
         check(!["--tool-calls", "--rounds", "--timeout"].some(flag => overrides.has(flag)), "fixed_profile");

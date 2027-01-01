@@ -5,6 +5,7 @@ import { collect } from "../lib/providers/response.ts";
 import type { HttpStream } from "hull:http-client";
 import { HerdingSparks, catalogFrom } from "../lib/providers/herding.ts";
 import type { Open } from "../lib/providers/herding.ts";
+import { QualificationSession } from "../lib/providers/qualification-session.ts";
 import { projectTurn } from "../lib/project/gateway.ts";
 import { Agent } from "../lib/agent/engine.ts";
 import { MockBackend } from "../lib/execution/backend.ts";
@@ -434,4 +435,48 @@ test("reasoning_effort=low sends only when explicitly advertised and fails close
         test.eq(code, "unsupported_reasoning_effort");
         test.eq(posts, 0);
     }
+});
+
+test("HS in-memory qualification session reuses echo probe across tasks while preserving discovery and invalidating on unexpected responses", async () => {
+    const session = new QualificationSession({ maxAgeMs: 60_000 });
+    const stop = new Stop();
+    let modelGets = 0, keyGets = 0, chatPosts = 0, failNextChat = false;
+    const open: Open = async (method, url) => {
+        if (url.endsWith("/models")) { modelGets++; return response(JSON.stringify(models)); }
+        if (url.endsWith("/hs/key")) { keyGets++; return response(JSON.stringify(key)); }
+        chatPosts++;
+        if (failNextChat) {
+            failNextChat = false;
+            return response(JSON.stringify({ error: { code: "bad_gateway" } }), 502, 64, "application/json");
+        }
+        return response(probe);
+    };
+    let targetsConfirmed = 0;
+    const p1 = new HerdingSparks("example.invalid", true, undefined, open, {
+        qualificationSession: session, credentialFingerprint: "9".repeat(64),
+        confirmTarget: () => { targetsConfirmed++; }
+    });
+    const p2 = new HerdingSparks("example.invalid", true, undefined, open, {
+        qualificationSession: session, credentialFingerprint: "9".repeat(64),
+        confirmTarget: () => { targetsConfirmed++; }
+    });
+
+    await p1.discover(stop, "local");
+    await p2.discover(stop, "local");
+    test.eq(modelGets, 2);
+    test.eq(keyGets, 2);
+    test.eq(targetsConfirmed, 2);
+    test.eq(chatPosts, 1);
+    test.eq(session.stats().probesExecuted, 1);
+    test.eq(session.stats().probesReused, 1);
+
+    failNextChat = true;
+    const st = p2.stream({ model: "local", tools: [], messages: [{ role: "user", content: "hi" }], maxTokens: 64 }, stop);
+    const frame = await st.next();
+    test.ok(frame?.kind === "failure");
+    st.close();
+    test.eq(session.stats().activeEntries, 0);
+
+    await p2.discover(stop, "local");
+    test.eq(session.stats().probesExecuted, 2);
 });
