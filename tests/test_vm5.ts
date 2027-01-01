@@ -6,6 +6,7 @@ import { memoryVmLedger } from "../lib/hullvm/ledger.ts";
 import { buildManifest, materializeClosure, validateStagingRoot } from "../lib/hullvm/materialize.ts";
 import type { TreeStore } from "../lib/hullvm/materialize.ts";
 import { extractGuestDiagnostic, vmRepairPrompt } from "../lib/hullvm/diagnostics.ts";
+import { classifyVerificationOutcome, planBoundedRepair, profileBudget, settleRepairAttempt, verifyNoTestWeakening } from "../lib/verification/repair-cycle.ts";
 
 function fails(fn: () => unknown, reason: string) {
     try { fn(); } catch (e) { test.eq((e as Error).message, reason); return; }
@@ -148,4 +149,99 @@ test("VM5 guest diagnostic extraction strips ANSI/BiDi controls, bounds length, 
         stdout: "1/1 passed", stderr: "", stdoutTruncated: false, stderrTruncated: false
     });
     fails(() => vmRepairPrompt(passed, { tree, overlay }), "non_repairable_outcome");
+});
+
+test("bounded verification-driven repair policy distinguishes genuine rejection from infra/quota and enforces budgets and non-weakening", () => {
+    const okPass = { ok: true, passed: true, outcome: "accepted" };
+    const okFail = { ok: true, passed: false, outcome: "rejected" };
+    const quotaFail = { ok: false, passed: false, outcome: "error", stderr: "Error: over_quota\n" };
+    const infraFail = { ok: false, passed: false, outcome: "error", stderr: "connect_failed\n" };
+
+    test.eq(classifyVerificationOutcome(okPass, okPass), "accepted");
+    test.eq(classifyVerificationOutcome(okPass, okFail), "candidate_rejected");
+    test.eq(classifyVerificationOutcome(okFail, okPass), "candidate_rejected");
+    test.eq(classifyVerificationOutcome(okPass, quotaFail), "quota_refusal");
+    test.eq(classifyVerificationOutcome(infraFail, okPass), "verifier_infra_failure");
+    test.eq(classifyVerificationOutcome(null, okPass), "verifier_infra_failure");
+
+    const digest = "a".repeat(64);
+    const budget = {
+        maxTotalRequests: 7, maxTotalTokens: 64000, maxTotalToolCalls: 12, maxTotalWallMs: 240000,
+        usedRequests: 4, usedTokens: 16000, usedToolCalls: 5, usedWallMs: 40000
+    };
+
+    // Never triggers when disabled, accepted, quota/infra failed, or already repaired.
+    test.eq(planBoundedRepair("none", "candidate_rejected", digest, "FAIL test", budget, false).trigger, false);
+    test.eq(planBoundedRepair("extended-4+2", "accepted", digest, "FAIL test", budget, false).trigger, false);
+    test.eq(planBoundedRepair("extended-4+2", "quota_refusal", digest, "over_quota", budget, false).trigger, false);
+    test.eq(planBoundedRepair("extended-4+2", "verifier_infra_failure", digest, "boom", budget, false).trigger, false);
+    test.eq(planBoundedRepair("extended-4+2", "candidate_rejected", digest, "FAIL test", budget, true).trigger, false);
+    test.eq(planBoundedRepair("extended-4+2", "candidate_rejected", "bad-digest", "FAIL test", budget, false).trigger, false);
+    test.eq(planBoundedRepair("extended-4+2", "candidate_rejected", digest, "bad\x00nul", budget, false).trigger, false);
+
+    // Enforces cumulative request, token, tool, and wall caps.
+    test.eq(planBoundedRepair("extended-4+2", "candidate_rejected", digest, "FAIL", { ...budget, usedRequests: 6 }, false).trigger, false);
+    test.eq(planBoundedRepair("extended-4+2", "candidate_rejected", digest, "FAIL", { ...budget, usedTokens: 64000 }, false).trigger, false);
+    test.eq(planBoundedRepair("extended-4+2", "candidate_rejected", digest, "FAIL", { ...budget, usedToolCalls: 12 }, false).trigger, false);
+    test.eq(planBoundedRepair("extended-4+2", "candidate_rejected", digest, "FAIL", { ...budget, usedWallMs: 237000 }, false).trigger, false);
+
+    // Profile budget accounting explicitly separates probes, impl, repair, and gross totals.
+    const bShared = profileBudget("reserved-3+1", "shared-session");
+    test.eq(bShared.implGrossRequests, 3);
+    test.eq(bShared.repairProbeRequests, 0);
+    test.eq(bShared.repairTaskRequests, 1);
+    test.eq(bShared.maxCumulativeGrossRequests, 4);
+    const bTwo = profileBudget("reserved-3+1", "two-process");
+    test.eq(bTwo.repairProbeRequests, 1);
+    test.eq(bTwo.maxCumulativeGrossRequests, 5);
+    const cShared = profileBudget("extended-4+2", "shared-session");
+    test.eq(cShared.maxCumulativeGrossRequests, 6);
+    test.eq(cShared.maxCumulativeTaskRequests, 5);
+
+    // Genuine rejection within budget triggers exactly one bounded repair bound to overlayDigest.
+    const planB = planBoundedRepair("reserved-3+1", "candidate_rejected", digest, "FAIL test_s2\nexpected true",
+        { ...budget, maxTotalRequests: 5, usedRequests: 3 }, false, 1024, "two-process", digest);
+    test.ok(planB.trigger && planB.repairRequests === 2 && planB.repairToolCalls === 2 && planB.boundOverlayDigest === digest);
+    const planBShared = planBoundedRepair("reserved-3+1", "candidate_rejected", digest, "FAIL test_s2\nexpected true",
+        { ...budget, maxTotalRequests: 4, usedRequests: 3 }, false, 1024, "shared-session", digest);
+    test.ok(planBShared.trigger && planBShared.repairProbeRequests === 0 && planBShared.repairTaskRequests === 1 && planBShared.repairRequests === 1);
+    const planC = planBoundedRepair("extended-4+2", "candidate_rejected", digest, "FAIL test_s2\n" + "x".repeat(2000),
+        budget, false, 128, "two-process", digest);
+    test.ok(planC.trigger && planC.repairRequests === 3 && planC.repairToolCalls === 4 && planC.clipped && planC.sanitizedDiagnostic.length <= 128);
+
+    // Stale overlay evidence refuses repair planning and settlement.
+    const stalePlan = planBoundedRepair("extended-4+2", "candidate_rejected", digest, "FAIL test_s2",
+        budget, false, 1024, "shared-session", "b".repeat(64));
+    test.ok(!stalePlan.trigger && stalePlan.reason === "stale_overlay_digest");
+
+    // Settlement covers successful repair, unsuccessful repair, infra/quota, stale overlay, oracle tampering, and test weakening.
+    const repDigest = "c".repeat(64);
+    const settleBase = {
+        boundOverlayDigest: digest, expectedOverlayDigest: digest, repairedOverlayDigest: repDigest,
+        modifiedPaths: ["lib/verification/records.ts", "tests/test_s2.ts"],
+        writablePaths: ["lib/verification/records.ts", "tests/test_s2.ts"],
+        oraclePaths: ["tests/test_oracle.ts"],
+        beforeTestCounts: { "tests/test_s2.ts": 10 }, afterTestCounts: { "tests/test_s2.ts": 11 },
+        category: "small_feature"
+    };
+    const okRep = settleRepairAttempt({ ...settleBase, repairedOracle: okPass, repairedExisting: okPass });
+    test.ok(okRep.accepted && okRep.status === "repaired_accepted");
+    const badRep = settleRepairAttempt({ ...settleBase, repairedOracle: okPass, repairedExisting: okFail });
+    test.ok(!badRep.accepted && badRep.status === "repaired_rejected");
+    const infraRep = settleRepairAttempt({ ...settleBase, repairedOracle: infraFail, repairedExisting: okPass });
+    test.ok(!infraRep.accepted && infraRep.status === "repair_infra_failure");
+    const quotaRep = settleRepairAttempt({ ...settleBase, repairedOracle: quotaFail, repairedExisting: okPass });
+    test.ok(!quotaRep.accepted && quotaRep.status === "repair_quota_refusal");
+    const staleRep = settleRepairAttempt({ ...settleBase, expectedOverlayDigest: "b".repeat(64), repairedOracle: okPass, repairedExisting: okPass });
+    test.ok(!staleRep.accepted && staleRep.status === "stale_overlay_refused");
+    const oracleTamper = settleRepairAttempt({ ...settleBase, modifiedPaths: ["tests/test_oracle.ts"], repairedOracle: okPass, repairedExisting: okPass });
+    test.ok(!oracleTamper.accepted && oracleTamper.status === "oracle_tampering_refused");
+    const weakenedRep = settleRepairAttempt({ ...settleBase, afterTestCounts: { "tests/test_s2.ts": 9 }, repairedOracle: okPass, repairedExisting: okPass });
+    test.ok(!weakenedRep.accepted && weakenedRep.status === "tests_weakened_refused");
+
+    // Refuses test weakening or missing new test for test_creation.
+    test.ok(verifyNoTestWeakening({ "tests/test_s2.ts": 10 }, { "tests/test_s2.ts": 11 }, "small_feature").ok);
+    test.eq(verifyNoTestWeakening({ "tests/test_s2.ts": 10 }, { "tests/test_s2.ts": 9 }, "small_feature").ok, false);
+    test.eq(verifyNoTestWeakening({ "tests/test_s2.ts": 10 }, { "tests/test_s2.ts": 10 }, "test_creation").ok, false);
+    test.ok(verifyNoTestWeakening({ "tests/test_s2.ts": 10 }, { "tests/test_s2.ts": 11 }, "test_creation").ok);
 });

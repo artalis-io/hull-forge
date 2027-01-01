@@ -1,5 +1,7 @@
 # Forge VM5 Self-Dogfooding & `forge-benchmark-v1` Baseline, 31 December 2026
 
+> **Inference-Mode Provenance Correction (2027-01-01)**: The original `verified-runs.json` and `summary.json` records below are preserved unmodified. Later direct inspection of `spark-3eb0` (`hs-infer inspect mistral5-nano-e32-sm121-tp1 --json`, recipe `sha256: 128ebf89823164f9752c5aaea563a957ac229776d3c8bbdb3d415e84a39b565b`, runtime `vllm-0.1.dev1+g16916ca8d.d20261218.precompiled+cp312+linux_aarch64+cu13+wheelset-16fca853d504`) revealed that the deployment launches vLLM with `--speculative-config {"method":"mtp","num_speculative_tokens":3}` even though `/v1/chat/completions` returns `"metrics.speculative_decoding": null` (tracked upstream in `herdingsparks/herding-sparks#620`). Accordingly, **these runs must not be treated as confirmed non-speculative ordinary inference**; they represent `mistral5-nano-e32-sm121-tp1` with MTP configured and unavailable per-request speculative telemetry.
+
 **Baseline established on `main` at `ab55b7d` using Hull `0.30.6`, Herding Sparks
 (`mistral5-nano-e32-sm121-tp1`, ordinary inference mode), and isolated Hull-VM
 `d70b959` VZ guests.** No automatic merges or host execution of candidate code
