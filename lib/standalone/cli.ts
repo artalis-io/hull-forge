@@ -52,7 +52,8 @@ type ScreenFactory = (model: string, host: string, selection: string, mono: bool
     live: LiveTurn
 };
 
-type Transport = (sql: Hull.DbConnection, id: string, host: string, key: string, model: string) => Open;
+type StreamBudget = { maxLifeMs?: number, deadlineAt?: () => number | undefined };
+type Transport = (sql: Hull.DbConnection, id: string, host: string, key: string, model: string, limits?: StreamBudget) => Open;
 
 export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen: ScreenFactory, transport: Transport) {
     const stop = new Stop();
@@ -166,7 +167,8 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         for (const note of opt.constraints) task = updateTask(task!, "constraint", note, "");
         const endpoint = (local ? "http://" : "https://") + host;
         if (opt.probe) {
-            const open = transport(sql, id, host, key!, model);
+            const probeDeadline = Date.now() + 60000;
+            const open = transport(sql, id, host, key!, model, { maxLifeMs: 60000, deadlineAt: () => probeDeadline });
             const meter = new RunUsage();
             void hull.sleep(60000).then(() => stop.cancel());
             await new Compatible(endpoint, model, opt.window, opt.output, open, { meter }).checkSchema(stop);
@@ -186,7 +188,11 @@ export async function run(ctx: Hull.MainContext, sql: Hull.DbConnection, screen:
         const launcher: StartSession = (input, grants, notify, prior, switched) => {
             if (index && prior) exportBase = prior.input.files;
             const meter = new RunUsage(campaign, opt.requests, tokens);
-            const open = transport(sql, id, host, key!, model);
+            const turnDeadline = Date.now() + opt.seconds * 1000;
+            const open = transport(sql, id, host, key!, model, {
+                maxLifeMs: opt.streamLife * 1000,
+                deadlineAt: () => turnDeadline
+            });
             const segment = { id, meter, tools: [], errors: 0, dispatchRounds: 0 };
             segments.push(segment);
             const start = projectRuntime(model, {

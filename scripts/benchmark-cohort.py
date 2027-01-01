@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -311,9 +312,12 @@ def run_forge(
     env["FORGE_HOST"] = host
     env["FORGE_MODEL"] = model
     t0 = time.monotonic()
+    w0 = time.time()
     with open(api_key_path, "rb") as kf:
         proc = subprocess.run(cmd, cwd=str(worktree), stdin=kf, capture_output=True, env=env, timeout=timeout_s + 60)
-    wall_ms = int((time.monotonic() - t0) * 1000)
+    mono_ms = int((time.monotonic() - t0) * 1000)
+    wall_ms = int((time.time() - w0) * 1000)
+    sleep_drift_ms = max(0, wall_ms - mono_ms)
     data = {}
     for line in reversed(proc.stdout.decode("utf-8", errors="replace").strip().splitlines()):
         if line.startswith("{"):
@@ -322,7 +326,7 @@ def run_forge(
                 break
             except Exception:
                 pass
-    return proc.returncode, data, wall_ms
+    return proc.returncode, data, max(wall_ms, mono_ms), {"monotonicMs": mono_ms, "wallClockMs": wall_ms, "sleepDriftMs": sleep_drift_ms, "sleepDetected": sleep_drift_ms > 5000}
 
 
 def score_with_forge(repo: Path, runs_path: Path, out_summary: Path) -> dict:
@@ -373,9 +377,15 @@ def main():
     ap.add_argument("--context", type=int, default=32768)
     ap.add_argument("--output", type=int, default=8192)
     ap.add_argument("--timeout", type=int, default=240)
+    ap.add_argument("--stream-life", type=int, default=None)
+    ap.add_argument("--no-caffeinate", action="store_true")
     ap.add_argument("--extra-flag", action="append", default=[])
     ap.add_argument("--reasoning-effort", default=None)
     args = ap.parse_args()
+
+    caff = None
+    if sys.platform == "darwin" and not args.no_caffeinate and shutil.which("caffeinate"):
+        caff = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
 
     repo = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
     out_dir = args.out_dir.resolve()
@@ -386,6 +396,8 @@ def main():
     extra = list(args.extra_flag)
     if args.reasoning_effort:
         extra.extend(["--reasoning-effort", args.reasoning_effort])
+    if args.stream_life is not None:
+        extra.extend(["--stream-life", str(args.stream_life)])
 
     runs = []
     details = []
@@ -425,7 +437,7 @@ def main():
                 if spec["category"] == "failed_attempt_recovery":
                     recovery_attempted = True
 
-            rc, forge_data, agent_wall_ms = run_forge(
+            rc, forge_data, agent_wall_ms, timing = run_forge(
                 args.forge_bin, args.api_key, args.host, args.model, wt, task_dir / "forge-state",
                 spec["readFiles"], spec["writableFiles"], prompt,
                 args.requests, args.tool_calls, args.context, args.output, args.timeout, extra,
@@ -550,6 +562,8 @@ def main():
                 "forgeRc": rc,
                 "forgeStatus": forge_data.get("status"),
                 "forgeError": forge_data.get("error"),
+                "timing": timing,
+                "caffeinateActive": caff is not None,
                 "patchFiles": sorted(overlay.keys()),
                 "seededVm": seeded_vm,
                 "oracleVm": oracle_vm,
