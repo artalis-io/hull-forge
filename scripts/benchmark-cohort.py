@@ -439,6 +439,14 @@ class StdioSession:
         }
         return rc, data, max(wall_ms, mono_ms), timing
 
+    def authorize_repair(self, overlay_digest: str) -> dict:
+        if self.closed:
+            return {"granted": False, "reason": "session_closed"}
+        msg, _ = self._rpc("authorizeRepair", {"digest": overlay_digest})
+        if msg.get("error"):
+            return {"granted": False, "reason": msg["error"]}
+        return msg.get("result") or {"granted": False, "reason": "no_result"}
+
     def close(self):
         if not self.closed:
             try:
@@ -501,7 +509,7 @@ def main():
     ap.add_argument("--output", type=int, default=8192)
     ap.add_argument("--timeout", type=int, default=240)
     ap.add_argument("--stream-life", type=int, default=None)
-    ap.add_argument("--repair-profile", default="none", choices=["none", "reserved-3+1", "extended-4+2"])
+    ap.add_argument("--repair-profile", default="none", choices=["none", "reserved-3+1", "extended-4+2", "adaptive-3+1"])
     ap.add_argument("--session-mode", default="two-process", choices=["two-process", "live-stdio"])
     ap.add_argument("--no-caffeinate", action="store_true")
     ap.add_argument("--extra-flag", action="append", default=[])
@@ -510,7 +518,15 @@ def main():
 
     # Profile budgets: explicit separation of gross, probe, implementation, repair, and cumulative caps.
     shared = args.session_mode == "live-stdio"
-    if args.repair_profile == "reserved-3+1":
+    adaptive_mode = args.repair_profile == "adaptive-3+1"
+    if args.repair_profile == "adaptive-3+1":
+        impl_probe, impl_task, impl_tool_calls = 1, 2, 6
+        repair_probe, repair_task, repair_tool_calls = (0 if shared else 1), 1, 2
+        profile_label = (
+            "adaptive-3+1-shared-session (base 4 gross = 1p+2i+1r; hard max 7 gross = 1p+4i+2r)"
+            if shared else "adaptive-3+1-two-process (base 5 gross; hard max 8 gross)"
+        )
+    elif args.repair_profile == "reserved-3+1":
         impl_probe, impl_task, impl_tool_calls = 1, 2, 6
         repair_probe, repair_task, repair_tool_calls = (0 if shared else 1), 1, 2
         profile_label = (
@@ -533,6 +549,7 @@ def main():
     cumulative_budget = {
         "profileLabel": profile_label,
         "sessionMode": "shared-session" if shared else "two-process",
+        "adaptiveBudget": adaptive_mode,
         "maxImplProbeRequests": impl_probe,
         "maxImplTaskRequests": impl_task,
         "maxImplGrossRequests": impl_requests,
@@ -540,14 +557,23 @@ def main():
         "maxRepairTaskRequests": repair_task,
         "maxRepairGrossRequests": repair_requests,
         "maxCumulativeGrossRequests": impl_requests + repair_requests,
+        "hardMaxGrossRequests": (impl_requests + repair_requests + 3) if adaptive_mode else (impl_requests + repair_requests),
         "maxCumulativeTaskRequests": impl_task + repair_task,
         "maxCumulativeToolCalls": impl_tool_calls + repair_tool_calls,
         "maxCumulativeWallMs": args.timeout * 1000,
     }
 
     caff = None
+    caff_flags = None
+    ac_power = False
     if sys.platform == "darwin" and not args.no_caffeinate and shutil.which("caffeinate"):
-        caff = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+        try:
+            batt = subprocess.check_output(["pmset", "-g", "batt"], text=True, stderr=subprocess.DEVNULL)
+            ac_power = "AC Power" in batt
+        except Exception:
+            ac_power = False
+        caff_flags = "-is" if ac_power else "-i"
+        caff = subprocess.Popen(["caffeinate", caff_flags, "-w", str(os.getpid())])
 
     repo = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True).strip())
     out_dir = args.out_dir.resolve()
@@ -560,6 +586,8 @@ def main():
         extra.extend(["--reasoning-effort", args.reasoning_effort])
     if args.stream_life is not None:
         extra.extend(["--stream-life", str(args.stream_life)])
+    if adaptive_mode:
+        extra.append("--adaptive-budget")
 
     runs = []
     details = []
@@ -621,6 +649,7 @@ def main():
                 )
             usage = forge_data.get("usage") or {}
             qual_stats = usage.get("qualification")
+            adaptive_summary = usage.get("adaptiveBudget") or forge_data.get("adaptiveBudget")
             in_tok = usage.get("input")
             out_tok = usage.get("output")
             total_tok = (in_tok + out_tok) if (isinstance(in_tok, int) and isinstance(out_tok, int)) else None
@@ -719,10 +748,14 @@ def main():
                                 f"Diagnose and fix the failure in the authorized writable files without weakening or deleting any existing tests."
                             )
                             repair_wt = None
+                            repair_auth = None
                             if shared and stdio_sess is not None and not stdio_sess.closed:
+                                if adaptive_mode:
+                                    repair_auth = stdio_sess.authorize_repair(overlay_sha)
                                 r_rc, r_data, r_wall_ms, r_timing = stdio_sess.turn(repair_prompt)
                                 r_usage = r_data.get("usage") or {}
                                 qual_stats = r_usage.get("qualification") or qual_stats
+                                adaptive_summary = r_usage.get("adaptiveBudget") or adaptive_summary
                                 # In live-stdio mode, usage is cumulative across Turn 1 + Turn 2.
                                 c_in = r_usage.get("input")
                                 c_out = r_usage.get("output")
@@ -811,6 +844,7 @@ def main():
                             repair_record = {
                                 "triggered": True,
                                 "profile": args.repair_profile,
+                                "repairAuth": repair_auth,
                                 "boundOverlaySha": overlay_sha,
                                 "repairedOverlaySha": repaired_sha,
                                 "sanitizedDiagnostic": safe_excerpt,
@@ -901,11 +935,23 @@ def main():
             runs.append(run_record)
             rep_probes = 0 if shared else (1 if (repair_role and repair_role["requests"] > 0) else 0)
             rep_task = max(0, (repair_role["requests"] - rep_probes)) if repair_role else 0
+            first_pass_accepted = bool(initial_verification and initial_verification.get("accepted"))
+            accepted_after_repair = bool(repair_record and repair_record.get("triggered") and repair_record.get("accepted"))
             details.append({
                 "taskId": tid,
                 "repairProfile": args.repair_profile,
                 "budgetContract": cumulative_budget,
+                "deploymentProvenance": {
+                    "host": args.host,
+                    "model": args.model,
+                    "configuredSpeculation": "mtp(3)" if args.model == "mistral5-nano-e32-sm121-tp1" else "unknown",
+                    "apiSpeculativeTelemetry": "null (herdingsparks/herding-sparks#620)" if args.model == "mistral5-nano-e32-sm121-tp1" else "unverified",
+                    "recipeSha256": "128ebf89823164f9752c5aaea563a957ac229776d3c8bbdb3d415e84a39b565b" if args.model == "mistral5-nano-e32-sm121-tp1" else None,
+                },
+                "firstPassAccepted": first_pass_accepted,
+                "acceptedAfterRepair": accepted_after_repair,
                 "qualificationStats": qual_stats,
+                "adaptiveBudget": adaptive_summary,
                 "qualificationAccounting": {
                     "implProbeRequests": 1 if reqs > 0 else 0,
                     "implTaskRequests": max(0, reqs - 1),
@@ -920,6 +966,8 @@ def main():
                 "forgeError": forge_data.get("error"),
                 "timing": timing,
                 "caffeinateActive": caff is not None,
+                "caffeinateFlags": caff_flags,
+                "acPower": ac_power,
                 "patchFiles": sorted(overlay.keys()),
                 "seededVm": seeded_vm,
                 "initialVerification": initial_verification,

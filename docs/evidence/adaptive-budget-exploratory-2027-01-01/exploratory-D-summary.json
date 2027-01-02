@@ -1,0 +1,167 @@
+{
+  "arm": "adaptive-D-r1",
+  "inferenceMode": "ordinary",
+  "tasks": 7,
+  "completed": 7,
+  "correct": 7,
+  "verifiedTasks": 7,
+  "independentlyAccepted": 7,
+  "completionRateBps": 10000,
+  "correctnessRateBps": 10000,
+  "independentAcceptanceRateBps": 10000,
+  "totalTokens": 155543,
+  "missingTokenReports": 0,
+  "tokensPerAcceptedTask": 22220,
+  "supervisorTokens": 0,
+  "missingSupervisorTokenReports": 0,
+  "toolCalls": 28,
+  "failedToolCalls": 1,
+  "toolErrorRateBps": 357,
+  "requestBudgetExhaustedCount": 0,
+  "requestBudgetExhaustionRateBps": 0,
+  "wallMs": 396447,
+  "agentWallMs": 344786,
+  "verificationWallMs": 51661,
+  "verificationOverheadBps": 1303,
+  "meanWallMs": 56635,
+  "p95WallMs": 142880,
+  "wallMsPerAcceptedTask": 56635,
+  "inferenceCostMicros": 0,
+  "missingCostReports": 7,
+  "humanInterventions": 0,
+  "humanInterventionsPerAcceptedTask": 0,
+  "recoveryAttempts": 3,
+  "recoverySuccesses": 3,
+  "recoveryRateBps": 10000,
+  "regressions": 0,
+  "regressionRateBps": 0,
+  "regressionRateAmongVerifiedBps": 0,
+  "byCategory": {
+    "bug_fix": {
+      "category": "bug_fix",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "small_feature": {
+      "category": "small_feature",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "refactoring": {
+      "category": "refactoring",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "test_creation": {
+      "category": "test_creation",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "build_diagnosis": {
+      "category": "build_diagnosis",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "multi_file": {
+      "category": "multi_file",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    },
+    "failed_attempt_recovery": {
+      "category": "failed_attempt_recovery",
+      "tasks": 1,
+      "completed": 1,
+      "correct": 1,
+      "independentlyAccepted": 1,
+      "regressions": 0
+    }
+  },
+  "byRole": {
+    "supervisor": {
+      "role": "supervisor",
+      "runs": 0,
+      "requests": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "missingTokenReports": 0,
+      "wallMs": 0,
+      "costMicros": 0,
+      "missingCostReports": 0,
+      "models": [],
+      "inferenceModes": []
+    },
+    "implementation": {
+      "role": "implementation",
+      "runs": 6,
+      "requests": 23,
+      "inputTokens": 78522,
+      "outputTokens": 12807,
+      "cachedTokens": 26752,
+      "reasoningTokens": 0,
+      "missingTokenReports": 0,
+      "wallMs": 221404,
+      "costMicros": 0,
+      "missingCostReports": 6,
+      "models": [
+        "mistral5-nano-e32-sm121-tp1@api.sparks.herdingsparks.ai"
+      ],
+      "inferenceModes": [
+        "ordinary"
+      ]
+    },
+    "review": {
+      "role": "review",
+      "runs": 0,
+      "requests": 0,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cachedTokens": 0,
+      "reasoningTokens": 0,
+      "missingTokenReports": 0,
+      "wallMs": 0,
+      "costMicros": 0,
+      "missingCostReports": 0,
+      "models": [],
+      "inferenceModes": []
+    },
+    "repair": {
+      "role": "repair",
+      "runs": 3,
+      "requests": 9,
+      "inputTokens": 58118,
+      "outputTokens": 6096,
+      "cachedTokens": 18304,
+      "reasoningTokens": 0,
+      "missingTokenReports": 0,
+      "wallMs": 123382,
+      "costMicros": 0,
+      "missingCostReports": 3,
+      "models": [
+        "mistral5-nano-e32-sm121-tp1@api.sparks.herdingsparks.ai"
+      ],
+      "inferenceModes": [
+        "ordinary"
+      ]
+    }
+  }
+}

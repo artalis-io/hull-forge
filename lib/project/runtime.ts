@@ -27,6 +27,8 @@ import type { SourceView } from "./snapshot.ts";
 export type RuntimeOptions = {
     limits?: TurnLimits
     remainingRequests?: () => number
+    onRoundEnd?: (ctx: { round: number, rounds: number, remainingCalls: number, observations: readonly { name: string, content: string, ok: boolean }[] }) => { addRounds: number, addCalls: number } | undefined
+    onTurnEnd?: (state: string) => void
     engineering?: boolean
     finalBatch?: boolean
     requireFinalTool?: boolean
@@ -93,6 +95,7 @@ function projectSession(model: string, input: Record<string, unknown>,
         planContext(messages, snapshot, prepared.context.automatic, prepared.prompt);
     const agent = new Agent({ provider, journal, limits: options.limits, project: context.messages,
         remainingRequests: options.remainingRequests, requireFinalTool: options.requireFinalTool,
+        onRoundEnd: options.onRoundEnd, onTurnEnd: options.onTurnEnd,
         projectForRequest: messages => {
             const context = options.planner ? plan([...messages]).messages : [...messages];
             const tokens = record(input.context) && typeof input.context.tokens === "number" ? input.context.tokens : 2048;

@@ -31,10 +31,13 @@ export class Queues {
     }
 }
 
+type RoundObservation = { name: string, content: string, ok: boolean };
 type Ports = {
     limits?: TurnLimits,
     requireFinalTool?: boolean,
     remainingRequests?: () => number,
+    onRoundEnd?: (ctx: { round: number, rounds: number, remainingCalls: number, observations: readonly RoundObservation[] }) => { addRounds: number, addCalls: number } | undefined,
+    onTurnEnd?: (state: State) => void,
     projectForRequest?: (project: readonly Message[]) => Message[],
     projectHistory?: (history: Message[], project: readonly Message[]) => Message[],
     experimentalCalls?: 8 | 16 | 32,
@@ -214,7 +217,7 @@ export class Agent {
             const force = this.ports.requireFinalTool;
             const terminal = limits && available.length ? dispatch.finalOnly?.(force) : undefined;
             check(!force || (model.requiredSingleTool && terminal?.schemas().length === 1), "required_tool_unavailable");
-            const rounds = limits?.rounds ?? (this.ports.experimentalCalls ? 33 : 12);
+            let rounds = limits?.rounds ?? (this.ports.experimentalCalls ? 33 : 12);
             let remaining: number = limits?.calls ?? this.ports.experimentalCalls ?? 8, recovered = false;
             for (let round = 0; ; round++) {
                 stop.check();
@@ -289,6 +292,20 @@ export class Agent {
                     stopping = observations.every(o => o.terminate);
                     if (observations.length === 1) answer = observations[0].answer;
                     if (final) check(stopping && answer !== undefined, "terminal_call_failed");
+                    if (!stopping && !final && this.ports.onRoundEnd) {
+                        const grant = this.ports.onRoundEnd({
+                            round, rounds, remainingCalls: remaining,
+                            observations: observations.map((o, i) => ({
+                                name: reply.calls[i].name,
+                                content: o.result.content,
+                                ok: !o.result.error
+                            }))
+                        });
+                        if (grant) {
+                            if (grant.addRounds > 0) rounds += grant.addRounds;
+                            if (grant.addCalls > 0) remaining += grant.addCalls;
+                        }
+                    }
                 }
                 stop.check();
                 if (stopping) {
@@ -308,7 +325,10 @@ export class Agent {
                 this.move("cancelling");
                 this.move("cancelled");
             } else this.move("failed", e instanceof Fault ? e.message : "adapter_failed");
-        } finally { this.active = false; }
+        } finally {
+            this.active = false;
+            this.ports.onTurnEnd?.(this.state);
+        }
         return this.state;
     }
 }

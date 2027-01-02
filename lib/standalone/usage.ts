@@ -29,6 +29,16 @@ export class RunUsage implements InferenceMeter {
         this.requestLimit = requestLimit;
     }
     get remainingRequests() { return this.requestLimit - this.identities.length; }
+    get totalTokens() { return this.input + this.output; }
+    extendRequestLimit(added: number, hardMax: number) {
+        check(Number.isSafeInteger(added) && added >= 1 && Number.isSafeInteger(hardMax) &&
+            Number.isFinite(this.requestLimit) && this.requestLimit + added <= hardMax, "invalid_request_extension");
+        this.requestLimit += added;
+    }
+    reclaimUnusedRequestLimit(reclaim: number) {
+        if (!Number.isSafeInteger(reclaim) || reclaim <= 0 || !Number.isFinite(this.requestLimit)) return;
+        this.requestLimit = Math.max(this.identities.length, this.requestLimit - reclaim);
+    }
     confirmLimits(model: Model, limits: KeyLimits) {
         this.tokens?.confirmLimits(model);
         this.campaign?.confirmLimits(model, limits);
